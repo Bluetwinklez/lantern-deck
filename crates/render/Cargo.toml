@@ -1,0 +1,31 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-deck-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Deck renderer: slides, layouts and masters to pixels (vello_cpu): fills, outlines, effects, pictures, text, tables, charts"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-deck-geom = { workspace = true }
+lantern-deck-color = { workspace = true }
+lantern-metafile = { workspace = true }
+lantern-deck-model = { workspace = true }
+lantern-deck-anim = { workspace = true }
+lantern-deck-fonts = { workspace = true }
+lantern-deck-text = { workspace = true }
+vello_cpu = { workspace = true }
+vello_common = { workspace = true }
+image = { workspace = true }
+log = { workspace = true }
+kurbo = { workspace = true }
+skrifa = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+vello_cpu = { workspace = true, features = ["multithreading"] }
+
+[dev-dependencies]
+lantern-metafile = { workspace = true, features = ["write"] }

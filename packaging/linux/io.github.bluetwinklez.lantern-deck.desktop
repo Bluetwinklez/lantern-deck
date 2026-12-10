@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Lantern Deck
+GenericName=Presentation
+Comment=Create and present slide decks
+Exec=lantern-deck %F
+TryExec=lantern-deck
+Icon=io.github.bluetwinklez.lantern-deck
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.bluetwinklez.lantern-deck
+Categories=Office;Presentation;
+MimeType=application/x-deckcraft;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.openxmlformats-officedocument.presentationml.template;application/vnd.openxmlformats-officedocument.presentationml.slideshow;application/vnd.ms-powerpoint;
+Keywords=presentation;slides;slide show;deck;pptx;keynote;powerpoint;

@@ -1,0 +1,15 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-deck-geom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Deck geometry: units (EMU/pt), transforms, preset shape generators, adjust handles, hit testing"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-drawingml = { workspace = true }
+kurbo = { workspace = true }
+serde = { workspace = true }

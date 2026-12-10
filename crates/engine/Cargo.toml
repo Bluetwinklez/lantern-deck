@@ -1,0 +1,40 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-deck-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Deck engine: sessions, undo history, selection, the command registry every frontend dispatches through, and pointer tools"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-mime = { workspace = true }
+lantern-deck-geom = { workspace = true }
+lantern-deck-color = { workspace = true }
+lantern-deck-model = { workspace = true }
+lantern-deck-fonts = { workspace = true }
+lantern-deck-text = { workspace = true }
+lantern-deck-render = { workspace = true }
+lantern-deck-pdf = { workspace = true }
+lantern-deck-format = { workspace = true }
+lantern-deck-pptx = { workspace = true }
+lantern-deck-ppt = { workspace = true }
+lantern-deck-media = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+i_overlay = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+image = { workspace = true }
+chrono = { workspace = true }
+
+[dev-dependencies]
+lantern-deck-anim = { workspace = true }
+zip = { workspace = true }
+
+# The browser clock for comment timestamps (wasm has no std::time::SystemTime).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+

@@ -1,0 +1,19 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-deck-fonts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Deck fonts: font database (lantern-fonts + system), substitutes for Office fonts, metrics, outlines, shaping"
+
+[lints]
+workspace = true
+
+[dependencies]
+kurbo = { workspace = true }
+skrifa = { workspace = true }
+harfrust = { workspace = true }
+unicode-bidi = { workspace = true }
+log = { workspace = true }
+# Last-resort face only (Ubuntu Light); no UI code.
+epaint_default_fonts = "0.37"

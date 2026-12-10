@@ -1,0 +1,45 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-deck-ui-egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Deck egui frontend (PowerPoint-style UI); swappable — nothing below depends on it"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-deck-geom = { workspace = true }
+lantern-deck-color = { workspace = true }
+lantern-deck-model = { workspace = true }
+lantern-deck-fonts = { workspace = true }
+lantern-deck-text = { workspace = true }
+lantern-deck-render = { workspace = true }
+lantern-deck-anim = { workspace = true }
+lantern-deck-engine = { workspace = true }
+lantern-deck-media = { workspace = true }
+egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
+egui_extras = { workspace = true }
+lantern-ui = { workspace = true }
+lantern-host = { workspace = true }
+lantern-keymap = { workspace = true }
+lantern-theme = { workspace = true }
+lantern-window = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+log = { workspace = true }
+web-time = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+lantern-update = { workspace = true }
+
+[dev-dependencies]
+skrifa = { workspace = true }
+# kittest's own dev-dependencies do not propagate; tests need both font features explicitly.
+egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
+egui_kittest = { workspace = true, features = ["wgpu", "snapshot"] }
+
+[build-dependencies]
+serde_json = { workspace = true }
+toml = "1"

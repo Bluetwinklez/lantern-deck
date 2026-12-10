@@ -1,0 +1,23 @@
+# Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+[package]
+name = "lantern-deck-ppt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Lantern Deck legacy PowerPoint 97-2003 (.ppt/.pot/.pps) import, written from the public [MS-PPT], [MS-ODRAW] and [MS-CFB] Open Specifications"
+
+[lints]
+workspace = true
+
+[dependencies]
+lantern-deck-model = { workspace = true }
+lantern-deck-geom = { workspace = true }
+lantern-deck-color = { workspace = true }
+miniz_oxide = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+lantern-deck-engine = { workspace = true }
+serde_json = { workspace = true }
+image = { workspace = true }
