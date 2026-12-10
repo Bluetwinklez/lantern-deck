@@ -11,5 +11,5 @@ mod damaged;
 mod mcp_roots;
 
 fn lantern_deck_cli() -> OsString {
-    std::env::var_os("NEXTEST_BIN_EXE_lantern_deck_cli").unwrap_or_else(|| env!("CARGO_BIN_EXE_lantern_deck-cli").into())
+    std::env::var_os("NEXTEST_BIN_EXE_lantern_deck_cli").unwrap_or_else(|| env!("CARGO_BIN_EXE_lantern-deck-cli").into())
 }
