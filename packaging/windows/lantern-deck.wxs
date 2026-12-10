@@ -60,7 +60,7 @@
 
         <!-- .deckcraft: Lantern Deck's own format. -->
         <ProgId Id="LanternDeck.Presentation" Description="Lantern Deck Presentation" Icon="LanternDeckExe" IconIndex="0">
-          <Extension Id="lantern-deck" ContentType="application/x-deckcraft">
+          <Extension Id="deckcraft" ContentType="application/x-deckcraft">
             <Verb Id="open" Command="Open" TargetFile="LanternDeckExe" Argument="&quot;%1&quot;" />
           </Extension>
         </ProgId>

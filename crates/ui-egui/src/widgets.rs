@@ -819,7 +819,7 @@ mod tests {
         assert!(harness.query_by_label("Eyedropper").is_none(), "choosing it closes the menu");
         assert!(picked.borrow().is_none(), "nothing is picked yet");
         // The app starts the Eyedropper from this request; here the colour is taken at once.
-        assert!(harness.ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("lantern-deck.eyedropper.request"))).unwrap_or(false));
+        assert!(harness.ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique("lantern_deck.eyedropper.request"))).unwrap_or(false));
         let menu = crate::eyedropper::open_menu(&harness.ctx).expect("the open menu noted its button");
         crate::eyedropper::store_result(&harness.ctx, menu, "00FF00");
         harness.run();

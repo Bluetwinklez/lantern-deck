@@ -1323,7 +1323,7 @@ fn sample_deck_builds_and_renders() {
 #[test]
 fn writable_format_for_path_rejects_formats_lantern_deck_does_not_write() {
     use crate::cmd::file::writable_format_for_path as f;
-    assert_eq!(f("a.deckcraft"), Some("lantern-deck"));
+    assert_eq!(f("a.deckcraft"), Some("deckcraft"));
     assert_eq!(f("dir/A.PPTX"), Some("pptx"));
     assert_eq!(f("a.pdf"), Some("pdf"));
     assert_eq!(f("a.jpg"), Some("jpeg"));
@@ -2268,18 +2268,18 @@ fn an_embedded_face_is_used_when_the_machine_lacks_it() {
     let mut p = lantern_deck_model::Presentation::default();
     let slide = std::sync::Arc::make_mut(&mut p.slides[0]);
     let mut body = lantern_deck_model::text::TextBody::from_text("Hello");
-    body.paragraphs[0].runs[0].props.font = Some("Lantern Deck Colr Squares".into());
+    body.paragraphs[0].runs[0].props.font = Some("DeckCraft Colr Squares".into());
     slide.shapes[0].text = Some(body);
     let id = p
         .add_media("font1.fntdata", "application/x-fontdata", include_bytes!("../../render/tests/fixtures/colr-squares.ttf").to_vec())
         .expect("media");
-    p.embedded_fonts.push(lantern_deck_model::EmbeddedFont { typeface: "Lantern Deck Colr Squares".into(), regular: Some(id), ..Default::default() });
+    p.embedded_fonts.push(lantern_deck_model::EmbeddedFont { typeface: "DeckCraft Colr Squares".into(), regular: Some(id), ..Default::default() });
     let data = crate::cmd::base64_encode(&crate::cmd::file::save_bytes(&p, "pptx").unwrap());
     let mut s = Session::with_new();
     let r = s.execute("file.openBytes", &json!({"name": "fonts.pptx", "data": data})).unwrap();
     assert_eq!(r["missingFonts"], json!([]));
     let font = s.doc().unwrap().doc.embedded_fonts.first().unwrap();
-    assert_eq!(font.typeface, "Lantern Deck Colr Squares");
+    assert_eq!(font.typeface, "DeckCraft Colr Squares");
     assert!(font.regular.is_some());
 }
 
@@ -3105,7 +3105,7 @@ mod copy_remap {
         let (t2, tr2) = resolves(&s, n - 1);
         assert!(t2 != t && tr2 != tr);
         // Save and reload keeps them resolving.
-        let bytes = crate::cmd::file::save_bytes(&s.doc().unwrap().doc, "lantern-deck").unwrap();
+        let bytes = crate::cmd::file::save_bytes(&s.doc().unwrap().doc, "deckcraft").unwrap();
         let back = lantern_deck_format::load(&bytes).unwrap();
         for sl in &back.slides {
             for a in &sl.animations {
@@ -5464,7 +5464,7 @@ fn spelling_checks_each_run_in_its_language_and_learns_words() {
     crate::spell::install("xx-ONE", crate::spell::Dictionary::parse(b"", b"2\nhello\nworld\n"));
     crate::spell::install("xx-TWO", crate::spell::Dictionary::parse(b"", b"2\nhallo\nwelt\n"));
     let mut s = session();
-    let r = s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 300, 100], "text": "hello hallo lantern-deck"})).unwrap();
+    let r = s.execute("shape.insert", &json!({"preset": "rect", "rect": [100, 100, 300, 100], "text": "hello hallo deckcraft"})).unwrap();
     let id = lantern_deck_model::ShapeId(r["id"].as_u64().unwrap() as u32);
     // The second word is in another language (as a PPTX run's `lang` gives it).
     s.edit(|doc, _| {
@@ -5487,8 +5487,8 @@ fn spelling_checks_each_run_in_its_language_and_learns_words() {
         .iter()
         .map(|w| (w["word"].as_str().unwrap().to_string(), w["lang"].as_str().unwrap().to_string(), w["start"].as_u64().unwrap()))
         .collect();
-    assert_eq!(words, vec![("lantern-deck".to_string(), "xx-ONE".to_string(), 12)]);
-    s.execute("review.addToDictionary", &json!({"word": "lantern-deck"})).unwrap();
+    assert_eq!(words, vec![("deckcraft".to_string(), "xx-ONE".to_string(), 12)]);
+    s.execute("review.addToDictionary", &json!({"word": "deckcraft"})).unwrap();
     assert!(s.execute("review.spelling", &json!({})).unwrap().as_array().unwrap().is_empty());
     assert_eq!(std::fs::read_to_string(dir.join("user.dic")).unwrap(), "lantern-deck\n");
     let _ = std::fs::remove_dir_all(&dir);
@@ -6185,7 +6185,7 @@ fn opening_a_file_caps_absurd_effect_sizes() {
         Ok(())
     })
     .unwrap();
-    for format in ["lantern-deck", "pptx"] {
+    for format in ["deckcraft", "pptx"] {
         let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, format).unwrap();
         let mut t = Session::new();
         t.execute("file.openBytes", &json!({"name": format!("fx.{format}"), "data": cmd::base64_encode(&bytes)})).unwrap();
@@ -6257,7 +6257,7 @@ fn opening_a_file_gives_repeated_shape_ids_fresh_ones() {
     })
     .unwrap();
     assert!(!s.doc().unwrap().doc.validate().is_empty(), "the deck repeats ids");
-    let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, "lantern-deck").unwrap();
+    let bytes = cmd::file::save_bytes(&s.doc().unwrap().doc, "deckcraft").unwrap();
     let mut t = Session::new();
     t.execute("file.openBytes", &json!({"name": "dup.deckcraft", "data": cmd::base64_encode(&bytes)})).unwrap();
     let st = t.doc().unwrap();

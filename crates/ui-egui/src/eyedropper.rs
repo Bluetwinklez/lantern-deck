@@ -16,10 +16,10 @@ use crate::SlideApp;
 use crate::canvas::Xf;
 use crate::theme::{self, Tokens};
 
-const REQUEST: &str = "lantern-deck.eyedropper.request";
-const TRANSPARENT: &str = "lantern-deck.eyedropper.transparent";
-const MENU: &str = "lantern-deck.eyedropper.menu";
-const RESULT: &str = "lantern-deck.eyedropper.result";
+const REQUEST: &str = "lantern_deck.eyedropper.request";
+const TRANSPARENT: &str = "lantern_deck.eyedropper.transparent";
+const MENU: &str = "lantern_deck.eyedropper.menu";
+const RESULT: &str = "lantern_deck.eyedropper.result";
 
 /// Pixels per slide unit of the picture the Eyedropper looks at.
 const SCALE: f64 = 2.0;
@@ -176,7 +176,7 @@ pub fn canvas(app: &mut SlideApp, ui: &Ui, resp: &egui::Response, xf: Xf) -> boo
 /// The colour under the pointer, drawn beside it with its hex.
 fn loupe(ui: &Ui, pos: Pos2, c: [u8; 4]) {
     let t = Tokens::get(ui.ctx());
-    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, key("lantern-deck.eyedropper.loupe")));
+    let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, key("lantern_deck.eyedropper.loupe")));
     let at = pos + vec2(18.0, 18.0);
     let swatch = Rect::from_min_size(at, vec2(64.0, 26.0));
     painter.rect(swatch, 3, Color32::from_rgb(c[0], c[1], c[2]), Stroke::new(2.0, Color32::WHITE), StrokeKind::Outside);

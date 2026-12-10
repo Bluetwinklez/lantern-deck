@@ -585,7 +585,7 @@ mod tests {
             let doc = &session.doc().expect("doc").doc;
             assert!(doc.table_styles.iter().all(|style| style.id != CUSTOM_STYLE));
             session.execute("edit.redo", &json!({})).expect("redo reuse");
-            let bytes = crate::cmd::file::save_bytes(&session.doc().expect("doc").doc, "lantern-deck").expect("save destination");
+            let bytes = crate::cmd::file::save_bytes(&session.doc().expect("doc").doc, "deckcraft").expect("save destination");
             let reopened = crate::cmd::file::open_presentation("destination.deckcraft", &bytes).expect("reopen destination");
             assert!(reopened.table_styles.iter().any(|style| style.id == CUSTOM_STYLE));
             assert_eq!(first_table_style(&reopened.slides.get(1).expect("reused slide").shapes).as_deref(), Some(CUSTOM_STYLE));
@@ -875,7 +875,7 @@ mod tests {
         }
         let last_slide = src.doc().expect("doc").doc.slides.len() - 1;
         src.execute("slide.hide", &json!({"index": last_slide})).expect("hide");
-        let bytes = crate::cmd::file::save_bytes(&src.doc().expect("doc").doc, "lantern-deck").expect("save");
+        let bytes = crate::cmd::file::save_bytes(&src.doc().expect("doc").doc, "deckcraft").expect("save");
         let data = super::super::base64_encode(&bytes);
 
         let mut s = Session::with_new();

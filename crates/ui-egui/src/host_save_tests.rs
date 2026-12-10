@@ -70,7 +70,7 @@ fn host_saves_go_back_to_the_opened_file() {
     app.save();
     assert!(!app.session.active().unwrap().is_dirty());
     edit(&mut app);
-    app.save_as_dialog("lantern-deck");
+    app.save_as_dialog("deckcraft");
     assert!(!app.session.active().unwrap().is_dirty());
     edit(&mut app);
     app.save();
@@ -201,7 +201,7 @@ fn an_outline_from_the_page_opens_as_a_new_presentation() {
 fn a_damaged_file_from_the_page_saves_as_a_new_repaired_file() {
     let mut p = lantern_deck_model::Presentation::default();
     p.add_media("a.png", "image/png", b"PICTURE-BYTES-0123456789".to_vec());
-    let mut bad = lantern_deck_engine::cmd::file::save_bytes(&p, "lantern-deck").unwrap();
+    let mut bad = lantern_deck_engine::cmd::file::save_bytes(&p, "deckcraft").unwrap();
     // Pictures are stored as they are, so flipping a byte breaks the entry's CRC.
     let at = bad.windows(13).position(|w| w == b"PICTURE-BYTES").unwrap();
     bad[at] ^= 0xff;

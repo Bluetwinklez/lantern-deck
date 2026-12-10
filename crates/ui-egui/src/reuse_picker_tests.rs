@@ -19,7 +19,7 @@ fn deck_bytes(titles: &[&str]) -> Vec<u8> {
     }
     // Drop the new deck's empty first slide, so slide `i` is `titles[i]`.
     s.execute("slide.delete", &json!({"index": 0})).unwrap();
-    lantern_deck_engine::cmd::file::save_bytes(&s.doc().unwrap().doc, "lantern-deck").unwrap()
+    lantern_deck_engine::cmd::file::save_bytes(&s.doc().unwrap().doc, "deckcraft").unwrap()
 }
 
 /// An app whose open dialog picks `src.deckcraft`, read from the shared `file` bytes.

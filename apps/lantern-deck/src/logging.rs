@@ -11,7 +11,7 @@
 //! Levels: `info` for Lantern Deck's own crates, `warn` for everything else (wgpu and naga are
 //! chatty). `RUST_LOG` replaces that with env_logger-style directives: `debug`,
 //! `warn,lantern_deck_pptx=trace`, `wgpu_core=info`. A directive ending in `*` matches every target
-//! that starts with it (`lantern-deck*=debug`).
+//! that starts with it (`lantern_deck*=debug`).
 //!
 //! Records logged before the settings directory is known are kept (up to [`MAX_PENDING`]) and
 //! written once the file is attached. Writing never panics: a file that can't be created or written
@@ -40,7 +40,7 @@ pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 /// Records kept in memory until the log file is attached.
 pub const MAX_PENDING: usize = 512;
 /// The built-in filter when `RUST_LOG` is unset or empty.
-pub const DEFAULT_FILTER: &str = "warn,lantern-deck*=info";
+pub const DEFAULT_FILTER: &str = "warn,lantern_deck*=info";
 
 /// Per-target level filter parsed from env_logger-style directives.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -331,7 +331,7 @@ mod tests {
     #[test]
     fn the_default_filter_shows_lantern_deck_info_and_other_crates_warnings() {
         let f = Filter::parse(DEFAULT_FILTER);
-        assert_eq!(f.level_for("lantern-deck"), LevelFilter::Info);
+        assert_eq!(f.level_for("lantern_deck"), LevelFilter::Info);
         assert_eq!(f.level_for("lantern_deck::audio"), LevelFilter::Info);
         assert_eq!(f.level_for("lantern_deck_engine::guard"), LevelFilter::Info);
         assert_eq!(f.level_for("lantern_deck_pptx::read"), LevelFilter::Info);
@@ -388,7 +388,7 @@ mod tests {
             }
             let _ = f.max();
         }
-        assert_eq!(Filter::parse("warn,,lantern-deck=DEBUG").level_for("lantern-deck"), LevelFilter::Debug);
+        assert_eq!(Filter::parse("warn,,lantern-deck=DEBUG").level_for("lantern_deck"), LevelFilter::Debug);
         assert_eq!(Filter::parse("nonsense=loud").level_for("nonsense"), LevelFilter::Error);
         assert_eq!(Filter::parse("=debug").max(), LevelFilter::Error, "a directive without a name is skipped");
         assert_eq!(Filter::parse("*=debug").level_for("anything"), LevelFilter::Debug, "a lone `*` matches every target");
