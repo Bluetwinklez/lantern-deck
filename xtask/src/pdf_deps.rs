@@ -8,7 +8,7 @@ use std::process::Command;
 use serde_json::Value;
 
 const SHARED_REPO: &str = "https://github.com/Bluetwinklez/lantern-libs";
-const SHARED_REV: &str = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7";
+const SHARED_REV: &str = "de784ee681521970a937e4930073f30e5825e32d";
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
 pub fn run(root: &Path) -> Result<(), String> {

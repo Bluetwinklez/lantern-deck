@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// The Lantern Deck Nightly Flatpak app id (`packaging/linux/flatpak-bundle.sh`), the one Flatpak
 /// instance a Nightly profile may inherit.
-pub const NIGHTLY_FLATPAK_ID: &str = "io.github.bluetwinklez.lantern-deck.nightly";
+pub const NIGHTLY_FLATPAK_ID: &str = "io.github.bluetwinklez.lantern_deck.nightly";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Platform {

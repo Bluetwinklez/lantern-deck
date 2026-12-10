@@ -153,7 +153,7 @@
       <key>UTTypeTagSpecification</key>
       <dict>
         <key>public.filename-extension</key>
-        <array><string>lantern-deck</string></array>
+        <array><string>deckcraft</string></array>
         <key>public.mime-type</key>
         <array><string>application/x-deckcraft</string></array>
       </dict>

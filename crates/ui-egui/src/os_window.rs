@@ -32,7 +32,7 @@ pub fn identity() -> LaunchIdentity {
 pub const fn id_for(identity: LaunchIdentity) -> &'static str {
     match identity {
         LaunchIdentity::Stable => APP_ID,
-        LaunchIdentity::NightlyV1 => "io.github.bluetwinklez.lantern-deck.nightly-v1",
+        LaunchIdentity::NightlyV1 => "io.github.bluetwinklez.lantern_deck.nightly-v1",
     }
 }
 
@@ -73,7 +73,7 @@ mod tests {
     fn nightly_identity_is_distinct_and_never_enables_stable_services() {
         assert_eq!(id_for(LaunchIdentity::Stable), APP_ID);
         assert_ne!(id_for(LaunchIdentity::NightlyV1), APP_ID);
-        assert_eq!(id_for(LaunchIdentity::NightlyV1), "io.github.bluetwinklez.lantern-deck.nightly-v1");
+        assert_eq!(id_for(LaunchIdentity::NightlyV1), "io.github.bluetwinklez.lantern_deck.nightly-v1");
         assert_eq!(name_for(LaunchIdentity::NightlyV1), "Lantern Deck Nightly");
         assert!(stable_services_for(LaunchIdentity::Stable));
         assert!(!stable_services_for(LaunchIdentity::NightlyV1));

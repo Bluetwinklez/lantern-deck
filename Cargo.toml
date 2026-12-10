@@ -13,17 +13,17 @@ repository = "https://github.com/Bluetwinklez/lantern-deck"
 
 [workspace.dependencies]
 # OPC part-name primitives and package reader/writer.
-lantern-opc = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-opc = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # Compound File Binary directory reads (password-protected deck detection).
-lantern-cfb = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-cfb = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # Bounded XML reader and writer primitives.
-lantern-xml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-xml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # DrawingML colours, themes, charts, tables and text (lantern-libs#778, #792).
-lantern-drawingml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-drawingml = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # PresentationML PPTX/POTX/PPSX reader and writer (lantern-libs#778).
-lantern-pptx = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-pptx = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # Shared MCP stdio framing and protocol constants (lantern-libs#778).
-lantern-mcp-server = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "0.1.0" }
+lantern-mcp-server = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0" }
 # internal
 lantern-deck-geom = { path = "crates/geom" }
 lantern-deck-color = { path = "crates/color" }
@@ -63,27 +63,27 @@ vello_cpu = "0.2"
 vello_common = { version = "0.2", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
 # Base64 for command payloads (engine); base64_compat keeps the legacy lenient decoder. Same rev as lantern-lantern-deck-format.
-lantern-mime = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
+lantern-mime = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
 # lantern-media, lantern-audio and lantern-video share types and stay on one rev.
 # The .deckcraft package layer (identity, manifest, member names, bounded reads); crates/format maps the presentation onto it.
-lantern-lantern-deck-format = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
-lantern-rtf = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
-lantern-media = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0", default-features = false }
-lantern-audio = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0", default-features = false, features = ["opus-decode"] }
+lantern-lantern-deck-format = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
+lantern-rtf = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
+lantern-media = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0", default-features = false }
+lantern-audio = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0", default-features = false, features = ["opus-decode"] }
 # H.264, HEVC, VP9 and AV1 decoders.
-lantern-video = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0", default-features = false, features = ["h264-decode", "hevc-decode", "vp9-decode", "av1-decode", "threads"] }
+lantern-video = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0", default-features = false, features = ["h264-decode", "hevc-decode", "vp9-decode", "av1-decode", "threads"] }
 # WMF, EMF and EMF+ reader.
-lantern-metafile = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
-lantern-pdfkit = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0", default-features = false, features = ["write", "write-simple-text"] }
+lantern-metafile = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
+lantern-pdfkit = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0", default-features = false, features = ["write", "write-simple-text"] }
 # lantern-update: app-specific pretend versions apply to startup and manual checks.
-lantern-update = { git = "https://github.com/Bluetwinklez/lantern-libs", version = "=0.1.0", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", features = ["ui"] }
-lantern-ui = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
+lantern-update = { git = "https://github.com/Bluetwinklez/lantern-libs", version = "=0.1.0", rev = "de784ee681521970a937e4930073f30e5825e32d", features = ["ui"] }
+lantern-ui = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
 # The framework runtime's host: the app's identity, its window services, its key overrides and the theme mode
 # the framework's components draw in.
-lantern-host = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
-lantern-keymap = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
-lantern-theme = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
-lantern-window = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.1.0" }
+lantern-host = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
+lantern-keymap = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
+lantern-theme = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
+lantern-window = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
 i_overlay = "9"
 quick-xml = "0.41"
 zip = { version = "3", default-features = false, features = ["deflate"] }
@@ -130,7 +130,7 @@ codegen-units = 16
 debug = 0
 
 [patch.crates-io]
-krilla = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "e7deb6b02c80a9c18a4695c379c9f92d8e8653c7", version = "=0.8.2" }
+krilla = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.8.2" }
 ecolor = { git = "https://github.com/Bluetwinklez/lantern-egui.git", rev = "833c2be4ac8d82286ee7534bd15ce1daefe0d059" }
 emath = { git = "https://github.com/Bluetwinklez/lantern-egui.git", rev = "833c2be4ac8d82286ee7534bd15ce1daefe0d059" }
 epaint = { git = "https://github.com/Bluetwinklez/lantern-egui.git", rev = "833c2be4ac8d82286ee7534bd15ce1daefe0d059" }

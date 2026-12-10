@@ -5490,7 +5490,7 @@ fn spelling_checks_each_run_in_its_language_and_learns_words() {
     assert_eq!(words, vec![("deckcraft".to_string(), "xx-ONE".to_string(), 12)]);
     s.execute("review.addToDictionary", &json!({"word": "deckcraft"})).unwrap();
     assert!(s.execute("review.spelling", &json!({})).unwrap().as_array().unwrap().is_empty());
-    assert_eq!(std::fs::read_to_string(dir.join("user.dic")).unwrap(), "lantern-deck\n");
+    assert_eq!(std::fs::read_to_string(dir.join("user.dic")).unwrap(), "deckcraft\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
