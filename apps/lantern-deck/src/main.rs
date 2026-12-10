@@ -623,10 +623,10 @@ mod tests {
 
         let mut mac = plist_strings(plist, "CFBundleTypeExtensions");
         // The native type is declared by its UTI; its extension is in the exported type.
-        mac.extend(plist_strings(plist, "public.filename-extension").into_iter().filter(|e| e == "lantern-deck"));
+        mac.extend(plist_strings(plist, "public.filename-extension").into_iter().filter(|e| e == "deckcraft"));
         mac.sort();
         mac.dedup();
-        assert!(mac.iter().any(|e| e == "pptx") && mac.iter().any(|e| e == "lantern-deck"), "Info.plist.in: {mac:?}");
+        assert!(mac.iter().any(|e| e == "pptx") && mac.iter().any(|e| e == "deckcraft"), "Info.plist.in: {mac:?}");
         // Every document type names a content type too, so "Change All" in Finder's Get Info works.
         let names = plist.matches("<key>CFBundleTypeName</key>").count();
         let content_types = plist.matches("<key>LSItemContentTypes</key>").count();

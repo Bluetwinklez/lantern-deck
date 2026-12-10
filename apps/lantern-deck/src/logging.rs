@@ -369,13 +369,13 @@ mod tests {
             "=",
             "==",
             "=debug",
-            "lantern-deck=",
+            "lantern_deck=",
             "nonsense=loud",
             "🦀=info",
             "*",
             "*=debug",
             "a=b=c",
-            "warn,,lantern-deck=DEBUG",
+            "warn,,lantern_deck=DEBUG",
             " \t ",
             "\u{0}",
             "é*=trace",
@@ -388,7 +388,7 @@ mod tests {
             }
             let _ = f.max();
         }
-        assert_eq!(Filter::parse("warn,,lantern-deck=DEBUG").level_for("lantern_deck"), LevelFilter::Debug);
+        assert_eq!(Filter::parse("warn,,lantern_deck=DEBUG").level_for("lantern_deck"), LevelFilter::Debug);
         assert_eq!(Filter::parse("nonsense=loud").level_for("nonsense"), LevelFilter::Error);
         assert_eq!(Filter::parse("=debug").max(), LevelFilter::Error, "a directive without a name is skipped");
         assert_eq!(Filter::parse("*=debug").level_for("anything"), LevelFilter::Debug, "a lone `*` matches every target");
