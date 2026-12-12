@@ -68,13 +68,23 @@ pub struct Gif {
     pub paused: bool,
 }
 
-/// Pictures in `shapes` and in their groups, each with its xfrm in slide space. `group` is the
-/// enclosing group's slide-space xfrm and child space.
-fn collect_pictures<'a>(shapes: &'a [Shape], group: Option<(Xfrm, Xfrm)>, depth: usize, out: &mut Vec<(&'a Shape, Xfrm)>) {
+/// GIF pictures in the slide and its groups, with their transforms in slide space.
+fn collect_gifs<'a>(
+    doc: &Presentation,
+    shapes: &'a [Shape],
+    group: Option<(Xfrm, Xfrm)>,
+    depth: usize,
+    out: &mut Vec<(&'a Shape, Xfrm)>,
+) {
     if depth > 32 {
         return;
     }
     for sh in shapes {
+        match &sh.kind {
+            ShapeKind::Picture { fill } if doc.media(fill.media).is_some_and(|item| item.data.starts_with(b"GIF8")) => {}
+            ShapeKind::Group { .. } => {}
+            _ => continue,
+        }
         let Some(x) = sh.xfrm else { continue };
         let x = match group {
             Some((gx, ch)) => lantern_deck_engine::cmd::arrange::child_to_parent(&gx, &ch, &x),
@@ -82,7 +92,7 @@ fn collect_pictures<'a>(shapes: &'a [Shape], group: Option<(Xfrm, Xfrm)>, depth:
         };
         match &sh.kind {
             ShapeKind::Picture { .. } => out.push((sh, x)),
-            ShapeKind::Group { children, child } => collect_pictures(children, Some((x, *child)), depth + 1, out),
+            ShapeKind::Group { children, child } => collect_gifs(doc, children, Some((x, *child)), depth + 1, out),
             _ => {}
         }
     }
@@ -164,11 +174,11 @@ impl MediaHost {
         self.ensure_doc(doc_uid);
         let Some(slide) = doc.slides.get(index) else { return vec![] };
         let mut pictures = vec![];
-        collect_pictures(&slide.shapes, None, 0, &mut pictures);
+        collect_gifs(doc, &slide.shapes, None, 0, &mut pictures);
         let mut out = vec![];
         for (sh, rect) in pictures {
             let ShapeKind::Picture { fill } = &sh.kind else { continue };
-            let Some(item) = doc.media(fill.media).filter(|m| m.data.starts_with(b"GIF8")) else { continue };
+            let Some(item) = doc.media(fill.media) else { continue };
             let p = paused.contains(&sh.id);
             let c = self.gifs.entry(sh.id).or_insert((now, None));
             if p && c.1.is_none() {
