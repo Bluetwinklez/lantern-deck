@@ -22,6 +22,7 @@ impl SlideApp {
             ribbon_scroll: self.ribbon_scroll.get(&self.ui.tab).copied().unwrap_or(0),
             show: self.show.as_ref().map(show::Show::input_state),
             opening: self.opening.as_ref().map(|o| (egui::Id::unique(("opening", o.path.as_str())), o.generation)),
+            writing: self.file_write_identity(),
         }
     }
 
@@ -203,11 +204,18 @@ impl SlideApp {
     /// signal: a hidden root still gets a full pass for a screenshot or `RequestPaintWhileHidden`.
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         #[cfg(not(target_arch = "wasm32"))]
-        for f in std::mem::take(&mut raw.dropped_files) {
-            let name = f.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "dropped file".into());
-            match f.bytes() {
-                Ok(bytes) => self.open_or_insert_bytes(&name, &bytes),
-                Err(e) => self.set_status(e),
+        {
+            let dropped = std::mem::take(&mut raw.dropped_files);
+            if self.background_enabled() {
+                self.queue_drops(dropped);
+            } else {
+                for f in dropped {
+                    let name = f.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "dropped file".into());
+                    match f.bytes() {
+                        Ok(bytes) => self.open_or_insert_bytes(&name, &bytes),
+                        Err(e) => self.set_status(e),
+                    }
+                }
             }
         }
         let focus = crate::framework::focused_widget(ctx);

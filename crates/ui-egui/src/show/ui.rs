@@ -722,10 +722,13 @@ fn draw_pen_and_hints(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Pain
     } else if show.hides_idle_cursor(now) {
         // Idle first: a still pointer hides also over a clickable shape, such as a playing clip.
         ctx.set_cursor_icon(egui::CursorIcon::None);
-        ctx.request_repaint_after(std::time::Duration::from_millis(500));
-    } else if pointing {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+    } else {
+        if pointing {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if let Some(delay) = show.cursor_hide_delay(now) {
+            ctx.request_repaint_after(delay);
+        }
     }
     let pen_col = theme::to_color32(doc.show.pen_color);
     let uv = show.zoom_uv();

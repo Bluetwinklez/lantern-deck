@@ -272,13 +272,9 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             let idx = d.selection.slide;
             let doc = d.doc.clone();
             let frame = anim.as_ref().map(|(tl, t)| (tl, *t));
-            app.textures.slide(ui.ctx(), &doc, idx, px, visible, true, crate::media::gif_key(&gifs), app.ui.grayscale, &times, typing_into, frame)
+            app.textures.slide_snapshot(ui.ctx(), &doc, idx, px, visible, true, crate::media::gif_key(&gifs), app.ui.grayscale, &times, typing_into, frame)
         }
-        Some((Target::Master { master }, d)) => master_tex(ui.ctx(), &d.doc, master, None, px, visible, typing_into),
-        Some((Target::Layout { master, layout }, d)) => master_tex(ui.ctx(), &d.doc, master, Some(layout), px, visible, typing_into),
-        Some((t @ (Target::Handout | Target::NotesMaster), d)) => {
-            lantern_deck_engine::master_page(&d.doc, t).and_then(|p| master_tex(ui.ctx(), &p, 0, None, px, visible, typing_into))
-        }
+        Some((target, d)) => app.textures.master_snapshot(ui.ctx(), &d.doc, target, px, visible, typing_into),
         None => None,
     };
     if let Some((tex, region)) = tex {
@@ -308,7 +304,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             vec2(w as f32 * scale, h as f32 * scale),
         );
         let mut budget = 2;
-        if let Some(tex) = app.textures.thumb(ui.ctx(), &doc, idx, (r.width() * ppp).round().max(1.0) as u32, app.ui.grayscale, &mut budget) {
+        if let Some(tex) = app.textures.thumb_snapshot(ui.ctx(), &doc, idx, (r.width() * ppp).round().max(1.0) as u32, app.ui.grayscale, &mut budget) {
             painter.image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
     }
@@ -369,30 +365,6 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
 /// Screen rect of a slide-space box (rotation ignored).
 fn screen_rect(xf: Xf, x: &Xfrm) -> Rect {
     Rect::from_min_max(xf.to_screen(Point::new(x.x, x.y)), xf.to_screen(Point::new(x.x + x.w, x.y + x.h)))
-}
-
-fn master_tex(
-    ctx: &egui::Context,
-    doc: &lantern_deck_model::Presentation,
-    master: usize,
-    layout: Option<usize>,
-    px: (u32, u32),
-    visible: lantern_deck_render::Region,
-    editing_text: Option<lantern_deck_model::ShapeId>,
-) -> Option<(egui::TextureHandle, lantern_deck_render::Region)> {
-    let scale = px.0 as f64 / doc.slide_size.width.max(1.0);
-    let region = crate::textures::fit_texture(
-        lantern_deck_render::pasteboard_region(px, scale, lantern_deck_render::layout_extent(doc, master, layout), visible),
-        visible,
-        crate::textures::max_side(ctx),
-    );
-    let img = lantern_deck_render::render_layout(
-        doc,
-        master,
-        layout,
-        &lantern_deck_render::RenderOpts { scale, edit: true, editing_text, offset: region.offset(), size: Some(region.size()), ..Default::default() },
-    );
-    Some((crate::textures::upload_editor(ctx, "master-canvas", crate::textures::to_color_image(&img, false)), region))
 }
 
 pub(super) mod preview;

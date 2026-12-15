@@ -40,13 +40,7 @@ pub fn poll(inbox: &Inbox, app: &mut SlideApp, ctx: &egui::Context) {
     for e in inbox.drain() {
         match e {
             Event::Open(paths) => {
-                for p in paths.iter().filter_map(|p| p.to_str()) {
-                    if let Err(e) = app.open_path(p) {
-                        let safe_p = p.replace(['\r', '\n'], " ");
-                        log::error!("{safe_p}: {e}");
-                        app.set_status(format!("Couldn't open {safe_p}: {e}"));
-                    }
-                }
+                app.queue_system_open(paths.iter().filter_map(|p| p.to_str().map(str::to_owned)).collect(), false);
             }
             Event::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }

@@ -1,7 +1,10 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Slide Sorter, Notes Page and the Outline pane.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use egui::emath::GuiRounding;
 
 use lantern_deck_model::{Presentation, SlideId};
 use egui::{Align2, Color32, CornerRadius, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
@@ -36,8 +39,69 @@ fn move_dest(from: usize, slot: usize) -> Option<usize> {
     if slot == from || slot == from + 1 { None } else { Some(if slot > from { slot - 1 } else { slot }) }
 }
 
+/// Shared by the thumbnail pane and sorter. Keep the previous snapshot alive so an
+/// unchanged frame can compare pointer identities without walking the deck.
+#[derive(Default)]
+pub(crate) struct SlideLists {
+    snapshot: Option<Arc<Presentation>>,
+    layout: Arc<SlideListLayout>,
+    selected: Vec<SlideId>,
+    selection: Arc<HashSet<SlideId>>,
+}
+
+#[derive(Default)]
+pub(crate) struct SlideListLayout {
+    groups: Vec<(Option<usize>, Vec<usize>)>,
+    pub(crate) index: HashMap<SlideId, usize>,
+    pub(crate) section_starts: Vec<(usize, usize)>,
+}
+
+impl SlideLists {
+    pub(crate) fn layout(&mut self, doc: &Arc<Presentation>) -> Arc<SlideListLayout> {
+        if self.snapshot.as_ref().is_some_and(|old| Arc::ptr_eq(old, doc)) {
+            return self.layout.clone();
+        }
+        let same_structure = self.snapshot.as_ref().is_some_and(|old| {
+            old.sections == doc.sections && old.slides.len() == doc.slides.len()
+                && old.slides.iter().zip(&doc.slides).all(|(a, b)| a.id == b.id)
+        });
+        if !same_structure {
+            let mut index = HashMap::with_capacity(doc.slides.len());
+            for (i, slide) in doc.slides.iter().enumerate() {
+                index.entry(slide.id).or_insert(i);
+            }
+            self.layout = Arc::new(SlideListLayout { groups: groups(doc, &index), section_starts: section_starts(doc, &index), index });
+        }
+        self.snapshot = Some(doc.clone());
+        self.layout.clone()
+    }
+
+    pub(crate) fn selection(&mut self, slides: &[SlideId]) -> Arc<HashSet<SlideId>> {
+        if self.selected.as_slice() != slides {
+            self.selected.clear();
+            self.selected.extend_from_slice(slides);
+            self.selection = Arc::new(slides.iter().copied().collect());
+        }
+        self.selection.clone()
+    }
+}
+
+/// Positions of section headers in the thumbnail pane. The first section starting at a
+/// slide wins, even for decks with overlapping memberships.
+fn section_starts(doc: &Presentation, index: &HashMap<SlideId, usize>) -> Vec<(usize, usize)> {
+    let mut starts = Vec::with_capacity(doc.sections.len());
+    for (section, value) in doc.sections.iter().enumerate() {
+        if let Some(&slide) = value.slides.first().and_then(|id| index.get(id)) {
+            starts.push((slide, section));
+        }
+    }
+    starts.sort_unstable();
+    starts.dedup_by_key(|(slide, _)| *slide);
+    starts
+}
+
 /// One section's slides, in the section's order, then any slide that belongs to none.
-fn groups(doc: &Presentation) -> Vec<(Option<usize>, Vec<usize>)> {
+fn groups(doc: &Presentation, index: &HashMap<SlideId, usize>) -> Vec<(Option<usize>, Vec<usize>)> {
     if doc.sections.is_empty() {
         return vec![(None, (0..doc.slides.len()).collect())];
     }
@@ -46,7 +110,7 @@ fn groups(doc: &Presentation) -> Vec<(Option<usize>, Vec<usize>)> {
     for (si, sec) in doc.sections.iter().enumerate() {
         let mut slides = Vec::with_capacity(sec.slides.len());
         for id in &sec.slides {
-            if let Some(i) = doc.slide_index(*id)
+            if let Some(i) = index.get(id).copied()
                 && let Some(flag) = seen.get_mut(i)
                 && !*flag
             {
@@ -77,6 +141,10 @@ fn section_header(app: &mut SlideApp, ui: &mut Ui, h: &Header<'_>) -> Rect {
     let t = Tokens::get(ui.ctx());
     let width = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+    let editing = app.sorter.renaming.as_ref().is_some_and(|(uid, index, _)| *uid == h.uid && *index == h.index);
+    if !editing && !ui.clip_rect().intersects(r) {
+        return r;
+    }
     let resp = ui.interact(r, ui.scope_id().with(("sorter-section", h.uid, h.index)), Sense::click_and_drag());
     resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, h.name));
     let open = h.first.is_none_or(|id| !app.sorter.collapsed.contains(&(h.uid, id)));
@@ -181,10 +249,10 @@ fn section_header(app: &mut SlideApp, ui: &mut Ui, h: &Header<'_>) -> Rect {
 }
 
 struct Grid<'a> {
-    doc: &'a Presentation,
+    doc: &'a std::sync::Arc<Presentation>,
     indices: &'a [usize],
     cur: usize,
-    multi: &'a [SlideId],
+    multi: &'a HashSet<SlideId>,
     tw: f32,
     th: f32,
 }
@@ -196,12 +264,22 @@ fn place_slides(app: &mut SlideApp, ui: &mut Ui, g: &Grid<'_>, budget: &mut u32,
     let cols = ((ui.available_width() - 32.0) / (g.tw + 36.0)).floor().max(1.0) as usize;
     let mut need_more = false;
     let rows = g.indices.len().div_ceil(cols);
-    for row in 0..rows {
+    let row_height = (g.th + 36.0).round_ui();
+    let row_step = row_height + ui.spacing().item_spacing.y;
+    let top = ui.cursor().top();
+    let viewport = ui.clip_rect();
+    let visible = visible_rows(rows, |i| top + i as f32 * row_step, viewport.top() - 2.0 * row_step, viewport.bottom() + 2.0 * row_step);
+    if visible.start > 0 {
+        ui.add_space(visible.start as f32 * row_step);
+        ui.skip_ahead_auto_ids(visible.start);
+    }
+    for row in visible.clone() {
         ui.horizontal(|ui| {
             ui.add_space(24.0);
             for c in 0..cols {
                 let Some(&i) = g.indices.get(row * cols + c) else { break };
-                let (cell, resp) = ui.allocate_exact_size(vec2(g.tw + 36.0, g.th + 36.0), Sense::click_and_drag());
+                let (cell, _) = ui.allocate_exact_size(vec2(g.tw + 36.0, row_height), Sense::hover());
+                let resp = ui.interact(cell, egui::Id::unique(("sorter-slide", i)), Sense::click_and_drag());
                 let label = format!("Slide {}", i + 1);
                 resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                 let img = crate::textures::device_pixel_rect(Rect::from_min_size(cell.min + vec2(18.0, 8.0), vec2(g.tw, g.th)), ppp);
@@ -211,7 +289,7 @@ fn place_slides(app: &mut SlideApp, ui: &mut Ui, g: &Grid<'_>, budget: &mut u32,
                 // than the thumbnail cache does not evict its own thumbnails forever (#969).
                 let near = ui.clip_rect().expand2(vec2(0.0, 2.0 * cell.height())).intersects(cell);
                 let tex =
-                    if near { app.textures.thumb(ui.ctx(), g.doc, i, (img.width() * ppp).round() as u32, app.ui.grayscale, budget) } else { None };
+                    if near { app.textures.thumb_snapshot(ui.ctx(), g.doc, i, (img.width() * ppp).round() as u32, app.ui.grayscale, budget) } else { None };
                 match tex {
                     Some(tex) => {
                         p.image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
@@ -256,7 +334,29 @@ fn place_slides(app: &mut SlideApp, ui: &mut Ui, g: &Grid<'_>, budget: &mut u32,
             }
         });
     }
+    if visible.end < rows {
+        ui.add_space((rows - visible.end) as f32 * row_step);
+        ui.skip_ahead_auto_ids(rows - visible.end);
+    }
     need_more
+}
+
+/// Find rows intersecting a vertical interval without laying out the preceding rows.
+pub(crate) fn visible_rows(count: usize, top: impl Fn(usize) -> f32, min: f32, max: f32) -> std::ops::Range<usize> {
+    fn lower_bound(mut low: usize, mut high: usize, before: impl Fn(usize) -> bool) -> usize {
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if before(mid) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    }
+    let start = lower_bound(0, count, |i| top(i + 1) <= min);
+    let end = lower_bound(start, count, |i| top(i) < max);
+    start..end
 }
 
 /// Grid of slides; click selects, double-click opens in Normal view, drag reorders.
@@ -276,9 +376,9 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
     let doc = st.doc.clone();
     let cur = st.selection.slide;
-    let multi = st.selection.slides.clone();
+    let multi = app.slide_lists.selection(&st.selection.slides);
     let zoom = app.ui.sorter_zoom.clamp(0.5, 3.0);
-    let grouped = groups(&doc);
+    let layout = app.slide_lists.layout(&doc);
     // Behind the thumbnails, which take the presses: the document's Tab stop and key target.
     app.document_behind(ui, ui.available_rect_before_wrap());
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -296,7 +396,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         let mut rects = vec![];
         let mut headers: Vec<Rect> = Vec::new();
         let mut need_more = false;
-        for (si, slides) in &grouped {
+        for (si, slides) in &layout.groups {
             if let Some(si) = *si
                 && let Some(sec) = doc.sections.get(si)
             {
@@ -315,7 +415,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             }
             ui.add_space(8.0);
         }
-        if need_more {
+        if need_more && !app.background_enabled() {
             ui.ctx().request_repaint();
         }
         if let Some((from, _)) = app.sorter.drag {
@@ -398,7 +498,7 @@ pub fn notes_page(app: &mut SlideApp, ui: &mut Ui) {
     }
     let ppp = ui.ctx().pixels_per_point();
     let mut budget = 2;
-    if let Some(tex) = app.textures.thumb(ui.ctx(), &doc, idx, (srect.width() * ppp).round() as u32, app.ui.grayscale, &mut budget) {
+    if let Some(tex) = app.textures.thumb_snapshot(ui.ctx(), &doc, idx, (srect.width() * ppp).round() as u32, app.ui.grayscale, &mut budget) {
         ui.painter().image(tex.id(), srect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
     ui.painter().rect_stroke(srect, CornerRadius::ZERO, Stroke::new(1.0, Color32::GRAY), egui::StrokeKind::Outside);
@@ -546,4 +646,64 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &lant
         });
     }
     ui.add_space(6.0);
+}
+
+#[cfg(test)]
+mod list_cache_tests {
+    use super::*;
+    use lantern_deck_engine::Session;
+    use lantern_deck_model::Section;
+
+    #[test]
+    fn layout_reuses_unchanged_structure_and_updates_on_reorder_and_section_changes() {
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({})).unwrap();
+        let mut doc = session.active().unwrap().doc.clone();
+        let (a, b) = (doc.slides[0].id, doc.slides[1].id);
+        Arc::make_mut(&mut doc).sections = vec![
+            Section { name: "First".into(), slides: vec![a, b] },
+            Section { name: "Overlap".into(), slides: vec![a] },
+        ];
+        let mut cache = SlideLists::default();
+        let first = cache.layout(&doc);
+        assert_eq!(first.groups, [(Some(0), vec![0, 1]), (Some(1), vec![])]);
+        assert_eq!(first.section_starts, [(0, 0)]);
+        assert!(Arc::ptr_eq(&first, &cache.layout(&doc)));
+
+        let mut edited = doc.clone();
+        Arc::make_mut(&mut Arc::make_mut(&mut edited).slides[0]).hidden = true;
+        assert!(Arc::ptr_eq(&first, &cache.layout(&edited)));
+
+        Arc::make_mut(&mut edited).slides.swap(0, 1);
+        let reordered = cache.layout(&edited);
+        assert!(!Arc::ptr_eq(&first, &reordered));
+        assert_eq!(reordered.index.get(&a), Some(&1));
+        assert_eq!(reordered.groups[0].1, [1, 0]);
+        assert_eq!(reordered.section_starts, [(1, 0)]);
+
+        Arc::make_mut(&mut edited).sections.remove(0);
+        let changed = cache.layout(&edited);
+        assert_eq!(changed.groups, [(Some(0), vec![1]), (None, vec![0])]);
+        assert_eq!(cache.layout(&doc).section_starts, [(0, 0)]);
+    }
+
+    #[test]
+    fn selection_membership_is_reused_until_the_selection_changes() {
+        let mut cache = SlideLists::default();
+        let first = cache.selection(&[SlideId(1), SlideId(2)]);
+        assert!(Arc::ptr_eq(&first, &cache.selection(&[SlideId(1), SlideId(2)])));
+        let changed = cache.selection(&[SlideId(2), SlideId(3)]);
+        assert!(!Arc::ptr_eq(&first, &changed));
+        assert!(first.contains(&SlideId(1)));
+        assert!(changed.contains(&SlideId(3)));
+        assert!(!changed.contains(&SlideId(1)));
+    }
+
+    #[test]
+    fn visible_rows_respect_header_height_and_end_of_list() {
+        let starts = [0.0, 20.0, 65.0, 85.0, 105.0];
+        assert_eq!(visible_rows(4, |i| starts[i], 20.0, 70.0), 1..3);
+        assert_eq!(visible_rows(4, |i| starts[i], 105.0, 125.0), 4..4);
+        assert_eq!(visible_rows(0, |i| starts[i], 0.0, 20.0), 0..0);
+    }
 }

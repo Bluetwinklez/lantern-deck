@@ -217,6 +217,7 @@ struct InputTarget {
     show: Option<show::ShowInputState>,
     /// Background-open progress window, identified by the file *and* the attempt.
     opening: Option<(egui::Id, u64)>,
+    writing: Option<u64>,
 }
 
 pub struct SlideApp {
@@ -246,6 +247,8 @@ pub struct SlideApp {
     pub status: Option<(String, f64)>,
     /// A presentation being read in the background, with its progress window ([`opening`]).
     pub opening: Option<opening::Opening>,
+    background: app::background::Background,
+    slide_lists: sorter::SlideLists,
     /// A brief notice over the bottom of the window (missing fonts on opening a file).
     pub toast: Option<toast::Toast>,
     /// Documents (by uid) whose missing fonts have been mentioned.

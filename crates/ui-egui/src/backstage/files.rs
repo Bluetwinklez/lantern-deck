@@ -110,7 +110,7 @@ fn recent_list(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize) {
     }
     let width = ui.available_width().min(CONTENT_W);
     for path in list {
-        let missing = !app.recent_exists(&path);
+        let missing = !app.recent_exists_in_ui(&path, ui.ctx());
         let (name, folder) = split_path(&path);
         let (rect, resp) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
         resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));

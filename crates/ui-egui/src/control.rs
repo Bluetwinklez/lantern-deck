@@ -142,7 +142,7 @@ pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> 
         "engine.execute" | "ui.menu.invoke" | "command" => {
             let Some(id) = s("command").or(s("id")) else { return err("missing `command`") };
             let params = p.get("params").cloned().filter(|v| !v.is_null()).unwrap_or(json!({}));
-            wrap(app.run(id, params))
+            wrap(app.run_immediate(id, params))
         }
         "engine.commands" => ok(all_commands(app)),
         "document.inspect" => wrap(app.run("document.inspect", json!({}))),
@@ -363,8 +363,8 @@ pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> 
             let Some(path) = s("path") else { return err("missing `path`") };
             wrap(app.open_path(path).map(|_| Value::Null))
         }
-        "app.save" => wrap(app.run("file.save", p.clone())),
-        "app.export" => wrap(app.run("file.export", p.clone())),
+        "app.save" => wrap(app.run_immediate("file.save", p.clone())),
+        "app.export" => wrap(app.run_immediate("file.export", p.clone())),
         "app.quit" => {
             // Automation quits without asking (`{"save": true}` saves first).
             if p.get("save").and_then(Value::as_bool) == Some(true) && !app.save_all() {

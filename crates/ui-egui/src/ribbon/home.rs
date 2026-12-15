@@ -170,13 +170,12 @@ fn font_group(app: &mut SlideApp, ui: &mut Ui, st: &Value) {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 let font = st.get("font").and_then(Value::as_str).unwrap_or("").to_string();
                 let size = st.get("size").and_then(Value::as_f64);
-                let fams = font_families(app);
-                let theme_fonts: Vec<String> = fams.iter().take(2).cloned().collect();
                 dropdown(ui, "Font", &font, 150.0, en, |ui| {
+                    let fams = font_families(app);
                     for (k, f) in fams.iter().enumerate() {
-                        let label = if k == 0 && theme_fonts.len() == 2 {
+                        let label = if k == 0 && fams.len() >= 2 {
                             format!("{f} (Headings)")
-                        } else if k == 1 && theme_fonts.len() == 2 {
+                        } else if k == 1 {
                             format!("{f} (Body)")
                         } else {
                             f.clone()

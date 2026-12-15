@@ -11,6 +11,7 @@ use super::{
     eyedropper, json, media, menus, notes, panes, preview, qat, ribbon, selpane, show, sorter, status, textures, theme, thumbs, toast, uifonts,
 };
 
+pub(crate) mod background;
 mod clipboard;
 mod commands;
 mod control;
@@ -60,6 +61,8 @@ impl SlideApp {
             media: media::MediaHost::new(audio_out),
             status: None,
             opening: None,
+            background: Default::default(),
+            slide_lists: Default::default(),
             toast: None,
             fonts_noted: Default::default(),
             perf: Perf { frame_ms: 0.0, render_ms: 0.0, fps: 0.0 },
@@ -236,12 +239,20 @@ impl SlideApp {
         if !self.synthetic_batch_is_live(ctx) {
             self.drain_control(ctx);
             self.poll_opening();
+            self.poll_file_work(ctx);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.poll_native_startup();
+                self.poll_drop();
+                self.poll_recent_probe();
+            }
             #[cfg(not(target_arch = "wasm32"))]
             updates_ui::tick(self, ctx);
             // Inbox results are host file bytes and do not need fonts or a painted frame. A
             // window that starts hidden must still apply a file picked before its first UI pass.
             self.drain_inbox();
         }
+        self.wake_file_work(ctx);
         self.drain_screenshots();
         // `raw_input_hook` ran before this logic pass. This is normally a no-op now that
         // target-changing work is deferred for a live batch; it still covers a target change
@@ -305,6 +316,7 @@ impl SlideApp {
         canvas::trackpad_twist(self, &ctx);
         eyedropper::tick(self, &ctx);
         self.opening_ui(&ctx);
+        self.file_work_ui(&ctx);
         if self.show.is_some() {
             self.anim_preview = None;
             show::ui(self, ui);
@@ -325,6 +337,7 @@ impl SlideApp {
         if self.tick_anim_preview(now) {
             ctx.request_repaint();
         }
+        self.textures.begin_frame(self.session.active().map(|d| (d.uid, d.revision)));
         egui::CentralPanel::default().frame(egui::Frame::NONE.fill(t.chrome)).show(ui, |ui| {
             if self.backstage.is_some() {
                 // File tab: the Backstage view replaces everything below the title bar.

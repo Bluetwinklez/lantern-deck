@@ -164,6 +164,12 @@ pub fn unconfined<T>(f: impl FnOnce() -> T) -> T {
     with_scope(Some(Scope::Unconfined), f)
 }
 
+/// Capture this thread's filesystem scope for a job that will run on another thread.
+pub fn inherit_scope<T>(work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let scope = SCOPE.with(|scope| scope.borrow().clone());
+    move || with_scope(scope, work)
+}
+
 /// The roots in force on this thread, if any.
 pub fn current() -> Option<Arc<AutomationRoots>> {
     match SCOPE.with(|s| s.borrow().clone()) {

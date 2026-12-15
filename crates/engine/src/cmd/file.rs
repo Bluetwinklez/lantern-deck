@@ -242,9 +242,16 @@ pub fn outline_text(bytes: &[u8]) -> String {
 }
 
 pub fn add_opened(s: &mut Session, name: &str, path: Option<String>, p: Presentation) -> usize {
+    add_opened_with_fonts(s, name, path, p, None)
+}
+
+fn add_opened_with_fonts(s: &mut Session, name: &str, path: Option<String>, p: Presentation, used_fonts: Option<Vec<String>>) -> usize {
     let title = std::path::Path::new(name).file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
     crate::fonts::install_embedded_fonts(&p);
-    let missing_fonts = crate::fonts::missing_fonts(&p);
+    let missing_fonts = match used_fonts {
+        Some(used) => crate::fonts::missing_from_used(used),
+        None => crate::fonts::missing_fonts(&p),
+    };
     let mut st = DocState::new(p, path, title);
     st.missing_fonts = missing_fonts;
     s.add_document(st)
@@ -282,10 +289,10 @@ pub fn loaded_file(path: &str, bytes: &[u8]) -> Result<LoadedFile> {
 /// Add a loaded presentation as the active document: the shared end of `file.open` and
 /// `file.adopt`. A damaged file opens as an untitled repaired copy, so Save can't overwrite the
 /// original with the empty media.
-fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
+fn adopt_loaded(s: &mut Session, f: LoadedFile, used_fonts: Option<Vec<String>>) -> Result<Value> {
     let LoadedFile { path, doc, native, damaged } = f;
     let keep_path = native && damaged.is_empty();
-    let i = add_opened(s, &path, keep_path.then(|| path.clone()), doc);
+    let i = add_opened_with_fonts(s, &path, keep_path.then(|| path.clone()), doc, used_fonts);
     report_damage(s, &damaged)?;
     let st = s.doc()?;
     Ok(json!({
@@ -297,7 +304,7 @@ fn adopt_loaded(s: &mut Session, f: LoadedFile) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.open", "missing `path`"))?;
-    adopt_loaded(s, read_presentation_file(path)?)
+    adopt_loaded(s, read_presentation_file(path)?, None)
 }
 
 /// `file.adopt {path, token?}`: add the presentation a host read in the background and staged
@@ -305,11 +312,11 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
 /// it reads `path` like `file.open`, so the journal entry stays replayable.
 fn adopt(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.adopt", "missing `path`"))?;
-    let staged = p.get("token").and_then(Value::as_u64).and_then(|t| s.take_loaded(t)).filter(|f| f.path == path);
+    let staged = p.get("token").and_then(Value::as_u64).and_then(|t| s.take_loaded(t)).filter(|(f, _)| f.path == path);
     match staged {
-        Some(f) => adopt_loaded(s, f),
+        Some((f, used_fonts)) => adopt_loaded(s, f, used_fonts),
         #[cfg(not(target_arch = "wasm32"))]
-        None => adopt_loaded(s, read_presentation_file(path)?),
+        None => adopt_loaded(s, read_presentation_file(path)?, None),
         #[cfg(target_arch = "wasm32")]
         None => Err(bad("file.adopt", format!("{path} was not loaded"))),
     }
@@ -319,11 +326,30 @@ fn open(_s: &mut Session, _p: &Value) -> Result<Value> {
     Err(EngineError::Other("use file.openBytes in the browser".into()))
 }
 
+/// Apply a parsed byte import through the command guard. Keep the original bytes in the
+/// journal for replay, but move their encoded value in after adoption to avoid a UI-thread copy.
+pub fn adopt_snapshot_bytes(s: &mut Session, file: LoadedFile, used_fonts: Vec<String>, original: Value) -> Result<Value> {
+    let name = file.path.clone();
+    let token = s.stage_loaded_with_fonts(file, Some(used_fonts));
+    let result = s.execute("file.openBytes", &json!({"name": name, "token": token}))?;
+    if let Some((id, params)) = s.journal.last_mut() && id == "file.openBytes" {
+        *params = original;
+    }
+    Ok(result)
+}
+
 fn open_bytes(s: &mut Session, p: &Value) -> Result<Value> {
     let name = str_param(p, "name").unwrap_or("Presentation");
-    let data = str_param(p, "data").and_then(base64_decode).ok_or_else(|| bad("file.openBytes", "missing or invalid base64 `data`"))?;
-    let (doc, damaged) = open_checked(name, &data)?;
-    let i = add_opened(s, name, None, doc);
+    let staged = p.get("token").and_then(Value::as_u64).and_then(|t| s.take_loaded(t)).filter(|(f, _)| f.path == name);
+    let (doc, damaged, used_fonts) = match staged {
+        Some((f, used_fonts)) => (f.doc, f.damaged, used_fonts),
+        None => {
+            let data = str_param(p, "data").and_then(base64_decode).ok_or_else(|| bad("file.openBytes", "missing or invalid base64 `data`"))?;
+            let (doc, damaged) = open_checked(name, &data)?;
+            (doc, damaged, None)
+        }
+    };
+    let i = add_opened_with_fonts(s, name, None, doc, used_fonts);
     report_damage(s, &damaged)?;
     Ok(
         json!({"document": i, "missingFonts": s.doc()?.missing_fonts, "damagedMedia": damaged.media, "lostSlides": damaged.slides, "importWarnings": damaged.warnings}),
@@ -508,10 +534,24 @@ pub fn mark_saved(s: &mut Session, path: Option<String>) -> Result<()> {
     }
     st.revision += 1;
     let uid = st.uid;
-    if let Some(dir) = &s.recovery_dir {
-        crate::recovery::discard(dir, uid);
-    }
+    s.discard_recovery(Some(uid));
     Ok(())
+}
+
+/// Complete a background save only if the captured document revision still exists.
+pub fn finish_snapshot_save(s: &mut Session, uid: u64, revision: u64, path: String, id: &str, params: Value) -> bool {
+    let Some(st) = s.active_or_inactive_mut(uid).filter(|st| st.revision == revision) else { return false };
+    st.saved_doc = st.doc.clone();
+    st.path = Some(path);
+    st.revision += 1;
+    s.discard_recovery(Some(uid));
+    s.record_command(id, params);
+    true
+}
+
+/// Record a successful background export for command replay.
+pub fn finish_snapshot_export(s: &mut Session, params: Value) {
+    s.record_command("file.export", params);
 }
 
 fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
@@ -524,10 +564,16 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         s.ui_requests.push(crate::UiRequest::PickFile { purpose: "saveAs".into() });
         return Ok(json!({"needsPath": true}));
     };
-    let format = str_param(p, "format").unwrap_or(format_for_path(&path));
-    let bytes = save_bytes(&s.doc()?.doc, format)?;
-    write_file(&path, &bytes)?;
-    mark_saved(s, Some(path.clone()))?;
+    let result = save_snapshot(&s.doc()?.doc, &path, p)?;
+    mark_saved(s, Some(path))?;
+    Ok(result)
+}
+
+/// Encode and write a captured presentation using the same writer as `file.save`.
+pub fn save_snapshot(doc: &Presentation, path: &str, p: &Value) -> Result<Value> {
+    let format = str_param(p, "format").unwrap_or(format_for_path(path));
+    let bytes = save_bytes(doc, format)?;
+    write_file(path, &bytes)?;
     Ok(json!({"path": path, "bytes": bytes.len()}))
 }
 
@@ -610,9 +656,14 @@ fn color_at(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
+    let st = s.doc()?;
+    export_snapshot(&st.doc, st.selection.slide, p)
+}
+
+/// Export a captured presentation, including the slide selected when export was requested.
+pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.export", "missing `path`"))?.to_string();
     let format = str_param(p, "format").unwrap_or(format_for_path(&path)).to_string();
-    let st = s.doc()?;
     let scale = finite_scale(f64_or(p, "scale", 2.0));
     let transparent = bool_or(p, "transparentBackground", false);
     if transparent && format != "png" {
@@ -622,18 +673,18 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
         "png" | "jpeg" | "jpg" => {
             let slides: Vec<usize> = match opt_usize_param(p, "slide", "file.export")? {
                 Some(i) => vec![i],
-                None if bool_or(p, "all", false) => (0..st.doc.slides.len()).collect(),
-                None => vec![st.selection.slide],
+                None if bool_or(p, "all", false) => (0..doc.slides.len()).collect(),
+                None => vec![current],
             };
             // Every slide checked before any file is written, so a bad index leaves nothing behind.
-            if let Some(i) = slides.iter().find(|i| **i >= st.doc.slides.len()) {
+            if let Some(i) = slides.iter().find(|i| **i >= doc.slides.len()) {
                 return Err(bad("file.export", format!("no slide {i}")));
             }
-            let scale = image_scale(&st.doc, scale);
+            let scale = image_scale(doc, scale);
             let mut written = vec![];
             for (k, i) in slides.iter().enumerate() {
                 let img = lantern_deck_render::render_slide(
-                    &st.doc,
+                    doc,
                     *i,
                     &lantern_deck_render::RenderOpts { scale, transparent_background: transparent, ..Default::default() },
                 );
@@ -654,7 +705,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(json!({"files": written}))
         }
         "pdf" => {
-            let bytes = pdf_bytes(&st.doc, p)?;
+            let bytes = pdf_bytes(doc, p)?;
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
@@ -662,9 +713,9 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
             // `slides` may be a range, as for PDF ("1-3,5").
             let mut gp = p.clone();
             if let Some(text) = p.get("slides").and_then(Value::as_str) {
-                gp["slides"] = json!(parse_slide_range(text, st.doc.slides.len())?);
+                gp["slides"] = json!(parse_slide_range(text, doc.slides.len())?);
             }
-            let out = crate::gif_export::encode(&st.doc, &crate::gif_export::GifOptions::from_params(&gp)?)?;
+            let out = crate::gif_export::encode(doc, &crate::gif_export::GifOptions::from_params(&gp)?)?;
             write_file(&path, &out.bytes)?;
             Ok(json!({
                 "path": path,
@@ -676,7 +727,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
             }))
         }
         "pptx" | "potx" | "ppsx" | "deckcraft" | "outline" | "txt" | "rtf" => {
-            let bytes = save_bytes(&st.doc, &format)?;
+            let bytes = save_bytes(doc, &format)?;
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
@@ -785,15 +836,8 @@ fn recovery_open(s: &mut Session, _p: &Value) -> Result<Value> {
 }
 
 fn recovery_discard(s: &mut Session, p: &Value) -> Result<Value> {
-    let dir = recovery_dir(s)?;
-    match p.get("uid").and_then(Value::as_u64) {
-        Some(uid) => crate::recovery::discard(&dir, uid),
-        None => {
-            for (uid, _) in crate::recovery::list(&dir) {
-                crate::recovery::discard(&dir, uid);
-            }
-        }
-    }
+    recovery_dir(s)?;
+    s.discard_recovery(p.get("uid").and_then(Value::as_u64));
     ok()
 }
 
@@ -855,5 +899,32 @@ mod tests {
         assert!(dest.is_dir());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod snapshot_save_tests {
+    use super::*;
+
+    #[test]
+    fn save_completion_updates_only_the_matching_document_revision() {
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({})).unwrap();
+        let st = session.active().unwrap();
+        let (uid, revision) = (st.uid, st.revision);
+        session.execute("slide.new", &json!({})).unwrap();
+        assert!(!finish_snapshot_save(&mut session, uid, revision, "older.deckcraft".into(), "file.saveAs", json!({})));
+        let st = session.active().unwrap();
+        assert!(st.is_dirty());
+        assert!(st.path.is_none());
+
+        let current = st.revision;
+        session.execute("file.new", &json!({})).unwrap();
+        let other = session.active().unwrap().uid;
+        assert!(finish_snapshot_save(&mut session, uid, current, "current.deckcraft".into(), "file.saveAs", json!({})));
+        assert_eq!(session.active().unwrap().uid, other);
+        let saved = session.documents().iter().find(|st| st.uid == uid).unwrap();
+        assert_eq!(saved.path.as_deref(), Some("current.deckcraft"));
+        assert!(!saved.is_dirty());
     }
 }

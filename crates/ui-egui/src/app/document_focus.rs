@@ -63,6 +63,7 @@ impl SlideApp {
         self.dialog.as_ref().is_some_and(|d| d.modal())
             || self.palette.is_some()
             || self.opening.is_some()
+            || self.file_write_pending()
             || overlay::any_open(ctx, OpenFilter::Modal)
     }
 

@@ -503,6 +503,8 @@ pub struct Session {
     depth: u32,
     /// Crash-recovery folder (the app sets it; saving or closing a presentation removes its entry).
     pub recovery_dir: Option<std::path::PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    recovery_worker: Option<recovery::Worker>,
     /// Media playback state, written by the UI host every frame (empty without a host).
     pub media_status: std::collections::HashMap<ShapeId, MediaStatus>,
     /// Animated GIF pictures paused with `media.gifPlay` (the others play).
@@ -514,7 +516,7 @@ pub struct Session {
     /// Command panics caught by the guard (the document was rolled back); soak tests require 0.
     pub panics_caught: u64,
     /// Presentations a host read off the UI thread, waiting for `file.adopt` (by token).
-    loaded: Vec<(u64, cmd::file::LoadedFile)>,
+    loaded: Vec<(u64, cmd::file::LoadedFile, Option<Vec<String>>)>,
     next_loaded: u64,
     /// Compositions the application settled itself (see [`Session::composition_settles`]).
     composition_settles: u64,
@@ -545,6 +547,8 @@ impl Session {
             anim_painter: None,
             depth: 0,
             recovery_dir: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            recovery_worker: None,
             media_status: Default::default(),
             gif_paused: Default::default(),
             mac_keys: cfg!(target_os = "macos"),
@@ -558,18 +562,24 @@ impl Session {
     /// `file.adopt` with the returned token adds it as a document, through the command path like
     /// `file.open` (journaled, panic-guarded). Only the latest few wait; older ones are dropped.
     pub fn stage_loaded(&mut self, f: cmd::file::LoadedFile) -> u64 {
+        self.stage_loaded_with_fonts(f, None)
+    }
+
+    /// Stage a loaded presentation and its already enumerated font usage.
+    pub fn stage_loaded_with_fonts(&mut self, f: cmd::file::LoadedFile, used_fonts: Option<Vec<String>>) -> u64 {
         const KEEP: usize = 4;
         self.next_loaded = self.next_loaded.wrapping_add(1);
         if self.loaded.len() >= KEEP {
             self.loaded.remove(0);
         }
-        self.loaded.push((self.next_loaded, f));
+        self.loaded.push((self.next_loaded, f, used_fonts));
         self.next_loaded
     }
     /// The staged presentation for `token`, removed from the session.
-    pub(crate) fn take_loaded(&mut self, token: u64) -> Option<cmd::file::LoadedFile> {
-        let i = self.loaded.iter().position(|(t, _)| *t == token)?;
-        Some(self.loaded.remove(i).1)
+    pub(crate) fn take_loaded(&mut self, token: u64) -> Option<(cmd::file::LoadedFile, Option<Vec<String>>)> {
+        let i = self.loaded.iter().position(|(t, _, _)| *t == token)?;
+        let (_, file, used_fonts) = self.loaded.remove(i);
+        Some((file, used_fonts))
     }
     /// A session with one new presentation open.
     pub fn with_new() -> Self {
@@ -586,6 +596,10 @@ impl Session {
     pub fn active(&self) -> Option<&DocState> {
         self.active.and_then(|i| self.docs.get(i))
     }
+    pub(crate) fn active_or_inactive_mut(&mut self, uid: u64) -> Option<&mut DocState> {
+        self.docs.iter_mut().find(|d| d.uid == uid)
+    }
+
     pub fn active_mut(&mut self) -> Option<&mut DocState> {
         self.active.and_then(|i| self.docs.get_mut(i))
     }
@@ -613,13 +627,21 @@ impl Session {
         let was = self.active().map(|d| d.uid);
         if i < self.docs.len() {
             let d = self.docs.remove(i);
-            if let Some(dir) = &self.recovery_dir {
-                recovery::discard(dir, d.uid);
-            }
+            self.discard_recovery(Some(d.uid));
             self.active = if self.docs.is_empty() { None } else { Some(i.min(self.docs.len() - 1)) };
         }
         self.forget_vertex_kind_unless(was);
     }
+    /// Remove one recovery entry or all entries, using the same queue as periodic writes.
+    pub fn discard_recovery(&self, uid: Option<u64>) {
+        let Some(dir) = &self.recovery_dir else { return };
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(worker) = &self.recovery_worker && worker.discard(dir, uid).is_ok() {
+            return;
+        }
+        recovery::discard_entries(dir, uid);
+    }
+
     /// The point type Edit Points remembers names a shape of the active document, and another
     /// document can have a shape with the same id: a change of active document forgets it.
     fn forget_vertex_kind_unless(&mut self, was: Option<u64>) {
@@ -693,12 +715,16 @@ impl Session {
             push_undo(st, HistoryEntry { label: spec.label.to_string(), doc: old, selection: sel, vertex_kind });
         }
         if spec.journal && outer {
-            self.journal.push((id.to_string(), params.clone()));
-            if self.journal.len() > 10_000 {
-                self.journal.drain(..1000);
-            }
+            self.record_command(id, params.clone());
         }
         Ok(if outer { self.with_editing(id, r) } else { r })
+    }
+
+    pub(crate) fn record_command(&mut self, id: &str, params: Value) {
+        self.journal.push((id.to_string(), params));
+        if self.journal.len() > 10_000 {
+            self.journal.drain(..1000);
+        }
     }
 
     /// In Slide Master / layout (or handout / notes master) view the insert commands edit the

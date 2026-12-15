@@ -127,7 +127,9 @@ fn the_idle_cursor_hides_only_when_asked() {
     let mut show = Show::new(&doc, 0, false, false);
     show.last_move = 10.0;
     assert!(!show.hides_idle_cursor(12.0), "moved 2 s ago");
+    assert_eq!(show.cursor_hide_delay(12.0), Some(std::time::Duration::from_millis(500)));
     assert!(show.hides_idle_cursor(13.0), "still for 3 s");
+    assert_eq!(show.cursor_hide_delay(13.0), None);
     show.keep_cursor = true;
     assert!(!show.hides_idle_cursor(13.0), "kept visible");
     show.keep_cursor = false;

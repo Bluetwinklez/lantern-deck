@@ -87,7 +87,7 @@ impl SlideApp {
             self.drain_requests();
             return;
         }
-        let modal = self.dialog.as_ref().is_some_and(|d| d.modal()) || self.palette.is_some();
+        let modal = self.dialog.as_ref().is_some_and(|d| d.modal()) || self.palette.is_some() || self.file_write_pending();
         self.edited_text_takes_focus(ctx);
         if widget_has_keyboard(ctx) || modal {
             // A stock field/modal/palette owns input now. Retire the custom fence, then visit

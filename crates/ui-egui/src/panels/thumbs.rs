@@ -4,6 +4,8 @@
 
 use std::collections::HashSet;
 
+use egui::emath::GuiRounding;
+
 use lantern_deck_engine::Target;
 use lantern_deck_model::SlideId;
 use egui::{Align2, Color32, CornerRadius, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
@@ -69,11 +71,21 @@ pub(crate) fn slides_move_dest(moving: &[usize], slot: usize) -> Option<usize> {
 pub(crate) fn drop_slide_drag(app: &mut SlideApp) {
     let Some(drag) = app.thumb_drag.take() else { return };
     let Some(st) = app.session.active().filter(|st| st.uid == drag.uid) else { return };
-    let dragged: HashSet<SlideId> = drag.ids.iter().copied().collect();
-    let moving: Vec<usize> = st.doc.slides.iter().enumerate().filter(|(_, s)| dragged.contains(&s.id)).map(|(i, _)| i).collect();
-    if moving.len() != dragged.len() {
-        return;
-    }
+    let layout = app.slide_lists.layout(&st.doc);
+    let moving = if layout.index.len() == st.doc.slides.len() {
+        let Some(mut indices) = drag.ids.iter().map(|id| layout.index.get(id).copied()).collect::<Option<Vec<_>>>() else { return };
+        indices.sort_unstable();
+        indices.dedup();
+        indices
+    } else {
+        // Preserve the original duplicate-ID check for decks that have not been repaired.
+        let dragged: HashSet<_> = drag.ids.iter().copied().collect();
+        let indices: Vec<_> = st.doc.slides.iter().enumerate().filter(|(_, slide)| dragged.contains(&slide.id)).map(|(i, _)| i).collect();
+        if indices.len() != dragged.len() {
+            return;
+        }
+        indices
+    };
     if let Some(to) = slides_move_dest(&moving, drag.slot) {
         let ids: Vec<u32> = drag.ids.iter().map(|id| id.0).collect();
         let _ = app.run("slide.move", json!({"ids": ids, "to": to}));
@@ -113,28 +125,13 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
     }
 }
 
-/// Slide index -> the first section starting there, built once instead of searched per slide.
-fn section_starts(doc: &lantern_deck_model::Presentation) -> std::collections::HashMap<usize, usize> {
-    let mut index_of = std::collections::HashMap::new();
-    for (i, s) in doc.slides.iter().enumerate() {
-        index_of.entry(s.id).or_insert(i);
-    }
-    let mut starts = std::collections::HashMap::new();
-    for (si, s) in doc.sections.iter().enumerate() {
-        if let Some(&i) = s.slides.first().and_then(|id| index_of.get(id)) {
-            starts.entry(i).or_insert(si);
-        }
-    }
-    starts
-}
-
 /// Render the scrollable thumbnail list, scrolling the current slide into view when it changes.
 fn list(app: &mut SlideApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let Some(st) = app.session.active() else { return };
     let doc = st.doc.clone();
     let cur = st.selection.slide;
-    let multi = st.selection.slides.clone();
+    let multi = app.slide_lists.selection(&st.selection.slides);
     let width = ui.available_width();
     let tw = (width - 40.0).max(60.0);
     let th = tw * (doc.slide_size.height / doc.slide_size.width.max(1.0)) as f32;
@@ -151,14 +148,31 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
     let ppp = ui.ctx().pixels_per_point();
     let mut budget = 3u32;
     let mut rects = vec![];
-    let section_starts = section_starts(&doc);
+    let layout = app.slide_lists.layout(&doc);
+    let section_starts = &layout.section_starts;
+    let spacing = ui.spacing().item_spacing.y;
+    let row_height = (th + 16.0).round_ui();
+    let row_step = row_height + spacing;
+    let header_step = 26.0 + spacing;
+    let row_top = |i| i as f32 * row_step + section_starts.partition_point(|&(slide, _)| slide < i) as f32 * header_step;
+    let origin = ui.cursor().top();
+    let clip = ui.clip_rect().translate(vec2(0.0, -origin));
+    let margin = 2.0 * (row_step + header_step);
+    let visible = crate::sorter::visible_rows(doc.slides.len(), &row_top, clip.top() - margin, clip.bottom() + margin);
+    if visible.start > 0 {
+        ui.add_space(row_top(visible.start));
+    }
+    let mut headers = section_starts.iter().skip(section_starts.partition_point(|&(slide, _)| slide < visible.start)).peekable();
     let mut need_more = false;
-    for i in 0..doc.slides.len() {
-        if let Some(si) = section_starts.get(&i)
-            && let Some(sec) = doc.sections.get(*si)
+    for i in visible.clone() {
+        if let Some(&&(slide, si)) = headers.peek()
+            && slide == i
+            && let Some(sec) = doc.sections.get(si)
         {
+            headers.next();
             ui.add_space(4.0);
-            let (r, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+            let (r, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
+            let resp = ui.interact(r, egui::Id::unique(("thumbnail-section", si)), Sense::click());
             let p = ui.painter();
             crate::widgets::chevron(p, pos2(r.min.x + 14.0, r.center().y), 3.0, t.text_dim);
             p.text(
@@ -193,7 +207,8 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
                 }
             });
         }
-        let (row, resp) = ui.allocate_exact_size(vec2(width, th + 16.0), Sense::click_and_drag());
+        let (row, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
+        let resp = ui.interact(row, egui::Id::unique(("thumbnail-slide", i)), Sense::click_and_drag());
         let label = format!("Slide {}", i + 1);
         resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         let img = crate::textures::device_pixel_rect(Rect::from_min_size(pos2(row.min.x + 30.0, row.min.y + 6.0), vec2(tw, th)), ppp);
@@ -220,7 +235,7 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
         // Only rows in view (plus a little margin) ask for a thumbnail: with every row asking, a
         // deck bigger than the thumbnail cache evicts its own thumbnails and never settles (#969).
         let near = ui.clip_rect().expand2(vec2(0.0, 2.0 * row.height())).intersects(row);
-        let tex = if near { app.textures.thumb(ui.ctx(), &doc, i, wpx, app.ui.grayscale, &mut budget) } else { None };
+        let tex = if near { app.textures.thumb_snapshot(ui.ctx(), &doc, i, wpx, app.ui.grayscale, &mut budget) } else { None };
         match tex {
             Some(tex) => {
                 p.image(
@@ -266,12 +281,20 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
         }
         resp.context_menu(|ui| slide_menu(app, ui, i));
     }
-    if need_more {
+    if visible.end < doc.slides.len() {
+        ui.add_space(row_top(doc.slides.len()) - row_top(visible.end));
+    }
+    if need_more && !app.background_enabled() {
         ui.ctx().request_repaint();
     }
-    // Scroll the current slide's thumbnail into view when the slide changes (#917).
-    if slide_changed && let Some((_, row_rect)) = rects.iter().find(|(i, _)| *i == cur) {
-        ui.scroll_to_rect(*row_rect, None);
+    // Keyboard navigation can jump to a row outside the instantiated range.
+    if slide_changed && cur < doc.slides.len() {
+        let row = rects.iter().find(|(i, _)| *i == cur).map(|(_, row)| *row).unwrap_or_else(|| {
+            let has_header = section_starts.binary_search_by_key(&cur, |&(slide, _)| slide).is_ok();
+            let y = origin + row_top(cur) + if has_header { header_step } else { 0.0 };
+            Rect::from_min_size(pos2(ui.cursor().left(), y), vec2(width, row_height))
+        });
+        ui.scroll_to_rect(row, None);
     }
     // Drag reorder: insertion line.
     if slide_drag_live(app, drag_button(ui)) {
@@ -447,26 +470,6 @@ mod tests {
         );
         h.run_steps(3);
         h
-    }
-
-    #[test]
-    fn section_starts_map_each_first_slide_to_its_first_section() {
-        let mut s = Session::with_new();
-        for _ in 0..3 {
-            s.execute("slide.new", &json!({})).unwrap();
-        }
-        let mut doc = (*s.active().unwrap().doc).clone();
-        let ids: Vec<_> = doc.slides.iter().map(|sl| sl.id).collect();
-        doc.sections = vec![
-            lantern_deck_model::Section { name: "a".into(), slides: vec![ids[0], ids[1]] },
-            lantern_deck_model::Section { name: "dup".into(), slides: vec![ids[0]] },
-            lantern_deck_model::Section { name: "c".into(), slides: vec![ids[2]] },
-            lantern_deck_model::Section { name: "empty".into(), slides: vec![] },
-        ];
-        let starts = section_starts(&doc);
-        assert_eq!(starts.get(&0), Some(&0), "the first section starting at a slide wins");
-        assert_eq!(starts.get(&2), Some(&2));
-        assert_eq!(starts.len(), 2);
     }
 
     /// Vertical scroll offset of the thumbnail pane, as recorded each frame by `show`.

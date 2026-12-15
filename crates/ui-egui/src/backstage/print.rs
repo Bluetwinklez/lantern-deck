@@ -184,7 +184,7 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
 }
 
 /// One printed page in miniature, with a pager under it.
-fn preview(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, doc: &lantern_deck_model::Presentation, slides: &[usize]) {
+fn preview(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, doc: &std::sync::Arc<lantern_deck_model::Presentation>, slides: &[usize]) {
     let t = Tokens::get(ui.ctx());
     let per = match bs.print_layout {
         "slides" | "notes" => 1,
@@ -209,11 +209,12 @@ fn preview(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, doc: &lantern_de
     let mut draw_slide = |ui: &mut Ui, i: usize, r: Rect| {
         let px = (r.width() * ui.ctx().pixels_per_point()).round().clamp(16.0, 1600.0) as u32;
         // Print preview matches the actual exported PDF output (always full color).
-        match app.textures.thumb(ui.ctx(), doc, i, px, false, &mut budget) {
+        match app.textures.thumb_snapshot(ui.ctx(), doc, i, px, false, &mut budget) {
             Some(tex) => {
                 ui.painter().image(tex.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
-            None => ui.ctx().request_repaint(),
+            None if !app.background_enabled() => ui.ctx().request_repaint(),
+            None => {}
         }
         if bs.print_frame || bs.print_layout != "slides" {
             ui.painter().rect_stroke(r, 0.0, Stroke::new(1.0, Color32::from_gray(120)), StrokeKind::Outside);

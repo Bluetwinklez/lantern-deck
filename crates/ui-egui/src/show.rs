@@ -36,6 +36,8 @@ use zoom::Zoom;
 #[cfg(test)]
 use zoom::{GOTO_DIGITS, norm_on_slide, see_all_cells, see_all_hit, toggle_blank, unit_uv, wheel_zoom_lines, zoom_uv};
 
+const POINTER_IDLE_SECONDS: f64 = 2.5;
+
 pub struct Show {
     /// Monotonic identity of this show instance. Starting a show again (even at the same slide
     /// and step) is a new instance, so a queued click cannot cross an ABA transition.
@@ -410,7 +412,13 @@ impl Show {
 
     /// True while the pointer moved in the last 2.5 s; the media controls and GIF button hide after that.
     fn pointer_awake(&self, now: f64) -> bool {
-        now - self.last_move < 2.5
+        now - self.last_move < POINTER_IDLE_SECONDS
+    }
+
+    fn cursor_hide_delay(&self, now: f64) -> Option<std::time::Duration> {
+        let remaining = POINTER_IDLE_SECONDS - (now - self.last_move);
+        (!self.reading && !self.keep_cursor && remaining > 0.0 && remaining.is_finite())
+            .then(|| std::time::Duration::from_secs_f64(remaining))
     }
 
     /// Whether a still pointer is hidden: after 2.5 s in a full-screen show, unless Keep mouse

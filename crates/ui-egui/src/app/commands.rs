@@ -19,6 +19,23 @@ impl SlideApp {
     /// Run a command by id (UI commands here, everything else in the engine). Errors show in the
     /// status bar and are returned.
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if self.background_enabled() && matches!(id, "file.save" | "file.saveAs" | "file.saveTemplate" | "file.export") {
+            if id != "file.export" && params.get("path").and_then(Value::as_str).is_none()
+                && (id != "file.save" || self.session.active().is_none_or(|d| d.path.is_none()))
+            {
+                self.session.doc().map_err(|e| e.to_string())?;
+                self.save_as_dialog("deckcraft");
+                return Ok(json!({"needsPath": true}));
+            }
+            return self.begin_file_write(id, params, super::background::AfterSave::Stay, None);
+        }
+        self.run_immediate(id, params)
+    }
+
+    pub(crate) fn run_immediate(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if self.file_write_pending() && matches!(id, "file.save" | "file.saveAs" | "file.saveTemplate" | "file.export") {
+            return Err("A file is still being written".into());
+        }
         let r = if UI_COMMANDS.iter().any(|c| c.0 == id) {
             self.run_ui(id, &params)
         } else if id == "file.save" && self.services.host_save.is_some() && params.get("path").is_none() {
@@ -40,7 +57,7 @@ impl SlideApp {
             Ok(_) => {}
             Err(e) => self.set_status(e.clone()),
         }
-        self.drain_requests();
+        self.drain_immediate_requests();
         r
     }
 

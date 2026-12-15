@@ -91,8 +91,18 @@ impl SlideApp {
     /// presentations the window stays open while the quit dialog asks; its answer closes the window again with
     /// `quit_confirmed` set.
     pub fn close_path(&mut self, ctx: &egui::Context) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.resume_recovery_close(ctx);
+        self.resume_write_close(ctx);
         embed::logic(ctx, || {
+            if self.hold_close_for_write() {
+                return CloseDecision::Hold;
+            }
             if self.quit_confirmed || !self.session.documents().iter().any(|d| d.is_dirty()) {
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.hold_close_for_recovery(ctx) {
+                    return CloseDecision::Hold;
+                }
                 return CloseDecision::Close;
             }
             self.show = None;

@@ -36,9 +36,76 @@ struct Entry {
     stamp: u64,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct RenderWork {
+    canvas: Option<(RenderRequest, std::sync::mpsc::Receiver<CanvasPixels>)>,
+    canvas_ready: Option<(RenderRequest, CanvasPixels)>,
+    thumb: Option<(RenderRequest, std::sync::mpsc::Receiver<ColorImage>)>,
+    thumb_ready: Option<(RenderRequest, ColorImage)>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct RenderRequest {
+    key: Key,
+    revision: (u64, u64),
+    index: usize,
+    visible: Region,
+    max_side: u32,
+    generation: u64,
+    // Keep the keyed slide and master addresses alive while a request is in flight.
+    snapshot: Arc<Presentation>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl PartialEq for RenderRequest {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.revision == other.revision && self.index == other.index
+            && self.visible == other.visible && self.max_side == other.max_side && self.generation == other.generation
+            && Arc::ptr_eq(&self.snapshot, &other.snapshot)
+    }
+}
+
+struct CanvasPixels {
+    image: ColorImage,
+    drawn: Rect,
+    want: Region,
+    region: Region,
+    renders: u64,
+    ms: f64,
+}
+
+#[derive(PartialEq, Eq)]
+struct MasterKey {
+    target: lantern_deck_engine::Target,
+    size: (u32, u32),
+    visible: Region,
+    texture_limit: u32,
+    editing_text: Option<ShapeId>,
+}
+
+struct MasterEntry {
+    doc: Arc<Presentation>,
+    key: MasterKey,
+    region: Region,
+    texture: TextureHandle,
+}
+
+impl MasterEntry {
+    fn matches(&self, doc: &Arc<Presentation>, key: &MasterKey) -> bool {
+        Arc::ptr_eq(&self.doc, doc) && self.key == *key
+    }
+}
+
 #[derive(Default)]
 pub struct Textures {
     canvas: Option<Entry>,
+    master: Option<MasterEntry>,
+    canvas_owner: Option<(u64, lantern_deck_model::SlideId)>,
+    revision: Option<(u64, u64)>,
+    generation: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    work: Option<RenderWork>,
     /// How far the canvas slide's shapes reach (from their boxes), for the slide and master `Arc`s
     /// held (kept alive so their addresses can't be reused).
     estimate: Option<(Arc<Slide>, Option<Arc<Master>>, Rect)>,
@@ -247,7 +314,108 @@ fn threads() -> u16 {
     if cfg!(target_arch = "wasm32") { 0 } else { std::thread::available_parallelism().map(|n| n.get().min(8) as u16).unwrap_or(0) }
 }
 
+fn canvas_key(
+    slide: &Arc<Slide>,
+    master: &Option<Arc<Master>>,
+    size: (u32, u32),
+    edit: bool,
+    extra: u64,
+    want: Region,
+    editing_text: Option<ShapeId>,
+) -> Key {
+    Key {
+        slide: Arc::as_ptr(slide) as usize,
+        master: master.as_ref().map(|m| Arc::as_ptr(m) as usize).unwrap_or(0),
+        size,
+        edit,
+        extra,
+        want,
+        editing_text,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn canvas_pixels(
+    p: &Presentation,
+    index: usize,
+    size: (u32, u32),
+    visible: Region,
+    want: Region,
+    max_side: u32,
+    scale: f64,
+    estimate: Rect,
+    edit: bool,
+    grayscale: bool,
+    gif_times: &[(ShapeId, f64)],
+    editing_text: Option<ShapeId>,
+    anim: Option<(&lantern_deck_anim::Timeline, f64)>,
+) -> CanvasPixels {
+    let t0 = crate::now_ms();
+    let render = |region: Region| {
+        let state_of = |id: ShapeId| anim.map(|(tl, time)| crate::preview::shape_state_at(tl, id, time)).unwrap_or_default();
+        let state: Option<&dyn Fn(ShapeId) -> lantern_deck_render::ShapeState> = if anim.is_some() { Some(&state_of) } else { None };
+        let opts = RenderOpts {
+            scale,
+            edit,
+            gif_times,
+            threads: threads(),
+            offset: region.offset(),
+            size: Some(region.size()),
+            state,
+            editing_text,
+            ..Default::default()
+        };
+        lantern_deck_render::render_slide_drawn(p, index, &opts)
+    };
+    let (mut img, drawn) = render(want);
+    let mut renders = 1;
+    let mut region = want;
+    // Text spilling out of its box can reach further than the boxes said. Once drawn, the
+    // region it calls for is known (and is next frame's key): render again only if it shows
+    // more than this render covered.
+    let want = fit_texture(lantern_deck_render::pasteboard_region(size, scale, estimate.union(drawn), visible), visible, max_side);
+    if !region.contains(&want) {
+        region = want;
+        img = render(region).0;
+        renders += 1;
+    }
+    CanvasPixels { image: to_color_image(&img, grayscale), drawn, want, region, renders, ms: crate::now_ms() - t0 }
+}
+
 impl Textures {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn enable_background(&mut self) {
+        self.work = Some(RenderWork::default());
+    }
+
+    pub(crate) fn begin_frame(&mut self, revision: Option<(u64, u64)>) {
+        self.revision = revision;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(work) = &mut self.work {
+            use std::sync::mpsc::TryRecvError;
+            work.canvas_ready = None;
+            if let Some((request, rx)) = work.canvas.take() {
+                match rx.try_recv() {
+                    Ok(pixels) if Some(request.revision) == revision && request.generation == self.generation => {
+                        work.canvas_ready = Some((request, pixels));
+                    }
+                    Err(TryRecvError::Empty) => work.canvas = Some((request, rx)),
+                    _ => {}
+                }
+            }
+            work.thumb_ready = None;
+            if let Some((request, rx)) = work.thumb.take() {
+                match rx.try_recv() {
+                    Ok(image) if Some(request.revision) == revision && request.generation == self.generation => {
+                        work.thumb_ready = Some((request, image));
+                    }
+                    Err(TryRecvError::Empty) => work.thumb = Some((request, rx)),
+                    _ => {}
+                }
+            }
+        }
+    }
+
     /// The canvas texture for slide `index`, the slide being `size` pixels, and the region it
     /// covers: the slide, grown over the pasteboard to show what reaches off the slide within
     /// `visible` (the canvas, in pixels from the slide's top-left corner). `extra` changes with the
@@ -267,6 +435,51 @@ impl Textures {
         editing_text: Option<ShapeId>,
         anim: Option<(&lantern_deck_anim::Timeline, f64)>,
     ) -> Option<(TextureHandle, Region)> {
+        self.slide_inner(ctx, p, None, index, size, visible, edit, extra, grayscale, gif_times, editing_text, anim)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn slide_snapshot(
+        &mut self,
+        ctx: &egui::Context,
+        p: &Arc<Presentation>,
+        index: usize,
+        size: (u32, u32),
+        visible: Region,
+        edit: bool,
+        extra: u64,
+        grayscale: bool,
+        gif_times: &[(ShapeId, f64)],
+        editing_text: Option<ShapeId>,
+        anim: Option<(&lantern_deck_anim::Timeline, f64)>,
+    ) -> Option<(TextureHandle, Region)> {
+        self.slide_inner(ctx, p, Some(p), index, size, visible, edit, extra, grayscale, gif_times, editing_text, anim)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn slide_inner(
+        &mut self,
+        ctx: &egui::Context,
+        p: &Presentation,
+        snapshot: Option<&Arc<Presentation>>,
+        index: usize,
+        size: (u32, u32),
+        visible: Region,
+        edit: bool,
+        extra: u64,
+        grayscale: bool,
+        gif_times: &[(ShapeId, f64)],
+        editing_text: Option<ShapeId>,
+        anim: Option<(&lantern_deck_anim::Timeline, f64)>,
+    ) -> Option<(TextureHandle, Region)> {
+        #[cfg(target_arch = "wasm32")]
+        let _ = snapshot;
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(snapshot), Some(revision)) = (snapshot, self.revision)
+            && self.work.is_some() && gif_times.is_empty() && anim.is_none()
+        {
+            return self.canvas_job(ctx, snapshot, revision, index, size, visible, edit, extra, grayscale, editing_text);
+        }
         let slide = p.slides.get(index)?.clone();
         let master = master_of(p, &slide);
         let scale = size.0 as f64 / p.slide_size.width.max(1.0);
@@ -282,65 +495,136 @@ impl Textures {
             Some((i, d)) if i == index => estimate.union(d),
             _ => estimate,
         };
-        // The GPU's (or software fallback's) texture limit: a larger canvas texture panics in egui.
         let max_side = max_side(ctx);
         let want = fit_texture(lantern_deck_render::pasteboard_region(size, scale, reach, visible), visible, max_side);
-        let key = Key {
-            slide: Arc::as_ptr(&slide) as usize,
-            master: master.as_ref().map(|m| Arc::as_ptr(m) as usize).unwrap_or(0),
-            size,
-            edit,
-            extra: extra ^ grayscale as u64 ^ anim_key(anim),
-            want,
-            editing_text,
-        };
-        if let Some(e) = &self.canvas
-            && e.key == key
-        {
+        let key = canvas_key(&slide, &master, size, edit, extra ^ grayscale as u64 ^ anim_key(anim), want, editing_text);
+        if let Some(e) = &self.canvas && e.key == key && self.canvas_owner.is_none() {
             return Some((e.tex.clone(), e.region));
         }
-        let t0 = crate::now_ms();
-        let render = |region: Region| {
-            let state_of = |id: ShapeId| anim.map(|(tl, time)| crate::preview::shape_state_at(tl, id, time)).unwrap_or_default();
-            let state: Option<&dyn Fn(ShapeId) -> lantern_deck_render::ShapeState> = if anim.is_some() { Some(&state_of) } else { None };
-            let opts = RenderOpts {
-                scale,
-                edit,
-                gif_times,
-                threads: threads(),
-                offset: region.offset(),
-                size: Some(region.size()),
-                state,
-                editing_text,
-                ..Default::default()
-            };
-            lantern_deck_render::render_slide_drawn(p, index, &opts)
-        };
-        let (mut img, drawn) = render(want);
-        self.canvas_renders += 1;
-        let mut region = want;
-        // Text spilling out of its box can reach further than the boxes said. Once drawn, the
-        // region it calls for is known (and is next frame's key): render again only if it shows
-        // more than this render covered.
-        let key =
-            Key { want: fit_texture(lantern_deck_render::pasteboard_region(size, scale, estimate.union(drawn), visible), visible, max_side), ..key };
-        if !region.contains(&key.want) {
-            region = key.want;
-            img = render(region).0;
-            self.canvas_renders += 1;
+        let pixels = canvas_pixels(p, index, size, visible, want, max_side, scale, estimate, edit, grayscale, gif_times, editing_text, anim);
+        let key = Key { want: pixels.want, ..key };
+        Some(self.install_canvas(ctx, key, index, None, slide, master, pixels))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::too_many_arguments)]
+    fn canvas_job(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &Arc<Presentation>,
+        revision: (u64, u64),
+        index: usize,
+        size: (u32, u32),
+        visible: Region,
+        edit: bool,
+        extra: u64,
+        grayscale: bool,
+        editing_text: Option<ShapeId>,
+    ) -> Option<(TextureHandle, Region)> {
+        let slide = doc.slides.get(index)?.clone();
+        let master = master_of(doc, &slide);
+        let owner = Some((revision.0, slide.id));
+        let key = canvas_key(&slide, &master, size, edit, extra ^ grayscale as u64, visible, editing_text);
+        if let Some(e) = &self.canvas && e.key == key && self.canvas_owner == owner {
+            return Some((e.tex.clone(), e.region));
         }
+        let limit = max_side(ctx);
+        let work = self.work.as_mut()?;
+        let request = RenderRequest { key: key.clone(), revision, index, visible, max_side: limit, generation: self.generation, snapshot: doc.clone() };
+        if let Some((_, pixels)) = work.canvas_ready.take().filter(|(pending, _)| *pending == request) {
+            return Some(self.install_canvas(ctx, key, index, owner, slide, master, pixels));
+        }
+        if work.canvas.is_none() {
+            let doc = doc.clone();
+            let drawn = self.drawn.filter(|(i, _)| *i == index && self.canvas_owner == owner).map(|(_, drawn)| drawn);
+            match crate::opening::start_job("lantern-deck-canvas", move || {
+                let scale = size.0 as f64 / doc.slide_size.width.max(1.0);
+                let estimate = lantern_deck_render::slide_extent(&doc, index);
+                let reach = drawn.map_or(estimate, |drawn| estimate.union(drawn));
+                let want = fit_texture(lantern_deck_render::pasteboard_region(size, scale, reach, visible), visible, limit);
+                canvas_pixels(&doc, index, size, visible, want, limit, scale, estimate, edit, grayscale, &[], editing_text, None)
+            }) {
+                Ok(rx) => work.canvas = Some((request, rx)),
+                Err(e) => log::warn!("Couldn't start canvas render: {e}"),
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        // Paint the last accepted image while the current revision rasterizes.
+        self.canvas.as_ref().filter(|e| {
+            self.canvas_owner == owner && e.key.size == size && e.key.editing_text == editing_text && e.key.extra == key.extra
+        }).map(|e| (e.tex.clone(), e.region))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn install_canvas(
+        &mut self,
+        ctx: &egui::Context,
+        key: Key,
+        index: usize,
+        owner: Option<(u64, lantern_deck_model::SlideId)>,
+        slide: Arc<Slide>,
+        master: Option<Arc<Master>>,
+        pixels: CanvasPixels,
+    ) -> (TextureHandle, Region) {
+        let CanvasPixels { image, drawn, region, renders, ms, .. } = pixels;
         self.drawn = Some((index, drawn));
-        self.last_render_ms = crate::now_ms() - t0;
-        let ci = to_color_image(&img, grayscale);
+        self.canvas_owner = owner;
+        self.canvas_renders += renders;
+        self.last_render_ms = ms;
         let tex = match self.canvas.take() {
             Some(mut e) => {
-                replace_editor(ctx, &mut e.tex, ci);
+                replace_editor(ctx, &mut e.tex, image);
                 e.tex
             }
-            None => upload_editor(ctx, "slide-canvas", ci),
+            None => upload_editor(ctx, "slide-canvas", image),
         };
         self.canvas = Some(Entry { key, tex: tex.clone(), region, _slide: slide, _master: master, stamp: 0 });
-        Some((tex, region))
+        (tex, region)
+    }
+
+    /// The editor master or layout preview. Snapshot changes include master edits, undo, theme
+    /// edits and document-level media changes. Selection matters only when it changes text paint.
+    pub(crate) fn master_snapshot(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &Arc<Presentation>,
+        target: lantern_deck_engine::Target,
+        size: (u32, u32),
+        visible: Region,
+        editing_text: Option<ShapeId>,
+    ) -> Option<(TextureHandle, Region)> {
+        use lantern_deck_engine::Target;
+        let key = MasterKey { target, size, visible, texture_limit: max_side(ctx), editing_text };
+        if let Some(entry) = self.master.as_ref().filter(|entry| entry.matches(doc, &key)) {
+            return Some((entry.texture.clone(), entry.region));
+        }
+        let page;
+        let (source, master, layout) = match target {
+            Target::Master { master } => (doc.as_ref(), master, None),
+            Target::Layout { master, layout } => (doc.as_ref(), master, Some(layout)),
+            Target::Handout | Target::NotesMaster => {
+                page = lantern_deck_engine::master_page(doc, target)?;
+                (&page, 0, None)
+            }
+            Target::Slides => return None,
+        };
+        let scale = size.0 as f64 / source.slide_size.width.max(1.0);
+        let region = fit_texture(
+            lantern_deck_render::pasteboard_region(size, scale, lantern_deck_render::layout_extent(source, master, layout), visible),
+            visible,
+            key.texture_limit,
+        );
+        let opts = RenderOpts { scale, edit: true, editing_text, offset: region.offset(), size: Some(region.size()), ..Default::default() };
+        let image = to_color_image(&lantern_deck_render::render_layout(source, master, layout, &opts), false);
+        let texture = match self.master.take() {
+            Some(mut entry) => {
+                replace_editor(ctx, &mut entry.texture, image);
+                entry.texture
+            }
+            None => upload_editor(ctx, "master-canvas", image),
+        };
+        self.master = Some(MasterEntry { doc: doc.clone(), key, region, texture: texture.clone() });
+        Some((texture, region))
     }
 
     /// Cached thumbnails (bounded; soak tests check it).
@@ -357,6 +641,9 @@ impl Textures {
     /// Force the canvas to re-render next time (fonts loaded, theme changed in place…).
     pub fn invalidate(&mut self) {
         self.canvas = None;
+        self.master = None;
+        self.canvas_owner = None;
+        self.generation = self.generation.wrapping_add(1);
         self.estimate = None;
         self.drawn = None;
         self.thumbs.clear();
@@ -375,6 +662,34 @@ impl Textures {
         grayscale: bool,
         budget: &mut u32,
     ) -> Option<TextureHandle> {
+        self.thumb_inner(ctx, p, None, index, width_px, grayscale, budget)
+    }
+
+    pub(crate) fn thumb_snapshot(
+        &mut self,
+        ctx: &egui::Context,
+        p: &Arc<Presentation>,
+        index: usize,
+        width_px: u32,
+        grayscale: bool,
+        budget: &mut u32,
+    ) -> Option<TextureHandle> {
+        self.thumb_inner(ctx, p, Some(p), index, width_px, grayscale, budget)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn thumb_inner(
+        &mut self,
+        ctx: &egui::Context,
+        p: &Presentation,
+        snapshot: Option<&Arc<Presentation>>,
+        index: usize,
+        width_px: u32,
+        grayscale: bool,
+        budget: &mut u32,
+    ) -> Option<TextureHandle> {
+        #[cfg(target_arch = "wasm32")]
+        let _ = snapshot;
         let slide = p.slides.get(index)?.clone();
         let master = master_of(p, &slide);
         let h = (width_px as f64 * p.slide_size.height / p.slide_size.width.max(1.0)).round().max(1.0) as u32;
@@ -400,12 +715,35 @@ impl Textures {
             ctx.request_repaint();
             return self.thumbs.get(&key.slide).map(|e| e.tex.clone());
         }
+        let limit = max_side(ctx);
+        let size = fit_size((width_px, h), limit);
+        #[cfg(not(target_arch = "wasm32"))]
+        let background = if let (Some(snapshot), Some(revision), Some(work)) = (snapshot, self.revision, &mut self.work) {
+            let request = RenderRequest {
+                key: key.clone(), revision, index, visible: key.want, max_side: limit, generation: self.generation, snapshot: snapshot.clone(),
+            };
+            if work.thumb_ready.as_ref().is_some_and(|(ready, _)| *ready == request) {
+                work.thumb_ready.take().map(|(_, image)| image)
+            } else {
+                if work.thumb.is_none() && work.canvas.is_none() {
+                    let doc = snapshot.clone();
+                    match crate::opening::start_job("lantern-deck-thumbnail", move || thumb_pixels(&doc, index, size, grayscale)) {
+                        Ok(rx) => work.thumb = Some((request, rx)),
+                        Err(e) => log::warn!("Couldn't start thumbnail render: {e}"),
+                    }
+                }
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                return self.thumbs.get(&key.slide).map(|e| e.tex.clone());
+            }
+        } else {
+            None
+        };
+        #[cfg(target_arch = "wasm32")]
+        let background: Option<ColorImage> = None;
         *budget -= 1;
-        let (tw, th) = fit_size((width_px, h), max_side(ctx));
-        let scale = tw as f64 / p.slide_size.width.max(1.0);
-        let img = lantern_deck_render::render_slide(p, index, &RenderOpts { scale, size: Some((tw, th)), threads: 0, ..Default::default() });
+        let image = background.unwrap_or_else(|| thumb_pixels(p, index, size, grayscale));
         self.thumb_renders += 1;
-        let tex = upload_editor(ctx, format!("thumb-{index}"), to_color_image(&img, grayscale));
+        let tex = upload_editor(ctx, format!("thumb-{index}"), image);
         // Drop the old entry for this slide address; entries for slides that no longer exist age out.
         let region = key.want;
         self.thumbs.insert(key.slide, Entry { key, tex: tex.clone(), region, _slide: slide, _master: master, stamp: clock });
@@ -418,6 +756,12 @@ impl Textures {
         }
         Some(tex)
     }
+}
+
+fn thumb_pixels(p: &Presentation, index: usize, size: (u32, u32), grayscale: bool) -> ColorImage {
+    let scale = size.0 as f64 / p.slide_size.width.max(1.0);
+    let img = lantern_deck_render::render_slide(p, index, &RenderOpts { scale, size: Some(size), threads: 0, ..Default::default() });
+    to_color_image(&img, grayscale)
 }
 
 #[cfg(test)]
@@ -516,5 +860,68 @@ mod fit_tests {
         assert_eq!(small.pixels[1666], egui::Color32::BLUE);
         let ok = ColorImage::filled([10, 10], egui::Color32::WHITE);
         assert_eq!(shrink_to(ok.clone(), 2048).size, ok.size);
+    }
+}
+
+#[cfg(test)]
+mod render_cache_tests {
+    use super::*;
+    use lantern_deck_engine::{Session, Target};
+
+    #[test]
+    fn master_cache_reuses_the_texture_and_invalidates_on_paint_inputs() {
+        let session = Session::with_new();
+        let doc = session.active().unwrap().doc.clone();
+        let edited = Arc::new((*doc).clone());
+        let ctx = egui::Context::default();
+        let mut textures = Textures::default();
+        let target = Target::Master { master: 0 };
+        let size = (320, 180);
+        let visible = Region::slide(size.0, size.1);
+        let mut paint = |doc: &Arc<Presentation>, visible, editing| {
+            let mut texture = None;
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                texture = textures.master_snapshot(ui.ctx(), doc, target, size, visible, editing).map(|(tex, _)| tex.id());
+            });
+            let id = texture.unwrap();
+            (id, output.textures_delta.set.iter().any(|(uploaded, _)| *uploaded == id))
+        };
+
+        let (id, uploaded) = paint(&doc, visible, None);
+        assert!(uploaded);
+        assert_eq!(paint(&doc, visible, None), (id, false));
+        assert_eq!(paint(&doc, Region { x: 1, ..visible }, None), (id, true));
+        assert_eq!(paint(&doc, visible, Some(ShapeId(1))), (id, true));
+        assert_eq!(paint(&edited, visible, Some(ShapeId(1))), (id, true));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn canvas_completion_is_dropped_after_document_revision_changes() {
+        let session = Session::with_new();
+        let st = session.active().unwrap();
+        let doc = &st.doc;
+        let slide = &doc.slides[0];
+        let revision = (st.uid, st.revision);
+        let visible = Region::slide(320, 180);
+        let mut textures = Textures::default();
+        textures.enable_background();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let key = canvas_key(slide, &master_of(doc, slide), (320, 180), true, 0, visible, None);
+        let request = RenderRequest { key, revision, index: 0, visible, max_side: 1024, generation: 0, snapshot: doc.clone() };
+        textures.work.as_mut().unwrap().canvas = Some((request, rx));
+        tx.send(CanvasPixels {
+            image: ColorImage::filled([1, 1], egui::Color32::WHITE),
+            drawn: lantern_deck_render::slide_extent(doc, 0),
+            want: visible,
+            region: visible,
+            renders: 1,
+            ms: 0.0,
+        }).ok().unwrap();
+
+        textures.begin_frame(Some((st.uid, st.revision + 1)));
+        let work = textures.work.as_ref().unwrap();
+        assert!(work.canvas.is_none());
+        assert!(work.canvas_ready.is_none());
     }
 }

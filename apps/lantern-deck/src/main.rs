@@ -409,6 +409,7 @@ fn main() -> eframe::Result {
             lantern_deck_ui_egui::framework::install(&cc.egui_ctx, x11)?;
             lantern_deck_ui_egui::install_ime_pass_hooks(&cc.egui_ctx);
             let mut app = SlideApp::new(Session::new(), services);
+            app.enable_background_work();
             // Presenter View asks winit how many displays there are when a show starts.
             #[cfg(all(unix, not(target_os = "macos")))]
             if let Some(window) = cc.winit_window().cloned() {
@@ -419,14 +420,8 @@ fn main() -> eframe::Result {
                 // Nightly is managed by Lantern: no self-update prompt or stable feed.
                 app.enable_update_checks();
             }
-            // AutoRecover: reopen what a previous run left unsaved, then keep it current.
             if std::env::var_os("LANTERN_DECK_NO_RECOVERY").is_none() {
                 app.session.recovery_dir = app_dirs::recovery_dir();
-                if let Ok(v) = app.session.execute("file.recovery.open", &serde_json::json!({}))
-                    && let Some(n) = v.get("opened").and_then(|o| o.as_array()).map(Vec::len).filter(|n| *n > 0)
-                {
-                    app.set_status(format!("Recovered {n} unsaved presentation{} from the last session", if n == 1 { "" } else { "s" }));
-                }
             }
             if let Some(dictionary) = app_dirs::user_dictionary() {
                 lantern_deck_engine::spell::set_user_dictionary_path(dictionary);
@@ -442,16 +437,7 @@ fn main() -> eframe::Result {
                 let rx = control_server::start(port, cc.egui_ctx.clone());
                 app = app.with_control(rx);
             }
-            if sample && let Err(e) = lantern_deck_engine::sample::open_sample(&mut app.session) {
-                log::error!("sample: {e}");
-            }
-            // A .ppsx opened last starts its slide show (#862).
-            for (f, e) in app.open_from_system(&files) {
-                log::error!("{f}: {e}");
-            }
-            if show {
-                app.start_show(0, false);
-            }
+            app.queue_native_startup(files, sample, show);
             Ok(Box::new(App(
                 app,
                 #[cfg(target_os = "macos")]

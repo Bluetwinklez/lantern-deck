@@ -34,9 +34,12 @@ pub fn install_embedded_fonts(p: &Presentation) {
 /// start with a dot are macOS hidden system fonts (`.SF NS`); they never appear in a font list
 /// and can't be installed, so they aren't reported.
 pub fn missing_fonts(p: &Presentation) -> Vec<String> {
+    missing_from_used(used_fonts(p))
+}
+
+pub(crate) fn missing_from_used(used: Vec<String>) -> Vec<String> {
     let db = FontDb::global();
-    // used_fonts is already free of case-insensitive duplicates.
-    let mut out: Vec<String> = used_fonts(p).into_iter().filter(|f| !f.starts_with('.') && !db.has_family(f)).collect();
+    let mut out: Vec<String> = used.into_iter().filter(|f| !f.starts_with('.') && !db.has_family(f)).collect();
     out.sort_by_key(|f| f.to_lowercase());
     out
 }

@@ -19,7 +19,7 @@ impl PrintPreviews {
         Ok(dir.join(format!("{safe} (print).pdf")))
     }
 
-    fn discard(&mut self, path: &std::path::Path) {
+    pub(super) fn discard(&mut self, path: &std::path::Path) {
         if let Some(dir) = path.parent() {
             let _ = std::fs::remove_dir_all(dir);
             self.0.retain(|owned| owned != dir);
@@ -118,7 +118,7 @@ fn infer_command(name: &str, bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn command_for(purpose: FilePurpose, name: &str, bytes: &[u8]) -> Result<&'static str, String> {
+pub(super) fn command_for(purpose: FilePurpose, name: &str, bytes: &[u8]) -> Result<&'static str, String> {
     let cmd = match purpose {
         FilePurpose::Picture => Some("insert.picture"),
         FilePurpose::Audio => Some("insert.audio"),
@@ -153,19 +153,25 @@ impl SlideApp {
                 return true;
             }
             let ok = std::path::Path::new(path).is_file();
-            if self.recent_checked.len() > 64 {
-                let live: std::collections::HashSet<&String> = self.ui.recent.iter().collect();
-                self.recent_checked.retain(|p, _| live.contains(p));
-            }
-            self.recent_checked.insert(path.to_string(), ok);
+            self.record_recent_probe(path.to_string(), ok);
             ok
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn record_recent_probe(&mut self, path: String, exists: bool) {
+        if self.recent_checked.len() > 64 {
+            let live: std::collections::HashSet<&String> = self.ui.recent.iter().collect();
+            self.recent_checked.retain(|p, _| live.contains(p));
+        }
+        self.recent_checked.insert(path, exists);
     }
 
     /// Drop a path from the Recent list (its file is gone or the user asked for it).
     pub fn forget_recent(&mut self, path: &str) {
         self.ui.recent.retain(|p| p != path);
         self.recent_checked.remove(path);
+        self.invalidate_recent_probe(path);
     }
 
     /// File › Close and Ctrl+W: closes the active presentation, asking first when it has unsaved
@@ -189,7 +195,7 @@ impl SlideApp {
     /// Exports the active presentation as `fmt` (`pdf`, `png`, `pngAll`, `jpeg`, `jpegAll`, `pptx`,
     /// `lantern-deck`, `outline`) through `file.export`: the save picker on the desktop, a download
     /// on the web. `extra` adds `file.export` params (the PDF's layout, slides…). The
-    /// presentation keeps its own file. Returns whether a file was written or handed over.
+    /// presentation keeps its own file. Returns whether export was queued, written or handed over.
     pub fn export_as(&mut self, fmt: &str, extra: Value) -> bool {
         let Some(slide) = self.session.active().map(|d| d.selection.slide) else { return false };
         let (ext, format, all) = match fmt {
@@ -214,6 +220,9 @@ impl SlideApp {
             let mut params = json!({"path": path, "format": format, "all": all});
             if let (Some(o), Some(x)) = (params.as_object_mut(), extra.as_object()) {
                 o.extend(x.clone());
+            }
+            if self.background_enabled() {
+                return self.begin_file_write("file.export", params, super::background::AfterSave::Stay, None).is_ok();
             }
             return match self.run("file.export", params) {
                 Ok(_) => {
@@ -284,6 +293,9 @@ impl SlideApp {
             o.insert("path".into(), json!(path));
             o.insert("format".into(), json!("pdf"));
         }
+        if self.background_enabled() {
+            return self.begin_file_write("file.export", params, super::background::AfterSave::Stay, Some(preview_path)).is_ok();
+        }
         match self.run("file.export", params) {
             Ok(_) => {
                 self.open_url(&format!("file:///{}", path.replace('\\', "/").trim_start_matches('/')));
@@ -343,6 +355,7 @@ impl SlideApp {
     pub(crate) fn note_recent(&mut self, path: &str) {
         self.status = None; // an older error (a missing file just before this one) must not linger
         self.recent_checked.remove(path);
+        self.invalidate_recent_probe(path);
         self.ui.recent.retain(|p| p != path);
         self.ui.recent.insert(0, path.to_string());
         self.ui.recent.truncate(RECENT_MAX);
@@ -456,6 +469,14 @@ impl SlideApp {
     }
 
     pub fn save_as_dialog(&mut self, format: &str) {
+        if self.background_enabled() {
+            self.choose_save_path(format, super::background::AfterSave::Stay);
+            return;
+        }
+        self.save_as_now(format);
+    }
+
+    fn save_as_now(&mut self, format: &str) {
         let name = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Presentation".into());
         let ext = if format == "pptx" { "pptx" } else { "deckcraft" };
         let suggested = format!("{name}.{ext}");
@@ -485,10 +506,13 @@ impl SlideApp {
     /// Save every presentation with unsaved changes (asking for a location where needed).
     /// Returns false if one wasn't saved (cancelled or failed).
     pub fn save_all(&mut self) -> bool {
+        if self.file_write_pending() {
+            return false;
+        }
         let dirty: Vec<usize> = self.session.documents().iter().enumerate().filter(|(_, d)| d.is_dirty()).map(|(i, _)| i).collect();
         for i in dirty {
             self.session.set_active(i);
-            self.save();
+            self.save_now();
             if self.session.documents().get(i).is_some_and(|d| d.is_dirty()) {
                 return false;
             }
@@ -497,6 +521,14 @@ impl SlideApp {
     }
 
     pub fn save(&mut self) {
+        if self.background_enabled() {
+            self.begin_save(super::background::AfterSave::Stay);
+            return;
+        }
+        self.save_now();
+    }
+
+    fn save_now(&mut self) {
         if self.services.host_save.is_some() {
             let _ = self.save_to_host(None);
             return;
@@ -507,7 +539,7 @@ impl SlideApp {
                 Err(e) => self.set_status(e.to_string()),
             }
         } else {
-            self.save_as_dialog("deckcraft");
+            self.save_as_now("deckcraft");
         }
     }
 
@@ -592,6 +624,14 @@ impl SlideApp {
 
     /// Act on requests commands left for the UI.
     pub(super) fn drain_requests(&mut self) {
+        self.drain_requests_with_save_picker(false);
+    }
+
+    pub(super) fn drain_immediate_requests(&mut self) {
+        self.drain_requests_with_save_picker(true);
+    }
+
+    fn drain_requests_with_save_picker(&mut self, immediate: bool) {
         for r in std::mem::take(&mut self.session.ui_requests) {
             match r {
                 UiRequest::Dialog { id, params } => {
@@ -604,7 +644,11 @@ impl SlideApp {
                 UiRequest::Message { text } => self.set_status(text),
                 UiRequest::PickFile { purpose } => {
                     if purpose == "saveAs" {
-                        self.save_as_dialog("deckcraft");
+                        if immediate {
+                            self.save_as_now("deckcraft");
+                        } else {
+                            self.save_as_dialog("deckcraft");
+                        }
                     }
                 }
                 UiRequest::Media { action, shape, ms } => {
@@ -650,7 +694,7 @@ impl SlideApp {
         self.apply_external_file(id, name, bytes);
     }
 
-    fn capture_file_target(&self) -> FileTarget {
+    pub(super) fn capture_file_target(&self) -> FileTarget {
         let Some(d) = self.session.active() else { return FileTarget::Absent };
         let place = match d.selection.target {
             Target::Slides => match d.current_slide() {
@@ -704,11 +748,10 @@ impl SlideApp {
                 return;
             }
         };
-        let params = if cmd == "slide.fromOutline" {
-            json!({"text": lantern_deck_engine::cmd::file::outline_text(bytes), "markdown": name.to_ascii_lowercase().ends_with(".md")})
-        } else {
-            json!({"name": name, "data": lantern_deck_engine::cmd::base64_encode(bytes)})
-        };
+        self.apply_prepared_file(req, name, cmd, external_params(cmd, name, bytes));
+    }
+
+    pub(super) fn apply_prepared_file(&mut self, req: PendingFile, name: &str, cmd: &str, params: Value) {
         let result = if cmd == "file.openBytes" || self.viewing_target(&req.target) {
             self.session.execute(cmd, &params).map(|_| ()).map_err(|e| e.to_string())
         } else {
@@ -797,6 +840,14 @@ impl SlideApp {
             FilePlace::NotesPage(t) => Ok(LocatedPlace { target: *t, slide: None }),
             FilePlace::Unspecified => Err("there was no slide to put it on".into()),
         }
+    }
+}
+
+pub(super) fn external_params(cmd: &str, name: &str, bytes: &[u8]) -> Value {
+    if cmd == "slide.fromOutline" {
+        json!({"text": lantern_deck_engine::cmd::file::outline_text(bytes), "markdown": name.to_ascii_lowercase().ends_with(".md")})
+    } else {
+        json!({"name": name, "data": lantern_deck_engine::cmd::base64_encode(bytes)})
     }
 }
 

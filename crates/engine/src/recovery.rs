@@ -138,26 +138,78 @@ pub fn discard(dir: &Path, uid: u64) {
     let _ = std::fs::remove_file(m);
 }
 
+pub(crate) fn discard_entries(dir: &Path, uid: Option<u64>) {
+    if let Some(uid) = uid {
+        discard(dir, uid);
+    } else {
+        for (uid, _) in list(dir) {
+            discard(dir, uid);
+        }
+    }
+}
+
 /// Write entries for the unsaved presentations (and drop those of saved ones). Returns how many
 /// were written.
 pub fn save(s: &Session, dir: &Path) -> Result<usize> {
-    std::fs::create_dir_all(dir).map_err(|e| EngineError::Other(format!("{}: {e}", dir.display())))?;
-    claim_dir(dir);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(worker) = s.recovery_worker.as_ref() {
+        return worker.save(s, dir, false)?.recv().map_err(worker_error)?;
+    }
+    prepare_dir(dir)?;
     let mut n = 0;
     for d in s.documents() {
         if !d.is_dirty() {
             discard(dir, d.uid);
             continue;
         }
-        let (doc, meta) = files(dir, d.uid);
-        let bytes = lantern_deck_format::save(&d.doc).map_err(|e| EngineError::Other(e.to_string()))?;
-        write_atomic(&doc, &bytes)?;
-        let m = json!({"path": d.path, "title": d.title(), "saved": now_secs(), "owner": instance_id()});
-        write_atomic(&meta, m.to_string().as_bytes())?;
+        write_snapshot(dir, &Snapshot::from(d))?;
         n += 1;
     }
     Ok(n)
 }
+
+fn prepare_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).map_err(|e| EngineError::Other(format!("{}: {e}", dir.display())))?;
+    claim_dir(dir);
+    Ok(())
+}
+
+struct Snapshot {
+    uid: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    revision: u64,
+    doc: std::sync::Arc<lantern_deck_model::Presentation>,
+    path: Option<String>,
+    title: String,
+}
+
+impl From<&DocState> for Snapshot {
+    fn from(d: &DocState) -> Self {
+        Self {
+            uid: d.uid,
+            #[cfg(not(target_arch = "wasm32"))]
+            revision: d.revision,
+            doc: d.doc.clone(),
+            path: d.path.clone(),
+            title: d.title(),
+        }
+    }
+}
+
+fn write_snapshot(dir: &Path, snapshot: &Snapshot) -> Result<()> {
+    let (doc, meta) = files(dir, snapshot.uid);
+    let bytes = lantern_deck_format::save(&snapshot.doc).map_err(|e| EngineError::Other(e.to_string()))?;
+    write_atomic(&doc, &bytes)?;
+    let m = json!({"path": snapshot.path, "title": snapshot.title, "saved": now_secs(), "owner": instance_id()});
+    write_atomic(&meta, m.to_string().as_bytes())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod worker;
+#[cfg(not(target_arch = "wasm32"))]
+use worker::worker_error;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use worker::Worker;
 
 /// Entries in `dir`: (uid, metadata).
 pub fn list(dir: &Path) -> Vec<(u64, Value)> {
@@ -190,6 +242,27 @@ pub fn list(dir: &Path) -> Vec<(u64, Value)> {
 /// opened documents' indices. At most [`MAX_REOPEN`] are opened per start, the newest first; the rest
 /// wait for the next one.
 pub fn open(s: &mut Session, dir: &Path) -> Result<Vec<usize>> {
+    let existing = s.documents().iter().map(|d| d.uid).collect();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(worker) = s.recovery_worker.as_ref() {
+        let recovered = worker.open(dir, existing)?.recv().map_err(worker_error)?;
+        return Ok(adopt(s, recovered));
+    }
+    Ok(adopt(s, load(dir, &existing)))
+}
+
+/// Adopt recovered documents on the session thread, skipping any uid opened in the meantime.
+pub fn adopt(s: &mut Session, recovered: Vec<DocState>) -> Vec<usize> {
+    let mut opened = Vec::new();
+    for doc in recovered {
+        if !s.documents().iter().any(|d| d.uid == doc.uid) {
+            opened.push(s.add_document(doc));
+        }
+    }
+    opened
+}
+
+fn load(dir: &Path, existing: &std::collections::HashSet<u64>) -> Vec<DocState> {
     let me = instance_id();
     let mut opened = Vec::new();
     let mut entries = list(dir);
@@ -198,7 +271,7 @@ pub fn open(s: &mut Session, dir: &Path) -> Result<Vec<usize>> {
         if opened.len() >= MAX_REOPEN {
             break;
         }
-        if s.documents().iter().any(|d| d.uid == uid) {
+        if existing.contains(&uid) {
             continue;
         }
         if let Some(owner) = meta.get("owner").and_then(Value::as_u64)
@@ -227,10 +300,10 @@ pub fn open(s: &mut Session, dir: &Path) -> Result<Vec<usize>> {
         // Unsaved: the copy on disk (if any) is older than what was recovered.
         st.saved_doc = std::sync::Arc::new((*st.doc).clone());
         st.revision += 1;
-        opened.push(s.add_document(st));
+        opened.push(st);
     }
     remove_stale_locks(dir);
-    Ok(opened)
+    opened
 }
 
 /// Delete the lock files of instances that are no longer running.

@@ -31,6 +31,11 @@ impl SlideApp {
         if self.session.recovery_dir.is_none() {
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.background_enabled() {
+            self.tick_recovery(ctx);
+            return;
+        }
         let every = (self.session.prefs.recovery_minutes * 60.0).max(10.0);
         let now = monotonic_secs();
         if now - self.last_recovery > every {

@@ -7,6 +7,30 @@ use crate::SlideApp;
 use lantern_deck_engine::cmd::file::LoadedFile;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn start_job_with_wake<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+    wake: impl FnOnce() + Send + 'static,
+) -> std::io::Result<Receiver<T>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let work = lantern_deck_engine::file_access::inherit_scope(work);
+    std::thread::Builder::new().name(name.into()).spawn(move || {
+        let _ = tx.send(work());
+        wake();
+    })?;
+    Ok(rx)
+}
+
+/// Run a job with an owned input and return a receiver the UI can poll without waiting.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn start_job<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> std::io::Result<Receiver<T>> {
+    start_job_with_wake(name, work, || {})
+}
+
 /// A presentation being read on a background thread.
 pub struct Opening {
     pub path: String,
@@ -14,7 +38,26 @@ pub struct Opening {
     /// Monotonic identity of this attempt. Cancelling and reopening the same path must not match
     /// a click queued for the previous progress window's Cancel button.
     pub(crate) generation: u64,
-    rx: Receiver<Result<LoadedFile, String>>,
+    rx: Receiver<Result<PreparedOpen, String>>,
+}
+
+pub(crate) struct PreparedOpen {
+    pub(crate) file: LoadedFile,
+    pub(crate) used_fonts: Vec<String>,
+}
+
+impl PreparedOpen {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn new(file: LoadedFile) -> Self {
+        let used_fonts = lantern_deck_engine::fonts::used_fonts(&file.doc);
+        // Catalog lookups happen off the UI thread. Embedded faces are installed on adoption
+        // so a cancelled file never changes the fonts used by the editor.
+        let db = lantern_deck_fonts::FontDb::global();
+        for family in used_fonts.iter().filter(|family| !family.starts_with('.')) {
+            db.has_family(family);
+        }
+        Self { file, used_fonts }
+    }
 }
 
 impl Opening {
@@ -48,22 +91,15 @@ impl SlideApp {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let (tx, rx) = std::sync::mpsc::channel();
             let p = path.to_string();
-            let spawned = std::thread::Builder::new().name("lantern-deck-open".into()).spawn(move || {
-                let r = lantern_deck_engine::cmd::file::read_presentation_file(&p).map_err(|e| e.to_string());
-                let _ = tx.send(r);
-            });
-            match spawned {
-                Ok(_) => {
+            match start_job("lantern-deck-open", move || {
+                lantern_deck_engine::cmd::file::read_presentation_file(&p).map(PreparedOpen::new).map_err(|e| e.to_string())
+            }) {
+                Ok(rx) => {
                     self.opening_generation = self.opening_generation.wrapping_add(1).max(1);
                     self.opening = Some(Opening { path: path.to_string(), started_ms: crate::now_ms(), generation: self.opening_generation, rx });
                 }
-                Err(_) => {
-                    if let Err(e) = self.open_path(path) {
-                        self.notify(e);
-                    }
-                }
+                Err(e) => self.notify(format!("{path}: couldn't start opening the file: {e}")),
             }
         }
     }
@@ -72,6 +108,7 @@ impl SlideApp {
     pub fn cancel_opening(&mut self) {
         if let Some(o) = self.opening.take() {
             self.set_status(format!("Stopped opening {}", o.name()));
+            self.cancel_system_open();
         }
     }
 
@@ -84,18 +121,23 @@ impl SlideApp {
             Err(TryRecvError::Disconnected) => Err(format!("{}: reading the file stopped unexpectedly", o.path)),
         };
         let Some(o) = self.opening.take() else { return };
+        let mut opened = false;
         match r {
             Ok(f) => {
                 // Into the session through the command path, like file.open: journaled and guarded.
-                let token = self.session.stage_loaded(f);
+                let token = self.session.stage_loaded_with_fonts(f.file, Some(f.used_fonts));
                 match self.session.execute("file.adopt", &serde_json::json!({"path": o.path, "token": token})) {
-                    Ok(_) => self.note_recent(&o.path),
+                    Ok(_) => {
+                        self.note_recent(&o.path);
+                        opened = true;
+                    }
                     Err(e) => self.notify(e.to_string()),
                 }
             }
             // Over the start screen too, like a failed file.open (#346).
             Err(e) => self.notify(e),
         }
+        self.system_path_finished(o.path, opened);
     }
 
     /// The progress window over everything while a file opens.
