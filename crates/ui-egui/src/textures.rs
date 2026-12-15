@@ -880,11 +880,14 @@ mod render_cache_tests {
         let visible = Region::slide(size.0, size.1);
         let mut paint = |doc: &Arc<Presentation>, visible, editing| {
             let mut texture = None;
-            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 texture = textures.master_snapshot(ui.ctx(), doc, target, size, visible, editing).map(|(tex, _)| tex.id());
             });
             let id = texture.unwrap();
-            (id, output.textures_delta.set.iter().any(|(uploaded, _)| *uploaded == id))
+            let uploaded = output.textures_delta.set.iter().any(|(uploaded, _)| *uploaded == id);
+            // No renderer applies these in the test: drop them on purpose.
+            output.textures_delta.clear();
+            (id, uploaded)
         };
 
         let (id, uploaded) = paint(&doc, visible, None);
