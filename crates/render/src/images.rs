@@ -119,7 +119,7 @@ fn duotone_rgb(a: &PictureAdjust) -> Option<(lantern_deck_color::Rgba, lantern_d
     Some((rgb(d, lantern_deck_color::Rgba::BLACK), rgb(l, lantern_deck_color::Rgba::WHITE)))
 }
 
-/// Decode encoded bytes (PNG, JPEG, GIF, WebP, BMP, TIFF; WMF and EMF drawn at
+/// Decode encoded bytes (PNG, JPEG, GIF, WebP, BMP, TIFF; SVG, WMF and EMF drawn at
 /// [`crate::metafile::DEFAULT_SIDE`]) to straight RGBA.
 pub fn decode(bytes: &[u8]) -> Option<image::RgbaImage> {
     decode_at(bytes, crate::metafile::DEFAULT_SIDE)
@@ -132,6 +132,13 @@ fn decode_at(bytes: &[u8], side: u32) -> Option<image::RgbaImage> {
     }
     if crate::metafile::is_metafile(bytes) {
         return crate::metafile::rasterize(bytes, side);
+    }
+    if crate::svg_picture::is_svg(bytes) {
+        return crate::svg_picture::decode(bytes, side).or_else(|| {
+            (side > crate::metafile::DEFAULT_SIDE)
+                .then(|| crate::svg_picture::decode(bytes, crate::metafile::DEFAULT_SIDE))
+                .flatten()
+        });
     }
     decode_raster(bytes, MAX_RGBA)
 }
@@ -179,10 +186,13 @@ fn decode_raster(bytes: &[u8], max: u64) -> Option<image::RgbaImage> {
     Some(img.to_rgba8())
 }
 
-/// A raster picture's own size in 96-dpi pixels (so 0.75 pt each), read from its header: its
+/// A picture's own size in 96-dpi pixels (so 0.75 pt each): its SVG viewport or its
 /// pixel size, scaled by the resolution it records (PNG `pHYs`, JPEG JFIF density) when that
 /// isn't 96 dpi, as PowerPoint sizes pictures. `None` for metafiles and anything unreadable.
 pub fn natural_size(bytes: &[u8]) -> Option<(f64, f64)> {
+    if crate::svg_picture::is_svg(bytes) {
+        return crate::svg_picture::size(bytes);
+    }
     if crate::metafile::is_metafile(bytes) {
         return None;
     }

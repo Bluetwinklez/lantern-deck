@@ -13,6 +13,7 @@ workspace = true
 lantern-deck-geom = { workspace = true }
 lantern-deck-color = { workspace = true }
 lantern-metafile = { workspace = true }
+lantern-svg = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "0.1.0", default-features = false, features = ["draw"] }
 lantern-deck-model = { workspace = true }
 lantern-deck-anim = { workspace = true }
 lantern-deck-fonts = { workspace = true }

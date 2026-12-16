@@ -685,6 +685,16 @@ fn the_laser_and_the_pen_are_not_on_together() {
     assert!(!show.laser);
 }
 
+#[test]
+fn presenter_preview_pointer_maps_into_the_audience_zoom() {
+    let preview = Rect::from_min_max(pos2(20.0, 40.0), pos2(420.0, 240.0));
+    let audience = Rect::from_min_max(pos2(100.0, 50.0), pos2(900.0, 450.0));
+    let zoom = Rect::from_min_max(pos2(0.25, 0.25), pos2(0.75, 0.75));
+    assert_eq!(norm_on_slide(preview, unit_uv(), pos2(19.0, 40.0)), None);
+    let (x, y) = norm_on_slide(preview, unit_uv(), pos2(170.0, 165.0)).unwrap();
+    assert_eq!(super::zoom::slide_to_screen(audience, zoom, x, y), pos2(300.0, 350.0));
+}
+
 fn deck_with_first_animation(start: lantern_deck_model::anim::AnimStart) -> Presentation {
     let mut s = lantern_deck_engine::Session::with_new();
     s.execute("slide.new", &json!({})).unwrap();

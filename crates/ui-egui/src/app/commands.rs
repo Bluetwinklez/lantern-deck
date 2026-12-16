@@ -2,6 +2,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::updates_ui;
 use super::{SlideApp, UI_COMMANDS, Value, ViewMode, backstage, dialogs, doc_window, json, media, qat, theme};
+use crate::i18n::{Message, tr};
+use crate::show::MonitorChoice;
 
 fn grid_options_touched(p: &Value) -> bool {
     ["spacing", "snap", "smartGuides", "gridlines", "guides"].iter().any(|k| p.get(*k).is_some())
@@ -19,6 +21,10 @@ impl SlideApp {
     /// Run a command by id (UI commands here, everything else in the engine). Errors show in the
     /// status bar and are returned.
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        if id == "file.close" && self.session.active().is_some_and(|d| d.is_dirty()) {
+            self.close_presentation();
+            return Ok(json!({"pending": true}));
+        }
         if self.background_enabled() && matches!(id, "file.save" | "file.saveAs" | "file.saveTemplate" | "file.export") {
             if id != "file.export" && params.get("path").and_then(Value::as_str).is_none()
                 && (id != "file.save" || self.session.active().is_none_or(|d| d.path.is_none()))
@@ -198,6 +204,23 @@ impl SlideApp {
                     s.keep_cursor = self.ui.show_keep_cursor;
                 }
             }
+            "show.monitor" => {
+                self.show_monitor = match p.get("target") {
+                    None | Some(Value::Null) => MonitorChoice::Automatic,
+                    Some(v) if v.as_str() == Some("automatic") => MonitorChoice::Automatic,
+                    Some(v) if v.as_str() == Some("primary") => MonitorChoice::Primary,
+                    Some(v) => {
+                        let index = v.as_u64().and_then(|n| usize::try_from(n).ok());
+                        let display = self.show_displays().into_iter().find(|d| Some(d.index) == index);
+                        MonitorChoice::Display(display.ok_or_else(|| tr(Message::InvalidDisplay).to_owned())?.index)
+                    }
+                };
+            }
+            "show.swapDisplays" => {
+                if !self.show.as_mut().is_some_and(crate::show::Show::swap_displays) {
+                    return Err(tr(Message::SwapUnavailable).into());
+                }
+            }
             "show.end" => {
                 self.show = None;
                 self.media.stop_owned(media::Owner::Show);
@@ -299,7 +322,11 @@ impl SlideApp {
             }
             "app.dialog" => {
                 let d = p.get("id").and_then(Value::as_str).ok_or("missing `id`")?;
-                self.dialog = Some(dialogs::Dialog::new(d));
+                let mut dialog = dialogs::Dialog::new(d);
+                if d == "close" && let Some(doc) = self.session.active() {
+                    dialog.fields.insert("uid".into(), doc.uid.to_string());
+                }
+                self.dialog = Some(dialog);
             }
             "app.links" => {
                 use lantern_deck_engine::links::{APP_PAGE, APPS, DISCORD, GITHUB, WEBSITE};

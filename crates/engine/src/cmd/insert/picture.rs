@@ -65,7 +65,7 @@ pub fn content_type(name: &str, bytes: &[u8]) -> &'static str {
         if l.ends_with(".wmv") || l.ends_with(".asf") { "video/x-ms-wmv" } else { "audio/x-ms-wma" }
     } else if bytes.starts_with(b"caff") {
         "audio/x-caf"
-    } else if l.ends_with(".svg") || bytes.windows(4).take(512).any(|w| w == b"<svg") {
+    } else if l.ends_with(".svg") || lantern_deck_render::is_svg(bytes) {
         "image/svg+xml"
     } else if l.ends_with(".aac") {
         "audio/aac"
@@ -74,14 +74,39 @@ pub fn content_type(name: &str, bytes: &[u8]) -> &'static str {
     }
 }
 
+/// Add the original SVG and a PNG fallback together so consumers of either representation
+/// can display the picture. Other formats keep their existing single media item.
+pub(crate) fn add_picture_media(s: &mut Session, cmd: &str, name: &str, ct: &str, bytes: Vec<u8>) -> Result<PictureFill> {
+    let unreadable = || EngineError::Other(format!("{name}: the picture can't be read"));
+    let fallback = if ct == "image/svg+xml" {
+        let pixels = lantern_deck_render::decode_image(&bytes).ok_or_else(unreadable)?;
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(pixels).write_to(&mut png, image::ImageFormat::Png).map_err(|_| unreadable())?;
+        Some(png.into_inner())
+    } else {
+        None
+    };
+    s.edit(|doc, _| {
+        let source = doc.add_media(name, ct, bytes).ok_or_else(|| bad(cmd, NO_ID_SPACE))?;
+        let Some(png) = fallback else { return Ok(PictureFill { media: source, ..Default::default() }) };
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        let media = doc.add_media(&format!("{stem}.png"), "image/png", png).ok_or_else(|| bad(cmd, NO_ID_SPACE))?;
+        Ok(PictureFill { media, svg: Some(source), ..Default::default() })
+    })
+}
+
 /// Natural size of an image in points (96 dpi), fitted inside the slide.
-fn fitted(s: &Session, bytes: &[u8]) -> (f64, f64) {
-    let (w, h) = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .ok()
-        .and_then(|r| r.into_dimensions().ok())
-        .map(|(w, h)| (w as f64 * 0.75, h as f64 * 0.75))
-        .unwrap_or((288.0, 216.0));
+fn fitted(s: &Session, bytes: &[u8], svg: bool) -> (f64, f64) {
+    let px = if svg {
+        lantern_deck_render::picture_natural_size(bytes)
+    } else {
+        image::ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()
+            .and_then(|r| r.into_dimensions().ok())
+            .map(|(w, h)| (f64::from(w), f64::from(h)))
+    };
+    let (w, h) = px.map_or((288.0, 216.0), |(w, h)| (w * 0.75, h * 0.75));
     let size = s.active().map(|d| d.doc.slide_size).unwrap_or(lantern_deck_model::defaults::WIDE);
     let k = (size.width * 0.9 / w.max(1.0)).min(size.height * 0.9 / h.max(1.0)).min(1.0);
     (w * k, h * k)
@@ -96,7 +121,7 @@ pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
     if ct != "image/svg+xml" && lantern_deck_render::decode_image(&bytes).is_none() {
         return Err(EngineError::Other(format!("{name}: the picture can't be read")));
     }
-    let (w, h) = fitted(s, &bytes);
+    let (w, h) = fitted(s, &bytes, ct == "image/svg+xml");
     // Into a selected empty picture/content placeholder, if there is one.
     let target_ph = s.active().and_then(|d| {
         d.selected_shapes()
@@ -128,10 +153,11 @@ pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         }
         _ => [0.0; 4],
     };
-    let media = s.edit(|doc, _| doc.add_media(&name, ct, bytes).ok_or_else(|| bad("insert.picture", NO_ID_SPACE)))?;
+    let mut fill = add_picture_media(s, "insert.picture", &name, ct, bytes)?;
+    fill.crop = crop;
     let shape = Shape {
         xfrm: Some(rect),
-        kind: ShapeKind::Picture { fill: PictureFill { media, crop, ..Default::default() } },
+        kind: ShapeKind::Picture { fill },
         descr: name.clone(),
         ..Default::default()
     };

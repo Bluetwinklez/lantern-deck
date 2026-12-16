@@ -27,6 +27,35 @@ fn png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
     out.into_inner()
 }
 
+#[test]
+fn inserted_svg_round_trips_with_its_png_fallback() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><path d="M0 0H20V10Z" fill="#f00"/></svg>"##;
+    let mut session = lantern_deck_engine::Session::with_new();
+    let data = lantern_deck_engine::cmd::base64_encode(svg);
+    session.execute("insert.picture", &serde_json::json!({"name": "icon.svg", "data": data})).expect("insert SVG");
+    let original = session.active().expect("deck").doc.clone();
+    let bytes = lantern_deck_pptx::export(&original).expect("write deck");
+    let package = lantern_opc::Package::open(&bytes, &lantern_pptx::LIMITS).expect("open package");
+    let slide = package.get("ppt/slides/slide1.xml").expect("slide part");
+    assert!(String::from_utf8_lossy(slide).contains("asvg:svgBlip"));
+    let restored = lantern_deck_pptx::import(&bytes).expect("read deck");
+    for p in [original.as_ref(), &restored] {
+        let fill = p.slides[0]
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.kind {
+                ShapeKind::Picture { fill } => Some(fill),
+                _ => None,
+            })
+            .expect("picture");
+        let vector = p.media(fill.svg.expect("SVG reference")).expect("SVG media");
+        assert_eq!(vector.data.as_slice(), svg);
+        let fallback = p.media(fill.media).expect("PNG media");
+        assert_eq!(fallback.content_type, "image/png");
+        assert!(fallback.data.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+}
+
 fn shape(p: &mut Presentation, name: &str, x: f64, y: f64, w: f64, h: f64) -> Shape {
     Shape { id: ShapeId(p.alloc_id().expect("ids")), name: name.into(), xfrm: Some(Xfrm::new(x, y, w, h)), ..Default::default() }
 }
@@ -240,6 +269,7 @@ pub fn rich_deck() -> Presentation {
     pic.kind = ShapeKind::Picture {
         fill: PictureFill {
             media: img,
+            svg: None,
             crop: [0.1, 0.05, 0.2, 0.0],
             mode: PictureMode::Stretch { fill_rect: [0.0; 4] },
             alpha: Some(0.5),

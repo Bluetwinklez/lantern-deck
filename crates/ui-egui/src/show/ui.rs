@@ -76,6 +76,12 @@ pub fn ui(app: &mut SlideApp, ui: &mut Ui) {
     }
     show.observe_visible_frame(now, web_time::Instant::now());
     begin_show(&ctx, &mut show, &doc, now, app.services.presenter.is_some());
+    if let Some(placement) = show.placement
+        && show.applied_audience != Some(placement.audience)
+    {
+        ctx.send_viewport_cmd(egui::ViewportCommand::SetMonitor(placement.audience));
+        show.applied_audience = Some(placement.audience);
+    }
     let mut out = Out { keep: keyboard(&ctx, &mut show, &doc, now, false), actions: vec![] };
     if show.presenter
         && !show.reading
@@ -221,7 +227,7 @@ fn begin_show(ctx: &egui::Context, show: &mut Show, doc: &Presentation, now: f64
         show.show_start = now;
         show.timer = PresenterTimer::start(now);
         show.last_move = now;
-        if show_fills_screen(show.reading, &doc.show.show_type) && !(show.presenter && remote) {
+        if show.placement.is_none() && show_fills_screen(show.reading, &doc.show.show_type) && !(show.presenter && remote) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
         }
         show.after_enter(doc, now);
@@ -730,19 +736,17 @@ fn draw_pen_and_hints(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Pain
             ctx.request_repaint_after(delay);
         }
     }
-    let pen_col = theme::to_color32(doc.show.pen_color);
     let uv = show.zoom_uv();
-    for s in &show.strokes {
-        let pts: Vec<Pos2> = s.iter().map(|q| slide_to_screen(srect, uv, q.x, q.y)).collect();
-        painter.add(egui::Shape::line(pts, Stroke::new(3.0, pen_col)));
-    }
+    let clipped = painter.with_clip_rect(srect);
+    draw_strokes(show, doc, &clipped, srect, uv);
     if show.laser
         && !show.ended
-        && let Some(p) = ctx.input(|i| i.pointer.hover_pos())
+        && let Some(p) = show.presenter_laser
+            .map(|p| slide_to_screen(srect, uv, p.x, p.y))
+            .filter(|p| srect.contains(*p))
+            .or_else(|| ctx.input(|i| i.pointer.hover_pos()))
     {
-        let c = theme::to_color32(doc.show.laser_color);
-        painter.circle_filled(p, 16.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 70));
-        painter.circle_filled(p, 5.5, c);
+        draw_laser(doc, painter, p);
     }
     if show.zoom_arm && !show.grid {
         painter.text(
@@ -753,6 +757,20 @@ fn draw_pen_and_hints(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Pain
             Color32::WHITE,
         );
     }
+}
+
+pub(super) fn draw_strokes(show: &Show, doc: &Presentation, painter: &egui::Painter, rect: Rect, uv: Rect) {
+    let pen_col = theme::to_color32(doc.show.pen_color);
+    for s in &show.strokes {
+        let pts: Vec<Pos2> = s.iter().map(|q| slide_to_screen(rect, uv, q.x, q.y)).collect();
+        painter.add(egui::Shape::line(pts, Stroke::new(3.0, pen_col)));
+    }
+}
+
+pub(super) fn draw_laser(doc: &Presentation, painter: &egui::Painter, p: Pos2) {
+    let c = theme::to_color32(doc.show.laser_color);
+    painter.circle_filled(p, 16.0, Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), 70));
+    painter.circle_filled(p, 5.5, c);
 }
 
 fn draw_bars(ui: &mut Ui, show: &mut Show, f: &Fr, painter: &egui::Painter, out: &mut Out) {

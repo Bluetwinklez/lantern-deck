@@ -1,5 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{AnimPreview, SlideApp, Value, ViewMode, json, media, preview, show};
+use crate::show::MonitorChoice;
 
 impl SlideApp {
     /// Whether ⌘A should act on the slide list: always in the sorter, in Normal view once the
@@ -33,12 +34,22 @@ impl SlideApp {
     pub fn start_show(&mut self, from: usize, reading: bool) {
         self.anim_preview = None;
         self.media.stop_owned(media::Owner::Editor);
-        let presenter = self.ui.presenter_view && !reading && self.second_display();
+        let displays = self.show_displays();
+        let presenter = self.ui.presenter_view
+            && !reading
+            && if displays.is_empty() { self.second_display() } else { displays.len() >= 2 };
         if let Some(d) = self.session.active() {
             self.show_instance = self.show_instance.wrapping_add(1).max(1);
             let mut show = show::Show::new(&d.doc, from, reading, presenter);
             show.instance = self.show_instance;
             show.keep_cursor = self.ui.show_keep_cursor;
+            if !reading
+                && d.doc.show.show_type != "browsed"
+                && (presenter || self.show_monitor != MonitorChoice::Automatic)
+                && self.services.presenter.is_none()
+            {
+                show.place_on_displays(&displays, self.show_monitor);
+            }
             self.show = Some(show);
         }
     }
@@ -49,6 +60,10 @@ impl SlideApp {
     /// window). Hosts that can't count displays keep Presenter View.
     fn second_display(&mut self) -> bool {
         self.services.displays.as_mut().and_then(|f| f()).is_none_or(|n| n >= 2)
+    }
+
+    pub(crate) fn show_displays(&self) -> Vec<show::Display> {
+        self.services.show_displays.as_ref().map_or_else(Vec::new, |list| list())
     }
 
     /// Play custom show `name` from its first slide. Set Up Slide Show is left as it was.

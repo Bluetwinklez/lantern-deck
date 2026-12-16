@@ -55,6 +55,7 @@ pub use control::{ControlRequest, ControlResponse};
 
 mod app;
 mod clock;
+mod i18n;
 mod ime_hooks;
 pub mod panels;
 mod services;
@@ -131,6 +132,8 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         "{on?: bool} → {on, window} (presenter view, with notes, a clock and the next slide, appears in its own separate window beside the show window when the show starts; window is false in the browser build, which draws it inside the page)",
     ),
     ("show.keepCursor", "Keep Mouse Cursor Visible", None, "{on?: bool}"),
+    ("show.monitor", i18n::tr(i18n::Message::ShowMonitor), None, "{target?: automatic|primary|display index}"),
+    ("show.swapDisplays", i18n::tr(i18n::Message::SwapDisplays), None, "{}"),
     ("show.end", "End Show", None, "{}"),
     ("animation.preview", "Preview Animations", None, "{on?: bool, from?: effect index}"),
     ("app.home", "Home", None, "{on?}"),
@@ -238,6 +241,8 @@ pub struct SlideApp {
     /// The word looked up in the Thesaurus pane.
     pub thesaurus_query: String,
     pub show: Option<show::Show>,
+    /// Monitor indices belong to the current host session.
+    show_monitor: show::MonitorChoice,
     /// Current slide's animations playing on the editor canvas (not the full-screen show).
     anim_preview: Option<AnimPreview>,
     /// Where the Reuse Slides picker inserts: the presentation and slide current when it opened.

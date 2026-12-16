@@ -325,9 +325,11 @@ fn dlg_quit(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     done
 }
 
-fn dlg_close(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
+fn dlg_close(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     // File › Close and Ctrl+W on a presentation with unsaved changes.
-    let Some(name) = app.session.active().map(|d| d.title()) else { return true };
+    let uid = d.fields.get("uid").and_then(|uid| uid.parse::<u64>().ok());
+    let Some(doc) = app.session.active().filter(|doc| Some(doc.uid) == uid) else { return true };
+    let name = doc.title();
     ui.label(egui::RichText::new(format!("Do you want to save the changes you made to “{name}”?")).strong());
     ui.label("Your changes will be lost if you don't save them.");
     ui.add_space(8.0);
@@ -335,8 +337,9 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     ui.horizontal(|ui| {
         let t = Tokens::get(ui.ctx());
         if ui.add(egui::Button::new("Don't Save").min_size(vec2(84.0, 24.0))).clicked() {
-            run(app, "file.close", json!({}));
+            let _ = app.run_immediate("file.close", json!({}));
             done = true;
+            return;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let save = ui.add(egui::Button::new(egui::RichText::new("Save").color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
@@ -350,8 +353,8 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
                 // In the browser a save is a download: the presentation stays "unsaved". A page
                 // that keeps the files saves it for real, so a failed save keeps it open.
                 let web = app.services.pick_save.is_none() && app.services.download.is_some() && app.services.host_save.is_none();
-                if web || app.session.active().is_some_and(|d| !d.is_dirty()) {
-                    run(app, "file.close", json!({}));
+                if app.session.active().is_some_and(|doc| Some(doc.uid) == uid && (web || !doc.is_dirty())) {
+                    let _ = app.run_immediate("file.close", json!({}));
                 }
                 done = true;
             }

@@ -1,5 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Icon, SlideApp, Ui, big, big_button, big_button_ex, group, json, rows, run};
+use crate::i18n::{Message, tr};
+use crate::show::MonitorChoice;
 
 // ---------- Slide Show / Record / Review / View ----------
 
@@ -51,6 +53,47 @@ pub(super) fn slide_show(app: &mut SlideApp, ui: &mut Ui) {
             }
         });
     });
+    if app.services.show_displays.is_some() {
+        group(ui, |ui| rows(ui, |ui| monitor_picker(app, ui)));
+    }
+}
+
+fn monitor_picker(app: &mut SlideApp, ui: &mut Ui) {
+    let displays = app.show_displays();
+    let current = app.show_monitor;
+    egui::ComboBox::from_id_salt("slide_show_monitor")
+        .selected_text(match current {
+            MonitorChoice::Automatic => tr(Message::Automatic).to_owned(),
+            MonitorChoice::Primary => tr(Message::Primary).to_owned(),
+            MonitorChoice::Display(index) => displays
+                .iter()
+                .find(|display| display.index == index)
+                .map_or_else(|| tr(Message::Automatic).to_owned(), display_label),
+        })
+        .show_ui(ui, |ui| {
+            for (choice, label, target) in [
+                (MonitorChoice::Automatic, Message::Automatic, "automatic"),
+                (MonitorChoice::Primary, Message::Primary, "primary"),
+            ] {
+                if ui.selectable_label(current == choice, tr(label)).clicked() {
+                    run(app, "show.monitor", json!({"target": target}));
+                }
+            }
+            for display in displays {
+                if ui.selectable_label(current == MonitorChoice::Display(display.index), display_label(&display)).clicked() {
+                    run(app, "show.monitor", json!({"target": display.index}));
+                }
+            }
+        })
+        .response
+        .on_hover_text(tr(Message::ShowMonitor));
+}
+
+fn display_label(display: &crate::show::Display) -> String {
+    display.name.as_deref().filter(|name| !name.is_empty()).map_or_else(
+        || format!("{} {}", tr(Message::UnnamedDisplay), display.index.saturating_add(1)),
+        str::to_owned,
+    )
 }
 
 pub(super) fn record(app: &mut SlideApp, ui: &mut Ui) {

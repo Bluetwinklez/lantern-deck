@@ -56,6 +56,7 @@ impl SlideApp {
             dialog: None,
             thesaurus_query: String::new(),
             show: None,
+            show_monitor: show::MonitorChoice::default(),
             anim_preview: None,
             reuse_target: None,
             media: media::MediaHost::new(audio_out),

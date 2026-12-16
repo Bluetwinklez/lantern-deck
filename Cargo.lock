@@ -1968,6 +1968,7 @@ name = "lantern-deck-render"
 version = "0.20.0"
 dependencies = [
  "lantern-metafile",
+ "lantern-svg",
  "lantern-deck-anim",
  "lantern-deck-color",
  "lantern-deck-fonts",

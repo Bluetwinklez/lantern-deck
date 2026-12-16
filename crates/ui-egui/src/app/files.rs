@@ -179,7 +179,11 @@ impl SlideApp {
     pub fn close_presentation(&mut self) {
         match self.session.active() {
             None => {}
-            Some(d) if d.is_dirty() => self.dialog = Some(dialogs::Dialog::new("close")),
+            Some(d) if d.is_dirty() => {
+                let mut dialog = dialogs::Dialog::new("close");
+                dialog.fields.insert("uid".into(), d.uid.to_string());
+                self.dialog = Some(dialog);
+            }
             Some(_) => {
                 let _ = self.run("file.close", json!({}));
             }

@@ -29,6 +29,7 @@ mod pathgrad;
 mod placed;
 mod radar;
 mod ramp;
+mod svg_picture;
 mod table;
 mod transition;
 mod warp;
@@ -51,7 +52,8 @@ use vello_cpu::{RenderContext, Resources, peniko};
 
 pub use lantern_deck_anim::{transition_frame, transition_layers, uses_slide_parts};
 pub use extent::{Region, TILE, layout_extent, pasteboard_region, slide_extent};
-pub use images::{decode as decode_image, gif_frame};
+pub use images::{decode as decode_image, gif_frame, natural_size as picture_natural_size};
+pub use svg_picture::is_svg;
 pub use morph_path::PathMorph;
 pub use morph_text::TextMorph;
 pub use pattern::{is_fg as pattern_is_fg, presets as pattern_presets, tile as pattern_tile};

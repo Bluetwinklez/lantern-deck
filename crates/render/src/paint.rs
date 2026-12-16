@@ -187,10 +187,8 @@ pub fn circle_gradient(focus: [f64; 4], bounds: Rect, tile: Rect) -> peniko::Gra
 /// Draw a picture fill into `bounds` (shape-local) honouring crop and stretch/tile modes; an animated
 /// GIF shows its frame at `gif_time` seconds.
 pub fn picture(ctx: &mut RenderContext, pres: &Presentation, pf: &PictureFill, bounds: Rect, m: Affine, gif_time: Option<f64>) {
-    let Some(item) = pres.media(pf.media) else {
-        missing(ctx, bounds);
-        return;
-    };
+    let item = pres.media(pf.media);
+    let svg = pf.svg.filter(|_| pf.artistic.is_none()).and_then(|id| pres.media(id));
     let px_scale = crate::scale_of(m);
     let dest = match &pf.mode {
         PictureMode::Stretch { fill_rect } => {
@@ -208,8 +206,14 @@ pub fn picture(ctx: &mut RenderContext, pres: &Presentation, pf: &PictureFill, b
     // Decode for the whole image's size on screen, not the box's: a cropped picture shows only part
     // of it, magnified (#762).
     let want = (dest.width().abs().max(dest.height().abs()) * px_scale).max(1.0);
-    let frame = gif_time.and_then(|t| images::gif_pixmap(&item.data, &pf.adjust, t));
-    let Some(pm) = frame.or_else(|| images::decode_for(&item.data, want, &pf.adjust)) else {
+    let source = svg
+        .and_then(|item| images::decode_for(&item.data, want, &pf.adjust).map(|pixels| (item, pixels)))
+        .or_else(|| {
+            let item = item?;
+            let frame = gif_time.and_then(|t| images::gif_pixmap(&item.data, &pf.adjust, t));
+            frame.or_else(|| images::decode_for(&item.data, want, &pf.adjust)).map(|pixels| (item, pixels))
+        });
+    let Some((item, pm)) = source else {
         missing(ctx, bounds);
         return;
     };

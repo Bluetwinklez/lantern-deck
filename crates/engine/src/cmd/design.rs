@@ -258,7 +258,7 @@ fn matching_layout(m: &lantern_deck_model::Master, from: &lantern_deck_model::La
         .map(|l| l.id)
 }
 
-/// `theme` with every `media` id field rewritten through `map` (format-scheme picture fills).
+/// Rewrite format-scheme picture references through `map`.
 fn remap_media_ids(theme: &lantern_deck_model::theme::Theme, map: &std::collections::HashMap<u32, u32>) -> Result<lantern_deck_model::theme::Theme> {
     fn rec(v: &mut Value, map: &std::collections::HashMap<u32, u32>, depth: usize) {
         if depth > 64 {
@@ -267,7 +267,7 @@ fn remap_media_ids(theme: &lantern_deck_model::theme::Theme, map: &std::collecti
         match v {
             Value::Object(o) => {
                 for (k, x) in o.iter_mut() {
-                    if k == "media"
+                    if matches!(k.as_str(), "media" | "svg")
                         && let Some(n) = x.as_u64().and_then(|n| u32::try_from(n).ok())
                         && let Some(new) = map.get(&n)
                     {

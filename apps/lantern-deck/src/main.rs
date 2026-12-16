@@ -120,7 +120,7 @@ fn services(native_wayland: bool) -> Services {
         pick_open: Some(Box::new(|purpose: &str| {
             let d = rfd::FileDialog::new();
             let d = match purpose {
-                "picture" => d.add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"]),
+                "picture" => d.add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg"]),
                 "audio" => d.add_filter(
                     "Audio",
                     &["wav", "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "aifc", "caf", "wma", "weba", "mka"],
@@ -150,12 +150,19 @@ fn services(native_wayland: bool) -> Services {
     }
 }
 
-/// Displays winit lists for `window`, counting an output Wayland lists twice once. `None` when it
-/// lists none: Presenter View then stays as it was.
-#[cfg(all(unix, not(target_os = "macos")))]
-fn display_count(window: &winit::window::Window) -> Option<usize> {
-    let n = window.available_monitors().collect::<std::collections::BTreeSet<_>>().len();
-    (n > 0).then_some(n)
+fn show_displays(window: &winit::window::Window) -> Vec<lantern_deck_ui_egui::show::Display> {
+    let primary = window.primary_monitor();
+    let mut seen = std::collections::BTreeSet::new();
+    window
+        .available_monitors()
+        .enumerate()
+        .filter(|(_, monitor)| seen.insert(monitor.clone()))
+        .map(|(index, monitor)| lantern_deck_ui_egui::show::Display {
+            index,
+            name: monitor.name(),
+            primary: primary.as_ref() == Some(&monitor),
+        })
+        .collect()
 }
 
 const USAGE: &str = "\
@@ -410,10 +417,8 @@ fn main() -> eframe::Result {
             lantern_deck_ui_egui::install_ime_pass_hooks(&cc.egui_ctx);
             let mut app = SlideApp::new(Session::new(), services);
             app.enable_background_work();
-            // Presenter View asks winit how many displays there are when a show starts.
-            #[cfg(all(unix, not(target_os = "macos")))]
             if let Some(window) = cc.winit_window().cloned() {
-                app.services.displays = Some(Box::new(move || display_count(&window)));
+                app.services.show_displays = Some(Box::new(move || show_displays(&window)));
             }
             load_prefs(&mut app);
             if !nightly {

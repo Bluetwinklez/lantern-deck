@@ -297,7 +297,7 @@ impl SlideApp {
                 if let Some(index) = index {
                     let previous = self.session.active().map(|d| d.uid);
                     self.session.set_active(index);
-                    let _ = self.run("file.close", json!({}));
+                    let _ = self.run_immediate("file.close", json!({}));
                     let restore = self.session.documents().iter().position(|d| Some(d.uid) == previous);
                     if let Some(index) = restore {
                         self.session.set_active(index);

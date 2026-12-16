@@ -13,6 +13,7 @@ use serde_json::json;
 use crate::SlideApp;
 use crate::theme;
 
+mod displays;
 mod keys;
 mod media;
 mod presenter;
@@ -20,6 +21,8 @@ mod render;
 mod ui;
 mod zoom;
 pub(crate) use zoom::GRID_CAP;
+pub use displays::Display;
+pub(crate) use displays::MonitorChoice;
 
 #[cfg(test)]
 use media::{on_screen, pointer_on_media_bar, shown_slide_rect, slide_media_bars};
@@ -45,6 +48,9 @@ pub struct Show {
     pub state: ShowState,
     pub reading: bool,
     pub presenter: bool,
+    placement: Option<displays::Placement>,
+    applied_audience: Option<usize>,
+    presenter_laser: Option<Pos2>,
     /// Preview from the Transitions/Animations tab: exits after the current slide.
     pub preview_only: bool,
     /// Play every step automatically (animation preview).
@@ -218,6 +224,14 @@ pub(crate) fn viewport_visible(ctx: &egui::Context) -> bool {
 }
 
 impl Show {
+    pub(crate) fn place_on_displays(&mut self, displays: &[Display], choice: MonitorChoice) {
+        self.placement = displays::place(displays, choice, self.presenter);
+    }
+
+    pub(crate) fn swap_displays(&mut self) -> bool {
+        self.presenter && self.placement.as_mut().is_some_and(displays::Placement::swap)
+    }
+
     /// Initialise show state at the requested slide with reading/presenter modes; an out-of-range
     /// slide starts an ended show.
     pub fn new(doc: &Presentation, from: usize, reading: bool, presenter: bool) -> Self {
@@ -226,6 +240,9 @@ impl Show {
             state: ShowState::start_at(doc, from),
             reading,
             presenter,
+            placement: None,
+            applied_audience: None,
+            presenter_laser: None,
             preview_only: false,
             autoplay: false,
             rehearse: false,

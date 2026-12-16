@@ -34,3 +34,23 @@ fn presenter_view_needs_a_second_display() {
     assert_eq!(presenter(None, true), Some(true), "a host that can't count displays keeps Presenter View");
     assert_eq!(presenter(Some(2), false), Some(false), "the setting still turns it off");
 }
+
+#[test]
+fn monitor_command_checks_the_desktop_inventory() {
+    let services = Services {
+        show_displays: Some(Box::new(|| {
+            vec![
+                crate::show::Display { index: 0, name: None, primary: true },
+                crate::show::Display { index: 2, name: None, primary: false },
+            ]
+        })),
+        ..Default::default()
+    };
+    let mut app = SlideApp::new(Session::with_new(), services);
+    assert!(app.run("show.monitor", json!({"target": 2})).is_ok());
+    assert!(app.run("show.monitor", json!({"target": 1})).is_err());
+    assert_eq!(app.show_monitor, crate::show::MonitorChoice::Display(2));
+    app.start_show(0, false);
+    assert!(app.run("show.swapDisplays", json!({})).is_ok());
+    assert_eq!(app.show.as_ref().map(|show| show.state.slide), Some(0));
+}

@@ -1,8 +1,10 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::keys::keyboard;
 use super::render::{fit, next_rect};
-use super::zoom::{Zoom, grid_indices, paint_grid, see_all_hit, slide_aspect, toggle_blank, zoom_frame};
+use super::ui::{draw_laser, draw_strokes};
+use super::zoom::{Zoom, grid_indices, norm_on_slide, paint_grid, see_all_hit, slide_aspect, slide_to_screen, toggle_blank, unit_uv, zoom_frame};
 use super::{Align2, Color32, CornerRadius, Presentation, Rect, RenderOpts, Sense, Show, Stroke, Ui, pos2, theme, vec2};
+use crate::i18n::{Message, tr};
 
 pub(super) const NOTES_DEFAULT: f32 = 18.0;
 
@@ -147,9 +149,14 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
     let button = |ui: &mut Ui, s: &str| {
         ui.add(egui::Button::new(egui::RichText::new(s).size(15.0).color(Color32::WHITE)).fill(Color32::from_gray(60)).min_size(vec2(0.0, 30.0)))
     };
+    let mut builder = egui::ViewportBuilder::default().with_title("Presenter View — Lantern Deck").with_inner_size([1100.0, 700.0]);
+    if let Some(index) = show.placement.and_then(|placement| placement.presenter) {
+        builder = builder.with_monitor(index);
+    }
+    let previous_laser = show.presenter_laser.take();
     ctx.show_viewport_immediate(
         egui::ViewportId::from_hash_of("lantern_deck_presenter"),
-        egui::ViewportBuilder::default().with_title("Presenter View — Lantern Deck").with_inner_size([1100.0, 700.0]),
+        builder,
         |ui, _| {
             if !keyboard(ui.ctx(), show, doc, now, true) {
                 *keep = false;
@@ -199,6 +206,12 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
                     if button(ui, show.zoom_label()).clicked() {
                         show.zoom_key();
                     }
+                    if show.placement.is_some_and(|placement| placement.presenter.is_some())
+                        && button(ui, tr(Message::SwapDisplays)).clicked()
+                        && show.swap_displays()
+                    {
+                        ctx.request_repaint_of(egui::ViewportId::ROOT);
+                    }
                 });
                 ui.add_space(8.0);
                 let avail = ui.available_rect_before_wrap();
@@ -225,6 +238,9 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
                 let cr = Rect::from_min_size(left.min, cr.size());
                 if let Some(t) = &cur_tex {
                     ui.painter().image(t.id(), cr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+                if !show.ended && show.blank.is_none() && !show.zoom_arm {
+                    preview_pointer(ui, show, doc, cr);
                 }
                 if let Some(z) = show.zoom {
                     let mark = zoom_frame(cr, z.uv());
@@ -279,15 +295,46 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
             });
             if ui.input(|i| i.viewport().close_requested()) {
                 show.presenter = false;
+                show.presenter_laser = None;
                 // A grid left open in the closed window would hold auto-advance for the rest of the show.
                 show.presenter_grid = false;
             }
         },
     );
+    if previous_laser != show.presenter_laser {
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
     for a in actions {
         if !show.apply(a, doc, now) {
             *keep = false;
         }
+    }
+}
+
+fn preview_pointer(ui: &mut Ui, show: &mut Show, doc: &Presentation, rect: Rect) {
+    let unit = unit_uv();
+    let painter = ui.painter().with_clip_rect(rect);
+    if show.pen {
+        let hit = ui.interact(rect, ui.scope_id().with("presenter_pen"), Sense::drag());
+        if hit.drag_started_by(egui::PointerButton::Primary) {
+            show.strokes.push(Vec::new());
+        }
+        if hit.dragged_by(egui::PointerButton::Primary)
+            && let Some(point) = hit.interact_pointer_pos()
+            && let Some((x, y)) = norm_on_slide(rect, unit, point)
+            && let Some(stroke) = show.strokes.last_mut()
+        {
+            stroke.push(pos2(x, y));
+            ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+        }
+    }
+    draw_strokes(show, doc, &painter, rect, unit);
+    if show.laser
+        && let Some(point) = ui.input(|i| i.pointer.hover_pos())
+        && let Some((x, y)) = norm_on_slide(rect, unit, point)
+    {
+        show.presenter_laser = Some(pos2(x, y));
+        draw_laser(doc, &painter, slide_to_screen(rect, unit, x, y));
     }
 }
 

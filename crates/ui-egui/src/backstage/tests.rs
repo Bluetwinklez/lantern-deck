@@ -452,6 +452,49 @@ fn ctrl_w_asks_before_closing_unsaved_changes() {
     assert_eq!(h.state().dialog.as_ref().map(|d| d.id.as_str()), Some("close"));
 }
 
+#[test]
+fn close_command_drops_a_prompt_when_its_document_is_no_longer_active() {
+    let mut h = harness(new_app());
+    h.state_mut().run("slide.new", json!({})).unwrap();
+    let result = h.state_mut().run("file.close", json!({})).unwrap();
+    assert_eq!(result["pending"], true);
+    h.run_steps(3);
+    assert!(h.query_by_label("Don't Save").is_some());
+
+    h.state_mut().run("file.new", json!({})).unwrap();
+    let new_uid = h.state().session.active().unwrap().uid;
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().session.active().unwrap().uid, new_uid);
+    assert_eq!(h.state().session.documents().len(), 2);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn saving_from_the_close_command_writes_the_deck_then_closes_it() {
+    let dir = temp_dir("save-and-close");
+    let (services, asked) = saving_into(&dir);
+    let mut app = SlideApp::new(Session::with_new(), services);
+    app.enable_background_work();
+    let mut h = harness(app);
+    h.state_mut().run("slide.new", json!({})).unwrap();
+    h.state_mut().run("file.close", json!({})).unwrap();
+    h.run_steps(3);
+    h.key_press(Key::Enter);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    h.run_steps(1);
+    while h.state().file_write_pending() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.run_steps(1);
+    }
+    assert!(h.state().session.active().is_none());
+    let bytes = std::fs::read(dir.join(&asked.borrow()[0])).unwrap();
+    let saved = lantern_deck_engine::cmd::file::loaded_file("saved.deckcraft", &bytes).unwrap();
+    assert_eq!(saved.doc.slides.len(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// Framed by a page that keeps the files (`?host=parent`), the Close prompt's Save is a real save:
 /// when the page doesn't get the file the presentation stays open with its changes, and when it
 /// does the presentation closes. (A plain browser download closes either way.)
