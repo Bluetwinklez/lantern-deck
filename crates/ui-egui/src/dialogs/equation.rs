@@ -81,9 +81,11 @@ mod tests {
         if let Some(d) = harness.state_mut().dialog.as_mut() {
             d.fields.insert("eq".into(), r"\frac{a}{b}".into());
         }
-        harness.run_steps(2);
-        harness.get_by_label("Insert Equation").click();
-        harness.run_steps(2);
+        harness.run_steps(3);
+        // Through accessibility, like the other dialog tests: the wide, auto-sized window makes a pointer click
+        // at the button's centre depend on layout settling.
+        harness.get_by_label("Insert Equation").click_accesskit();
+        harness.run_steps(3);
         assert!(harness.state().dialog.is_none());
         let has_math = harness.state().session.active().is_some_and(|st| {
             st.doc.slides[0].shapes.iter().any(|sh| {
