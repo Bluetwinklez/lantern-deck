@@ -260,7 +260,7 @@ mod tests {
             assert!(xml.contains("<m:rad>"));
             assert!(xml.contains("<m:m>"));
             let back = parse_omml(&xml).ok();
-            assert_eq!(back, Some(ast));
+            assert_eq!(back, Some(ast.clone()));
             let latex_back = to_latex(&ast);
             assert!(latex_back.contains(r"\sqrt[3]"));
             assert!(latex_back.contains(r"\begin{matrix}"));
