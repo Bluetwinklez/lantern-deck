@@ -183,7 +183,7 @@ impl ExportStyles {
             Align::Left => "start",
             Align::Center => "center",
             Align::Right => "end",
-            Align::Justify | Align::Distributed | Align::JustLow => "justify",
+            Align::Justify | Align::Distributed | Align::ThaiDistributed | Align::JustLow => "justify",
         };
         let name = self.next_name("P");
         self.entries.push(format!(
