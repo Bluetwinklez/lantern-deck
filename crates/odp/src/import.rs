@@ -289,7 +289,7 @@ fn parse_shape_elem(
             }
             if let Some(tbl) = el.child("table:table") {
                 let id = ShapeId(pres.alloc_id()?);
-                let table = parse_table(tbl, xfrm.width, xfrm.height, styles);
+                let table = parse_table(tbl, xfrm.w, xfrm.h, styles);
                 return Some(Shape { id, name, xfrm: Some(xfrm), kind: ShapeKind::Table(table), ..Default::default() });
             }
             if let Some(tb) = el.child("draw:text-box") {
@@ -350,7 +350,7 @@ fn load_media(
     let data = read_zip_limited(z, confined, MAX_MEDIA_BYTES, budget).ok()?;
     let file_name = confined.rsplit('/').next().unwrap_or("image.png").to_string();
     let ct = content_type_for(&file_name);
-    let id = pres.add_media(file_name, ct.to_string(), data)?;
+    let id = pres.add_media(&file_name, ct, data)?;
     cache.insert(confined.to_string(), id);
     Some(id)
 }

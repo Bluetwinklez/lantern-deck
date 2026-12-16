@@ -183,7 +183,7 @@ impl ExportStyles {
             Align::Left => "start",
             Align::Center => "center",
             Align::Right => "end",
-            Align::Justify | Align::Distribute | Align::JustLow => "justify",
+            Align::Justify | Align::Distributed | Align::JustLow => "justify",
         };
         let name = self.next_name("P");
         self.entries.push(format!(
@@ -286,8 +286,8 @@ fn write_shape(
         " svg:x=\"{:.2}pt\" svg:y=\"{:.2}pt\" svg:width=\"{:.2}pt\" svg:height=\"{:.2}pt\"",
         xfrm.x,
         xfrm.y,
-        xfrm.width.max(1.0),
-        xfrm.height.max(1.0)
+        xfrm.w.max(1.0),
+        xfrm.h.max(1.0)
     );
     match &sh.kind {
         ShapeKind::Picture { fill } => {
