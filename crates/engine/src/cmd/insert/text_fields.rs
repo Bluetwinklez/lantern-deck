@@ -365,6 +365,7 @@ mod equation_tests {
     fn inserts_inline_equation_at_caret() {
         let mut s = Session::with_new();
         assert!(s.execute("insert.textBox", &json!({"text": "Area = "})).is_ok());
+        assert!(s.execute("text.edit", &json!({})).is_ok());
         assert!(s.execute("insert.equation", &json!({"latex": r"\pi r^2"})).is_ok());
         let has_inline = s.active().is_some_and(|st| {
             st.doc.slides[0].shapes.iter().any(|sh| {

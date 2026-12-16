@@ -336,11 +336,15 @@ mod tests {
         };
         chart.y2_min = Some(0.0);
         chart.y2_max = Some(500.0);
-        let mut sh = Shape::new(ShapeId(99), ShapeKind::Chart(Box::new(chart)));
-        sh.xfrm = Some(lantern_deck_geom::Xfrm::new(40.0, 40.0, 400.0, 260.0));
-        if let Some(slide) = p.slides.first_mut() {
-            std::sync::Arc::make_mut(slide).shapes.push(sh);
-        }
+        let id = p.alloc_id();
+        assert!(id.is_some(), "expected a shape ID in a fresh deck");
+        let sh = Shape {
+            id: ShapeId(id.unwrap_or_default()),
+            xfrm: Some(lantern_deck_geom::Xfrm::new(40.0, 40.0, 400.0, 260.0)),
+            kind: ShapeKind::Chart(Box::new(chart)),
+            ..Default::default()
+        };
+        std::sync::Arc::make_mut(&mut p.slides[0]).shapes.push(sh);
         let exported = crate::export(&p);
         assert!(exported.is_ok());
         if let Ok(bytes) = exported {
