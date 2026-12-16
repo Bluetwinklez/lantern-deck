@@ -1323,7 +1323,7 @@ fn sample_deck_builds_and_renders() {
 #[test]
 fn writable_format_for_path_rejects_formats_lantern_deck_does_not_write() {
     use crate::cmd::file::writable_format_for_path as f;
-    assert_eq!(f("a.deckcraft"), Some("deckcraft"));
+    assert_eq!(f("a.ldeck"), Some("ldeck"));
     assert_eq!(f("dir/A.PPTX"), Some("pptx"));
     assert_eq!(f("a.pdf"), Some("pdf"));
     assert_eq!(f("a.jpg"), Some("jpeg"));

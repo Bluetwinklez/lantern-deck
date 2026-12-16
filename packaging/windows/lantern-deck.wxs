@@ -58,17 +58,21 @@
           <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Lantern Deck" Description="Lantern Deck presentations and slide shows" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
         </File>
 
-        <!-- .deckcraft: Lantern Deck's own format. -->
+        <!-- Lantern Deck's native format and its legacy extensions. -->
         <ProgId Id="LanternDeck.Presentation" Description="Lantern Deck Presentation" Icon="LanternDeckExe" IconIndex="0">
-          <Extension Id="deckcraft" ContentType="application/x-deckcraft">
+          <Extension Id="ldeck" ContentType="application/x-lantern-deck">
             <Verb Id="open" Command="Open" TargetFile="LanternDeckExe" Argument="&quot;%1&quot;" />
           </Extension>
+          <Extension Id="deckcraft" ContentType="application/x-deckcraft" />
+          <Extension Id="slidecraft" />
         </ProgId>
 
         <!-- "Open with" for PowerPoint formats, without becoming the default. -->
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe" Name="FriendlyAppName" Value="Lantern Deck" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe\shell\open\command" Value="&quot;[#LanternDeckExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe\SupportedTypes" Name=".ldeck" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe\SupportedTypes" Name=".deckcraft" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe\SupportedTypes" Name=".slidecraft" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe\SupportedTypes" Name=".pptx" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe\SupportedTypes" Name=".potx" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\lantern-deck.exe\SupportedTypes" Name=".ppsx" Value="" Type="string" />

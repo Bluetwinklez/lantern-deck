@@ -31,7 +31,19 @@
     [
       "-1",
       "Software\\Classes\\Applications\\lantern-deck.exe\\SupportedTypes",
+      ".ldeck",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\lantern-deck.exe\\SupportedTypes",
       ".deckcraft",
+      ""
+    ],
+    [
+      "-1",
+      "Software\\Classes\\Applications\\lantern-deck.exe\\SupportedTypes",
+      ".slidecraft",
       ""
     ],
     [

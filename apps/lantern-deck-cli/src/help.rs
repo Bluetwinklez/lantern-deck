@@ -11,12 +11,12 @@ pub const SUBCOMMANDS: &[Subcommand] = &[
         name: "info",
         usage: "info FILE",
         summary: "print a presentation's slides, layouts and theme as JSON",
-        details: "Prints FILE (.deckcraft or .pptx) as JSON: its slides (index, id, title, layout, how many shapes,
+        details: "Prints FILE (.ldeck or .pptx) as JSON: its slides (index, id, title, layout, how many shapes,
 notes, transition), its layouts, theme fonts, sections and slide size.
 
 The shapes of one slide, with their ids, boxes and text, come from the slide.inspect command:
 
-  lantern-deck-cli run --in deck.deckcraft --print --cmd 'slide.inspect={\"index\":0}'",
+  lantern-deck-cli run --in deck.ldeck --print --cmd 'slide.inspect={\"index\":0}'",
     },
     Subcommand {
         name: "render",
@@ -31,7 +31,7 @@ slide. Prints each image's path and size.
   --edit           draw what the editor shows: placeholder prompts and their dashed outlines
   --transparent    leave the slide background out, so only what is on the slide is drawn
 
-  lantern-deck-cli render deck.deckcraft --slide 2 slide-3.png",
+  lantern-deck-cli render deck.ldeck --slide 2 slide-3.png",
     },
     Subcommand {
         name: "render-transition",
@@ -45,24 +45,24 @@ OUT-t0.250.png and so on. Prints each image's path, size, transition and time.
   --t T,T...   the times to draw, comma-separated
   --width PX   the image width in pixels, twice the slide width in points by default
 
-  lantern-deck-cli render-transition deck.deckcraft --slide 1 --t 0.25,0.5,0.75 fade.png",
+  lantern-deck-cli render-transition deck.ldeck --slide 1 --t 0.25,0.5,0.75 fade.png",
     },
     Subcommand {
         name: "convert",
         usage: "convert IN OUT",
         summary: "save a presentation in the format OUT's extension names",
-        details: "Opens IN (.deckcraft, .pptx or .odp) and writes it to OUT, in the format OUT's extension names:
-.deckcraft, .pptx, .odp, .pdf, .txt or .md for the outline, .png or .jpg for the first slide, .gif for an
+        details: "Opens IN (.ldeck, .deckcraft, .slidecraft, .pptx or .odp) and writes it to OUT, in the format OUT's extension names:
+.ldeck, .pptx, .odp, .pdf, .txt or .md for the outline, .png or .jpg for the first slide, .gif for an
 animated GIF with one frame per slide. Other extensions are refused. Prints OUT.
 
-  lantern-deck-cli convert deck.deckcraft deck.pptx",
+  lantern-deck-cli convert deck.ldeck deck.pptx",
     },
     Subcommand {
         name: "run",
         usage: "run [--in FILE | --sample] [--cmd COMMAND[=PARAMS] | --cmd-file FILE]... [--save OUT] [--export OUT [--export-params JSON]] [--print]",
         summary: "run commands on a presentation, then save or export it",
         details: "Runs commands, in order, on one presentation: FILE with --in, the sample presentation with --sample,
-else a new one with an empty title slide. Then --save writes the presentation: .deckcraft keeps
+else a new one with an empty title slide. Then --save writes the presentation: .ldeck keeps
 everything; .pptx, .odp, .pdf and .md (the outline) are written as convert writes them. --export writes the
 current slide as .png or .jpg, or the presentation as .pdf, .pptx or an animated .gif (one frame per
 slide). --export-params passes file.export options as one JSON object, such as
@@ -79,13 +79,13 @@ line endings and an optional UTF-8 BOM at the start of the file are accepted.
 Repeat --cmd-file or mix it with --cmd: commands execute in the order those options appear.
 File errors name the path; line-reading, JSON and command errors also name the line number.
 
-  lantern-deck-cli run --cmd-file commands.txt --cmd slide.next --save result.deckcraft
+  lantern-deck-cli run --cmd-file commands.txt --cmd slide.next --save result.ldeck
 
   lantern-deck-cli run \\
     --cmd 'slide.new={\"layout\":\"titleOnly\",\"title\":\"Q3 results\"}' \\
     --cmd 'shape.insert={\"preset\":\"roundRect\",\"rect\":[80,160,320,120],\"text\":\"Revenue\"}' \\
     --cmd 'format.size={\"size\":28}' \\
-    --save q3.deckcraft
+    --save q3.ldeck
 
 `lantern-deck-cli commands` lists the command ids; `lantern-deck-cli describe COMMAND` explains one and its
 parameters.
@@ -153,7 +153,7 @@ server, so they conflict with --connect (a running app is not confined by them).
         usage: "bench (FILE | --sample) [--runs N] [--json]",
         summary: "time opening, drawing, saving and exporting a presentation",
         details: "Times how long FILE, or the sample presentation with --sample, takes to open, to draw each slide, to
-save as .deckcraft and .pptx, to reopen as .pptx and to export as .pdf, and the peak memory. Prints the
+save as .ldeck and .pptx, to reopen as .pptx and to export as .pdf, and the peak memory. Prints the
 median and slowest of N runs (5 by default, 1 to 1000) as a table, or as JSON with --json.
 
   lantern-deck-cli bench deck.pptx --runs 10",
@@ -181,13 +181,13 @@ pub fn overview() -> String {
     let list: Vec<String> =
         SUBCOMMANDS.iter().map(|s| format!("  {:<width$}  {}", s.usage.split(' ').next().unwrap_or_default(), s.summary)).collect();
     format!(
-        "lantern-deck-cli works on Lantern Deck presentations (.deckcraft, .pptx) without a window.
+        "lantern-deck-cli works on Lantern Deck presentations (.ldeck, .pptx) without a window.
 
 {}
 
 A presentation is edited by running commands on it:
 
-  lantern-deck-cli run --cmd 'slide.new={{\"title\":\"Q3 results\"}}' --save q3.deckcraft
+  lantern-deck-cli run --cmd 'slide.new={{\"title\":\"Q3 results\"}}' --save q3.ldeck
 
 `lantern-deck-cli help SUBCOMMAND`, or `lantern-deck-cli SUBCOMMAND --help`, explains one subcommand;
 `lantern-deck-cli help run` explains how to write a command.

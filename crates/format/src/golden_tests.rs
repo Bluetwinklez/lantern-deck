@@ -1,9 +1,9 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
-//! Byte-for-byte checks on the `.deckcraft` package. The files in `tests/golden` were written by
+//! Compatibility checks on the legacy `.deckcraft` package. The files in `tests/golden` were written by
 //! the format code as it was before the package layer moved to `lantern-lantern-deck-format`
-//! (Bluetwinklez/lantern-libs). A save of the same deck must give the same bytes, and a load must give
-//! the same presentation and the same damage report.
-//! `LANTERN_DECK_BLESS_GOLDEN=1` rewrites them. Only do that for a deliberate format change.
+//! (Bluetwinklez/lantern-libs). New packages use the Lantern identity and preserve member payloads;
+//! legacy packages still give the same presentation and damage report.
+//! `LANTERN_DECK_BLESS_GOLDEN=1` rewrites the expected load reports.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -92,8 +92,36 @@ fn check(name: &str, actual: &[u8]) {
 
 #[test]
 fn a_save_writes_the_golden_package_bytes() {
+    use std::io::Cursor;
+
     let bytes = save_as(&deck(), GENERATOR).unwrap_or_else(|e| panic!("save: {e}"));
-    check("deck.deckcraft", &bytes);
+    let legacy = include_bytes!("../tests/golden/deck.deckcraft");
+    assert!(super::sniff(legacy) && super::sniff(&bytes));
+    let mut old_zip = zip::ZipArchive::new(Cursor::new(legacy.as_slice())).unwrap_or_else(|e| panic!("{e}"));
+    let mut new_zip = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).unwrap_or_else(|e| panic!("{e}"));
+    let names: Vec<_> = old_zip.file_names().map(str::to_owned).collect();
+    assert_eq!(new_zip.len(), names.len());
+    assert_eq!(new_zip.by_index(0).map(|f| f.name() == "mimetype" && f.compression() == zip::CompressionMethod::Stored).ok(), Some(true));
+    for name in names {
+        let old = super::read_entry(&mut old_zip, &name).unwrap_or_else(|e| panic!("{e}"));
+        let new = super::read_entry(&mut new_zip, &name).unwrap_or_else(|e| panic!("{e}"));
+        match name.as_str() {
+            "mimetype" => {
+                assert_eq!(old, b"application/vnd.storyteller.deckcraft+zip");
+                assert_eq!(new, b"application/x-lantern-deck");
+            }
+            "presentation.json" => {
+                let mut old: serde_json::Value = serde_json::from_slice(&old).unwrap_or_else(|e| panic!("{e}"));
+                let new: serde_json::Value = serde_json::from_slice(&new).unwrap_or_else(|e| panic!("{e}"));
+                assert_eq!(old["format"], "deckcraft");
+                assert_eq!(new["format"], "lantern-deck");
+                old["format"] = new["format"].clone();
+                assert_eq!(old, new);
+            }
+            _ => assert_eq!(old, new, "{name}"),
+        }
+    }
+    assert_eq!(loaded_json(legacy, true), loaded_json(&bytes, true));
 }
 
 #[test]

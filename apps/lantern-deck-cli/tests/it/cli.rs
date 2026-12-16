@@ -59,7 +59,7 @@ fn command_files_and_inline_commands_keep_argument_order() {
     let dir = command_file_dir("mixed");
     let first = dir.join("first.txt");
     let second = dir.join("second.txt");
-    let saved = dir.join("result.deckcraft");
+    let saved = dir.join("result.ldeck");
     std::fs::write(&first, "slide.new={\"title\":\"First file\"}\n").unwrap();
     std::fs::write(&second, "slide.new={\"title\":\"Second file\"}\n").unwrap();
     let o = cli(&[
@@ -91,9 +91,9 @@ fn command_files_and_inline_commands_keep_argument_order() {
 fn a_failed_file_command_stops_later_commands_and_final_outputs() {
     let dir = command_file_dir("failure");
     let file = dir.join("commands.txt");
-    let later = dir.join("later-in-file.deckcraft");
-    let inline = dir.join("later-inline.deckcraft");
-    let save = dir.join("saved.deckcraft");
+    let later = dir.join("later-in-file.ldeck");
+    let inline = dir.join("later-inline.ldeck");
+    let save = dir.join("saved.ldeck");
     let export = dir.join("exported.png");
     let inline_command = format!("file.saveAs={}", serde_json::json!({"path": inline.to_string_lossy()}));
     for (command, message) in [("slide.new={", "bad JSON"), ("no.such.command", "unknown command"), ("slide.go={\"index\":999}", "slide")] {
@@ -128,7 +128,7 @@ fn command_file_read_errors_name_the_path_and_utf8_line() {
     let dir = command_file_dir("read-errors");
     let missing = dir.join("missing.txt");
     let invalid = dir.join("invalid.txt");
-    let save = dir.join("out.deckcraft");
+    let save = dir.join("out.ldeck");
     std::fs::write(&invalid, b"slide.new\n\xff\n").unwrap();
     for file in [&missing, &dir, &invalid] {
         let o = cli(&["run", "--cmd-file", &file.to_string_lossy(), "--save", &save.to_string_lossy()]);
@@ -188,7 +188,7 @@ fn help_lists_every_subcommand_with_a_run_example() {
         for sub in SUBCOMMANDS {
             assert!(out.contains(&format!("\n  {sub} ")), "{flag} lacks {sub}: {out}");
         }
-        assert!(out.contains("lantern-deck-cli run --cmd 'slide.new={\"title\":\"Q3 results\"}' --save q3.deckcraft"), "{out}");
+        assert!(out.contains("lantern-deck-cli run --cmd 'slide.new={\"title\":\"Q3 results\"}' --save q3.ldeck"), "{out}");
     }
 }
 

@@ -32,17 +32,25 @@ pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
 /// `path` is.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
+    write_file_inner(path, bytes, true)
+}
+
+/// Publish a completed file only if its destination is still free.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn write_file_new(path: &str, bytes: &[u8]) -> Result<(), String> {
+    write_file_inner(path, bytes, false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), String> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     crate::file_access::check_write(path)?;
     let err = |e: std::io::Error| format!("{path}: {e}");
 
-    let target_path = match std::fs::canonicalize(path) {
-        Ok(canonical) => canonical,
-        Err(_) => std::path::PathBuf::from(path),
-    };
-    let existing_perms = std::fs::metadata(&target_path).ok().map(|m| m.permissions());
+    let target_path = if replace { std::fs::canonicalize(path).unwrap_or_else(|_| path.into()) } else { path.into() };
+    let existing_perms = if replace { std::fs::metadata(&target_path).ok().map(|m| m.permissions()) } else { None };
 
     let mut attempts = 0;
     let (tmp, mut file) = loop {
@@ -62,17 +70,21 @@ pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
     }
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    let result = written.and_then(|()| std::fs::rename(&tmp, &target_path));
-    if let Err(e) = result {
+    let result = written.and_then(|()| if replace { std::fs::rename(&tmp, &target_path) } else { std::fs::hard_link(&tmp, &target_path) });
+    if !replace || result.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        return Err(err(e));
     }
-    Ok(())
+    result.map_err(err)
 }
 
 #[cfg(target_arch = "wasm32")]
 pub fn write_file(path: &str, _bytes: &[u8]) -> Result<(), String> {
     Err(format!("{path}: saving to a path is not available in the browser"))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn write_file_new(path: &str, bytes: &[u8]) -> Result<(), String> {
+    write_file(path, bytes)
 }
 
 /// The size in bytes of the file at `path`; `None` when it can't be read (or is outside the

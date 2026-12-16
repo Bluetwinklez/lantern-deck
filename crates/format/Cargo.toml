@@ -4,7 +4,7 @@ name = "lantern-deck-format"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Lantern Deck native file format (.deckcraft: zip of a JSON manifest plus media) and outline text import/export"
+description = "Lantern Deck native file format (.ldeck: zip of a JSON manifest plus media) and outline text import/export"
 
 [lints]
 workspace = true
@@ -14,6 +14,5 @@ lantern-lantern-deck-format = { workspace = true }
 lantern-rtf = { workspace = true }
 lantern-deck-model = { workspace = true }
 
-[dev-dependencies]
 serde_json = { workspace = true }
 zip = { workspace = true }

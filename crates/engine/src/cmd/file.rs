@@ -34,11 +34,11 @@ pub fn specs() -> Vec<CommandSpec> {
             adopt
         ),
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: lantern-deck|pptx}", has_doc, save),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: ldeck|pptx}", has_doc, save),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
-        cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: lantern-deck|pptx} → {data: base64}", has_doc, save_bytes_cmd),
-        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|lantern-deck|outline|rtf|pdf|gif|mp4|mov (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif, mp4, mov), secondsPerSlide?: 0.1-600 (gif, mp4, mov fallback; 5), loop?: bool (gif; true: forever), animateTransitions?: bool (gif, mp4, mov), useSlideTimings?: bool (gif, mp4, mov)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
+        cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: ldeck|pptx} → {data: base64}", has_doc, save_bytes_cmd),
+        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|ldeck|outline|rtf|pdf|gif|mp4|mov (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif, mp4, mov), secondsPerSlide?: 0.1-600 (gif, mp4, mov fallback; 5), loop?: bool (gif; true: forever), animateTransitions?: bool (gif, mp4, mov), useSlideTimings?: bool (gif, mp4, mov)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
         cmd!(
             query "file.info",
             "Info",
@@ -136,7 +136,7 @@ pub fn open_presentation(name: &str, bytes: &[u8]) -> Result<Presentation> {
 /// What a file lost on opening.
 #[derive(Debug, Default, Clone)]
 pub struct Damage {
-    /// Pictures and media a `.deckcraft` file had lost or damaged.
+    /// Pictures and media a native file had lost or damaged.
     pub media: Vec<String>,
     /// Slides a `.pptx` lists but that couldn't be read, so they are not in the presentation.
     pub slides: Vec<String>,
@@ -395,7 +395,7 @@ fn report_damage(s: &mut Session, damaged: &Damage) -> Result<()> {
     Ok(())
 }
 
-/// Encode the presentation in `format` (`lantern-deck`, `pptx`, `potx`, `ppsx`, `odp`, `outline`, `pdf`, `gif`).
+/// Encode the presentation in `format` (`ldeck`, `pptx`, `potx`, `ppsx`, `odp`, `outline`, `pdf`, `gif`).
 pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
     match format {
         f @ ("pptx" | "potx" | "ppsx") => lantern_deck_pptx::export_as(doc, f).map_err(|e| EngineError::Other(e.to_string())),
@@ -489,11 +489,11 @@ pub fn pdf_bytes(doc: &Presentation, p: &Value) -> Result<Vec<u8>> {
 }
 
 /// The output extensions [`format_for_path`] maps to a writer of that format.
-pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "odp", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
+pub const WRITABLE_EXTENSIONS: &[&str] = &["ldeck", "pptx", "potx", "ppsx", "odp", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
 
 /// The format a file named `path` is written in, or `None` when its extension names no format
 /// Lantern Deck writes (`.svg`, no extension …): [`format_for_path`] would save
-/// those as native `.deckcraft` bytes under the wrong name.
+/// those as native `.ldeck` bytes under the wrong name.
 pub fn writable_format_for_path(path: &str) -> Option<&'static str> {
     let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
     WRITABLE_EXTENSIONS.contains(&ext.as_str()).then(|| format_for_path(path))
@@ -536,7 +536,7 @@ pub fn format_for_path(path: &str) -> &'static str {
     } else if l.ends_with(".rtf") {
         "rtf"
     } else {
-        "deckcraft"
+        lantern_deck_format::EXTENSION
     }
 }
 
@@ -575,6 +575,27 @@ fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
     crate::io::write_file(path, bytes).map_err(EngineError::Other)
 }
 
+/// The new native name of a path with a legacy extension.
+pub fn migrated_native_path(path: &str) -> Option<String> {
+    lantern_deck_format::has_legacy_extension(path)
+        .then(|| std::path::Path::new(path).with_extension(lantern_deck_format::EXTENSION).to_string_lossy().into_owned())
+}
+
+fn write_native_file(path: &str, bytes: &[u8]) -> Result<Value> {
+    if let Some(new_path) = migrated_native_path(path) {
+        crate::file_access::check_write(path).map_err(EngineError::Other)?;
+        crate::io::write_file_new(&new_path, bytes)
+            .map_err(|e| EngineError::Other(format!("Couldn't save as {new_path}. Choose a destination with Save As. {e}")))?;
+        return Ok(json!({"path": new_path, "bytes": bytes.len()}));
+    }
+    write_file(path, bytes)?;
+    Ok(json!({"path": path, "bytes": bytes.len()}))
+}
+
+fn native_output_format(format: &str) -> bool {
+    matches!(format, "ldeck" | "deckcraft" | "slidecraft" | "lantern-deck")
+}
+
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").map(String::from).or_else(|| s.active().and_then(|d| d.path.clone()));
     let Some(path) = path else {
@@ -582,7 +603,8 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({"needsPath": true}));
     };
     let result = save_snapshot(&s.doc()?.doc, &path, p)?;
-    mark_saved(s, Some(path))?;
+    let saved = result.get("path").and_then(Value::as_str).unwrap_or(&path);
+    mark_saved(s, Some(saved.to_owned()))?;
     Ok(result)
 }
 
@@ -590,6 +612,9 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
 pub fn save_snapshot(doc: &Presentation, path: &str, p: &Value) -> Result<Value> {
     let format = str_param(p, "format").unwrap_or(format_for_path(path));
     let bytes = save_bytes(doc, format)?;
+    if native_output_format(format) {
+        return write_native_file(path, &bytes);
+    }
     write_file(path, &bytes)?;
     Ok(json!({"path": path, "bytes": bytes.len()}))
 }
@@ -603,7 +628,7 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn save_bytes_cmd(s: &mut Session, p: &Value) -> Result<Value> {
-    let format = str_param(p, "format").unwrap_or("deckcraft");
+    let format = str_param(p, "format").unwrap_or(lantern_deck_format::EXTENSION);
     let bytes = save_bytes(&s.doc()?.doc, format)?;
     Ok(json!({"data": base64_encode(&bytes), "bytes": bytes.len()}))
 }
@@ -753,7 +778,8 @@ pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
-        "pptx" | "potx" | "ppsx" | "odp" | "deckcraft" | "outline" | "txt" | "rtf" => {
+        format if native_output_format(format) => write_native_file(&path, &save_bytes(doc, format)?),
+        "pptx" | "potx" | "ppsx" | "odp" | "outline" | "txt" | "rtf" => {
             let bytes = save_bytes(doc, format)?;
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
@@ -925,6 +951,40 @@ mod tests {
         assert!(write_file(dest.to_str().unwrap(), b"new").is_err());
         assert!(dest.is_dir());
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_migrates_a_legacy_presentation_without_replacing_either_file() {
+        let legacy = include_bytes!("../../../format/tests/golden/deck.deckcraft");
+        let dir = scratch("native-migration");
+        let old = dir.join("talk.DECKCRAFT");
+        let new = dir.join("talk.ldeck");
+        let old_path = old.to_str().unwrap();
+        let new_path = new.to_str().unwrap();
+        std::fs::write(&old, legacy).unwrap();
+        let mut session = Session::new();
+        session.execute("file.open", &json!({"path": old_path})).unwrap();
+        let slide_count = session.doc().unwrap().doc.slides.len();
+        session.execute("slide.new", &json!({})).unwrap();
+
+        std::fs::write(&new, b"existing presentation").unwrap();
+        assert!(session.execute("file.save", &json!({})).is_err());
+        assert!(session.active().unwrap().is_dirty());
+        assert_eq!(session.active().unwrap().path.as_deref(), Some(old_path));
+        assert_eq!(std::fs::read(&new).unwrap(), b"existing presentation");
+        std::fs::remove_file(&new).unwrap();
+
+        let result = session.execute("file.save", &json!({})).unwrap();
+        assert_eq!(result["path"], new_path);
+        assert_eq!(session.active().unwrap().path.as_deref(), Some(new_path));
+        assert_eq!(std::fs::read(&old).unwrap().as_slice(), legacy);
+        let bytes = std::fs::read(&new).unwrap();
+        assert!(bytes.windows(b"application/x-lantern-deck".len()).take(200).any(|w| w == b"application/x-lantern-deck"));
+        let reopened = read_presentation_file(new_path).unwrap();
+        assert!(reopened.damaged.is_empty());
+        assert_eq!(reopened.doc.slides.len(), slide_count + 1);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

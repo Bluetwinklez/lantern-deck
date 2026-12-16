@@ -159,12 +159,12 @@ fn every_writing_command_is_refused_outside_the_write_root() {
     assert!(!base.join("out2").exists() && !base.join("in/x.deckcraft").exists());
 
     // Inside the write root all of it works.
-    ok(&mut server, "save_presentation", json!({"path": inside("x.deckcraft")}));
+    ok(&mut server, "save_presentation", json!({"path": inside("x.ldeck")}));
     ok(&mut server, "export", json!({"path": inside("x.pptx")}));
     ok(&mut server, "export", json!({"path": inside("x.pdf")}));
     ok(&mut server, "export", json!({"path": inside("all.png"), "all": true}));
     ok(&mut server, "call_app", json!({"method": "ui.render", "params": {"path": inside("r.png")}}));
-    for f in ["x.deckcraft", "x.pptx", "x.pdf", "all1.png", "all2.png", "r.png"] {
+    for f in ["x.ldeck", "x.pptx", "x.pdf", "all1.png", "all2.png", "r.png"] {
         assert!(base.join("out").join(f).exists(), "{f}");
     }
     let temporaries: Vec<_> = std::fs::read_dir(base.join("out"))
@@ -193,7 +193,7 @@ fn one_root_grants_only_its_own_access() {
     refused(&mut write_only, "open_presentation", json!({"path": s(&base.join("in/a.txt"))}), "read authority is absent");
     refused(&mut write_only, "insert_picture", json!({"path": s(&base.join("in/pic.png"))}), "read authority is absent");
     ok(&mut write_only, "save_presentation", json!({"path": s(&base.join("out/x.deckcraft"))}));
-    assert!(base.join("out/x.deckcraft").exists());
+    assert!(base.join("out/x.ldeck").exists());
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -221,6 +221,6 @@ fn without_roots_nothing_is_confined() {
     let mut server = Server::new(Box::new(Headless::with_document().with_automation_roots(AutomationRoots::new(&[], &[]).unwrap())));
     ok(&mut server, "open_presentation", json!({"path": s(&base.join("a.txt"))}));
     ok(&mut server, "save_presentation", json!({"path": s(&base.join("b.deckcraft"))}));
-    assert!(base.join("b.deckcraft").exists());
+    assert!(base.join("b.ldeck").exists());
     let _ = std::fs::remove_dir_all(base);
 }

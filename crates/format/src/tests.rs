@@ -4,6 +4,22 @@ use lantern_lantern_deck_format::{Manifest, parse_manifest};
 use std::io::{Cursor, Read, Write};
 
 #[test]
+fn slidecraft_signatures_still_open() {
+    for format in ["deckcraft", "slidecraft"] {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = SimpleFileOptions::default().compression_method(Stored);
+        zip.start_file("mimetype", stored).unwrap();
+        zip.write_all(LEGACY_MIMETYPE.as_bytes()).unwrap();
+        zip.start_file("presentation.json", stored).unwrap();
+        let manifest = Manifest { format: format.into(), version: VERSION, generator: "legacy".into(), presentation: Presentation::default() };
+        zip.write_all(&serde_json::to_vec(&manifest).unwrap()).unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        assert!(sniff(&bytes));
+        assert_eq!(load(&bytes).unwrap().slides.len(), manifest.presentation.slides.len());
+    }
+}
+
+#[test]
 fn chart_sidecars_are_optional_for_older_native_files() {
     use lantern_deck_model::chart::{Chart, ChartType};
     let chart = Chart::sample(ChartType::Pie);

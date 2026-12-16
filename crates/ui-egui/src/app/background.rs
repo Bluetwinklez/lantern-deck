@@ -212,7 +212,7 @@ impl SlideApp {
 
     pub(super) fn choose_save_path(&mut self, format: &str, after: AfterSave) {
         let Some(st) = self.session.active() else { return };
-        let ext = if format == "pptx" { "pptx" } else { "deckcraft" };
+        let ext = if format == "pptx" { "pptx" } else { "ldeck" };
         let name = format!("{}.{ext}", st.title());
         if let Some(path) = self.services.pick_save.as_mut().and_then(|pick| pick(&name)) {
             let _ = self.begin_file_write("file.saveAs", json!({"path": path}), after, None);
@@ -223,7 +223,7 @@ impl SlideApp {
         if self.session.active().is_some_and(|d| d.path.is_some()) {
             let _ = self.begin_file_write("file.save", json!({}), after, None);
         } else {
-            self.choose_save_path("deckcraft", after);
+            self.choose_save_path("ldeck", after);
         }
     }
 
@@ -250,19 +250,23 @@ impl SlideApp {
             Err(TryRecvError::Disconnected) => Err(format!("Writing {} stopped unexpectedly", job.path)),
         };
         let Some(job) = self.background.write.take() else { return };
-        if let Err(e) = result {
-            if let Some(preview) = job.preview {
-                self.print_previews.discard(&preview);
+        let result = match result {
+            Ok(result) => result,
+            Err(e) => {
+                if let Some(preview) = job.preview {
+                    self.print_previews.discard(&preview);
+                }
+                self.set_status(e);
+                return;
             }
-            self.set_status(e);
-            return;
-        }
+        };
+        let path = result.get("path").and_then(Value::as_str).unwrap_or(&job.path);
         if job.id == "file.export" {
             if !self.session.documents().iter().any(|d| d.uid == job.uid && d.revision == job.revision) {
                 if let Some(preview) = job.preview {
                     self.print_previews.discard(&preview);
                 } else {
-                    self.set_status(format!("Exported an earlier revision to {}", job.path));
+                    self.set_status(format!("Exported an earlier revision to {path}"));
                 }
                 return;
             }
@@ -271,24 +275,24 @@ impl SlideApp {
                 self.open_url(&format!("file:///{}", job.path.replace('\\', "/").trim_start_matches('/')));
                 self.set_status("Opened the presentation as a PDF to print");
             } else {
-                self.set_status(format!("Exported {}", job.path));
+                self.set_status(format!("Exported {path}"));
             }
             return;
         }
-        if !file::finish_snapshot_save(&mut self.session, job.uid, job.revision, job.path.clone(), &job.id, job.params) {
-            self.set_status(format!("Saved an earlier revision to {}", job.path));
+        if !file::finish_snapshot_save(&mut self.session, job.uid, job.revision, path.to_owned(), &job.id, job.params) {
+            self.set_status(format!("Saved an earlier revision to {path}"));
             return;
         }
-        if job.id == "file.saveAs" {
-            self.recent_checked.remove(&job.path);
-            self.invalidate_recent_probe(&job.path);
-            self.ui.recent.retain(|p| p != &job.path);
-            self.ui.recent.insert(0, job.path.clone());
+        if job.id == "file.saveAs" || path != job.path {
+            self.recent_checked.remove(path);
+            self.invalidate_recent_probe(path);
+            self.ui.recent.retain(|p| p.as_str() != path);
+            self.ui.recent.insert(0, path.to_owned());
         }
-        if job.id == "file.save" {
+        if job.id == "file.save" && path == job.path {
             self.set_status("Saved");
         } else {
-            self.set_status(format!("Saved {}", job.path));
+            self.set_status(format!("Saved {path}"));
         }
         match job.after {
             AfterSave::Stay => {}

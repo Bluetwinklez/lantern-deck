@@ -75,7 +75,8 @@ fn purpose_of(purpose: &str) -> FilePurpose {
 }
 
 fn is_presentation_name(lower: &str) -> bool {
-    lower.ends_with(".deckcraft")
+    lower.ends_with(".ldeck")
+        || lower.ends_with(".deckcraft")
         || lower.ends_with(".slidecraft")
         || lower.ends_with(".pptx")
         || lower.ends_with(".potx")
@@ -213,7 +214,7 @@ impl SlideApp {
             "odp" => ("odp", "odp", false),
             "outline" | "txt" => ("txt", "outline", false),
             "rtf" => ("rtf", "rtf", false),
-            "deckcraft" => ("deckcraft", "deckcraft", false),
+            "ldeck" | "deckcraft" | "slidecraft" | "lantern-deck" => ("ldeck", "ldeck", false),
             "gif" => ("gif", "gif", false),
             #[cfg(not(target_arch = "wasm32"))]
             "mp4" => ("mp4", "mp4", false),
@@ -235,8 +236,9 @@ impl SlideApp {
                 return self.begin_file_write("file.export", params, super::background::AfterSave::Stay, None).is_ok();
             }
             return match self.run("file.export", params) {
-                Ok(_) => {
-                    self.set_status(format!("Exported {path}"));
+                Ok(result) => {
+                    let saved = result.get("path").and_then(Value::as_str).unwrap_or(&path);
+                    self.set_status(format!("Exported {saved}"));
                     true
                 }
                 Err(_) => false,
@@ -488,15 +490,16 @@ impl SlideApp {
 
     fn save_as_now(&mut self, format: &str) {
         let name = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Presentation".into());
-        let ext = if format == "pptx" { "pptx" } else { "deckcraft" };
+        let ext = if format == "pptx" { "pptx" } else { "ldeck" };
         let suggested = format!("{name}.{ext}");
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
                 match self.session.execute("file.saveAs", &json!({"path": path})) {
-                    Ok(_) => {
-                        self.set_status(format!("Saved {path}"));
-                        self.ui.recent.retain(|p| *p != path);
-                        self.ui.recent.insert(0, path);
+                    Ok(result) => {
+                        let saved = result.get("path").and_then(Value::as_str).unwrap_or(&path);
+                        self.set_status(format!("Saved {saved}"));
+                        self.ui.recent.retain(|p| p.as_str() != saved);
+                        self.ui.recent.insert(0, saved.to_owned());
                     }
                     Err(e) => self.set_status(e.to_string()),
                 }
@@ -543,30 +546,43 @@ impl SlideApp {
             let _ = self.save_to_host(None);
             return;
         }
-        if self.session.active().and_then(|d| d.path.clone()).is_some() {
+        if let Some(path) = self.session.active().and_then(|d| d.path.clone()) {
             match self.session.execute("file.save", &json!({})) {
-                Ok(_) => self.set_status("Saved"),
+                Ok(result) => {
+                    if let Some(saved) = result.get("path").and_then(Value::as_str).filter(|saved| *saved != path.as_str()) {
+                        self.recent_checked.remove(saved);
+                        self.invalidate_recent_probe(saved);
+                        self.ui.recent.retain(|p| p.as_str() != saved);
+                        self.ui.recent.insert(0, saved.to_owned());
+                        self.set_status(format!("Saved {saved}"));
+                    } else {
+                        self.set_status("Saved");
+                    }
+                }
                 Err(e) => self.set_status(e.to_string()),
             }
         } else {
-            self.save_as_now("deckcraft");
+            self.save_as_now("ldeck");
         }
     }
 
     /// Saves to the page that keeps the files ([`Services::host_save`](crate::Services::host_save)).
     /// Save (`ext` `None`) writes the presentation's own file (the one the page sent, or the
-    /// last one saved there) in that file's format, as the desktop app does; a presentation with
-    /// no file of its own is a new `.deckcraft` file, the name Save suggests on the desktop. Save
-    /// As (`pptx`, `lantern-deck`) is a new file named after the presentation. Once the page has the
+    /// last one saved there) in that file's format. A presentation with a legacy name or no file
+    /// of its own is sent as a new `.ldeck` file. Save As (`pptx`, `ldeck`) sends a new file
+    /// named after the presentation. Once the page has the
     /// bytes, the presentation is saved and that name is its file. Returns the name, or why it
     /// wasn't saved (also shown in the status bar).
     pub(super) fn save_to_host(&mut self, ext: Option<&str>) -> Result<String, String> {
-        use lantern_deck_engine::cmd::file::{format_for_path, mark_saved, save_bytes};
+        use lantern_deck_engine::cmd::file::{format_for_path, mark_saved, migrated_native_path, save_bytes};
         let Some(d) = self.session.active() else { return Err("no presentation is open".into()) };
         let own = d.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
         let (name, save_as) = match (ext, own) {
-            (None, Some(own)) => (own, false),
-            (ext, _) => (format!("{}.{}", d.title(), ext.unwrap_or("deckcraft")), true),
+            (None, Some(own)) => match migrated_native_path(&own) {
+                Some(name) => (name, true),
+                None => (own, false),
+            },
+            (ext, _) => (format!("{}.{}", d.title(), ext.unwrap_or("ldeck")), true),
         };
         let saved = save_bytes(&d.doc, format_for_path(&name)).map_err(|e| e.to_string()).and_then(|bytes| {
             let host = self.services.host_save.as_mut().ok_or("no page to save to")?;
@@ -655,9 +671,9 @@ impl SlideApp {
                 UiRequest::PickFile { purpose } => {
                     if purpose == "saveAs" {
                         if immediate {
-                            self.save_as_now("deckcraft");
+                            self.save_as_now("ldeck");
                         } else {
-                            self.save_as_dialog("deckcraft");
+                            self.save_as_dialog("ldeck");
                         }
                     }
                 }

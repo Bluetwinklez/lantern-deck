@@ -12,18 +12,18 @@
 //!   reads bytes, so it says `file: false` and a host sends `bytes`.
 //! - `lantern-deck:open` (from the host): `{ name, bytes }`, bytes an `ArrayBuffer` or
 //!   `Uint8Array`, name a bare file name. It opens like a file picked with File › Open on the
-//!   desktop: a presentation sent with its name (.pptx, .potx, .ppsx, .deckcraft) has that name
-//!   as its file, so Save goes back to it; an outline (.txt, .md, .rtf), a file without a name and
+//!   desktop: a presentation sent with its name (.pptx, .potx, .ppsx, .ldeck) has that name
+//!   as its file, so a later Save knows its name; an outline (.txt, .md, .rtf), a file without a name and
 //!   a damaged file open untitled.
 //! - `lantern-deck:save` (to the host): `{ name, saveAs, bytes }` (with the bytes as a transferred `ArrayBuffer` over `postMessage`) for
 //!   every file Lantern Deck would otherwise download. The host stores it and reports failures
 //!   itself. `saveAs` says whether the file becomes the presentation's file:
 //!   - Save: `false`. It writes the opened file under its own name and format (a .pptx stays a
-//!     .pptx), as the desktop app does. A name the parent never sent (an untitled presentation, an
+//!     .pptx). Legacy .deckcraft and .slidecraft files are sent as .ldeck with `saveAs: true`. A name the parent never sent (an untitled presentation, an
 //!     outline, a file sent without a name, a repaired copy of a damaged file, a file the user
-//!     picked or dropped) is a new file: `true`, as for Save As, named `<title>.deckcraft` as
+//!     picked or dropped) is a new file: `true`, as for Save As, named `<title>.ldeck` as
 //!     Save suggests on the desktop.
-//!   - Save As (File › Save As as .pptx or .deckcraft, Ctrl+Shift+S): `true`. The presentation is
+//!   - Save As (File › Save As as .pptx or .ldeck, Ctrl+Shift+S): `true`. The presentation is
 //!     now that file; the next Save sends its name with `false`.
 //!   - Export (PDF, pictures, outline, GIF, handouts, a Save As type that isn't a presentation)
 //!     and Print: `false`. They are copies; the presentation's file stays the same.

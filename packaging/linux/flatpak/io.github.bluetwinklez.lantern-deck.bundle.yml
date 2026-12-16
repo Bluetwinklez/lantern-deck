@@ -45,7 +45,7 @@ modules:
       - install -Dm755 bin/lantern-deck /app/bin/lantern-deck
       - install -Dm755 bin/lantern-deck-cli /app/bin/lantern-deck-cli
       - install -Dm644 share/applications/io.github.bluetwinklez.lantern-deck.desktop /app/share/applications/io.github.bluetwinklez.lantern-deck.desktop
-      # .deckcraft; the runtime's shared-mime-info already knows the PowerPoint types.
+      # Lantern Deck and legacy extensions. The runtime already knows the other presentation types.
       - install -Dm644 share/mime/packages/io.github.bluetwinklez.lantern-deck.xml /app/share/mime/packages/io.github.bluetwinklez.lantern-deck.xml
       # Already has the release's version and date substituted by package.sh.
       - install -Dm644 share/metainfo/io.github.bluetwinklez.lantern-deck.metainfo.xml /app/share/metainfo/io.github.bluetwinklez.lantern-deck.metainfo.xml

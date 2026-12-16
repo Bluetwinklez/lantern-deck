@@ -153,9 +153,14 @@
       <key>UTTypeTagSpecification</key>
       <dict>
         <key>public.filename-extension</key>
-        <array><string>deckcraft</string></array>
+        <array><string>ldeck</string><string>deckcraft</string><string>slidecraft</string></array>
         <key>public.mime-type</key>
-        <array><string>application/x-deckcraft</string></array>
+        <array>
+          <string>application/x-lantern-deck</string>
+          <string>application/x-deckcraft</string>
+          <string>application/vnd.storyteller.deckcraft+zip</string>
+          <string>application/vnd.Bluetwinklez.slidelantern+zip</string>
+        </array>
       </dict>
     </dict>
   </array>

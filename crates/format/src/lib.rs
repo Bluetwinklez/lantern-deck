@@ -1,5 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
-//! The native `.deckcraft` format: a zip holding `presentation.json` (the model, minus media
+//! The native `.ldeck` format: a zip holding `presentation.json` (the model, minus media
 //! bytes), `media/<id>` and `chart-parts/<index>` binary entries, and `mimetype`. Readers ignore unknown
 //! fields, so newer files open in older builds with what those builds understand.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -13,14 +13,33 @@ mod chart_parts_tests;
 #[cfg(test)]
 mod golden_tests;
 
+use std::io::{Cursor, Write};
 use std::sync::Arc;
 
 use lantern_deck_model::text::{Paragraph, TextBody};
 use lantern_deck_model::{LayoutType, Presentation, ShapeKind, defaults};
 
-// The package itself (identity, manifest, member names, bounded reads) is shared.
-pub use lantern_lantern_deck_format::{Budget, EXTENSION, FormatError, LEGACY_MIMETYPE, MIMETYPE, Result, VERSION, sniff};
-use lantern_lantern_deck_format::{Member, Package, media_entry};
+pub use lantern_lantern_deck_format::{Budget, FormatError, LEGACY_MIMETYPE, Result, VERSION};
+use lantern_lantern_deck_format::{Finite, MANIFEST_ENTRY, MIMETYPE_ENTRY, Manifest, Package, is_compressed, media_entry, parse_manifest};
+use zip::CompressionMethod::{Deflated, Stored};
+use zip::write::SimpleFileOptions;
+
+pub const EXTENSION: &str = "ldeck";
+pub const MIMETYPE: &str = "application/x-lantern-deck";
+const FORMAT: &str = "lantern-deck";
+
+/// Whether a path uses a legacy native extension.
+pub fn has_legacy_extension(path: &str) -> bool {
+    std::path::Path::new(path)
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("deckcraft") || ext.eq_ignore_ascii_case("slidecraft"))
+}
+
+/// Detect a native package by its stored MIME signature.
+pub fn sniff(bytes: &[u8]) -> bool {
+    lantern_lantern_deck_format::sniff(bytes) || bytes.starts_with(b"PK") && bytes.windows(MIMETYPE.len()).take(200).any(|w| w == MIMETYPE.as_bytes())
+}
 
 /// Serialize a presentation.
 pub fn save(p: &Presentation) -> Result<Vec<u8>> {
@@ -34,12 +53,25 @@ fn save_as(p: &Presentation, generator: &str) -> Result<Vec<u8>> {
     // Linked media saved without its bytes has no member.
     let media: Vec<(String, &lantern_deck_model::MediaItem)> =
         p.media.iter().filter(|item| !(item.link.is_some() && item.data.is_empty())).map(|item| (media_entry(item.id.0), item)).collect();
-    let members: Vec<Member<'_>> = media
+    let members = media
         .iter()
-        .map(|(name, item)| Member { name, content_type: &item.content_type, bytes: &item.data })
-        .chain(parts.iter().map(|(name, content_type, bytes)| Member { name, content_type, bytes }))
-        .collect();
-    lantern_lantern_deck_format::write(&presentation, generator, &members)
+        .map(|(name, item)| (name.as_str(), item.content_type.as_str(), item.data.as_slice()))
+        .chain(parts.iter().map(|(name, content_type, bytes)| (name.as_str(), content_type.as_str(), bytes.as_slice())));
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let mut add = |name: &str, bytes: &[u8], method| -> Result<()> {
+        let options = SimpleFileOptions::default().compression_method(method).large_file(bytes.len() as u64 >= u64::from(u32::MAX));
+        zip.start_file(name, options).map_err(|e| FormatError::Write(e.to_string()))?;
+        zip.write_all(bytes).map_err(|e| FormatError::Write(e.to_string()))
+    };
+    // The stored MIME member must come first for content sniffing.
+    add(MIMETYPE_ENTRY, MIMETYPE.as_bytes(), Stored)?;
+    let manifest = Manifest { format: FORMAT.into(), version: VERSION, generator: generator.into(), presentation };
+    let json = serde_json::to_vec(&Finite(&manifest)).map_err(|e| FormatError::Write(e.to_string()))?;
+    add(MANIFEST_ENTRY, &json, Deflated)?;
+    for (name, content_type, bytes) in members {
+        add(name, bytes, if is_compressed(content_type) { Stored } else { Deflated })?;
+    }
+    zip.finish().map(Cursor::into_inner).map_err(|e| FormatError::Write(e.to_string()))
 }
 
 /// A member of a package a test built or rewrote with `zip`, within `max` bytes.
@@ -77,7 +109,14 @@ pub fn load_checked(bytes: &[u8]) -> Result<(Presentation, Vec<String>)> {
 }
 
 fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String>)> {
-    let (m, mut z) = Package::open_manifest::<Presentation>(bytes, budget.manifest)?;
+    let mut z = Package::open(bytes)?;
+    if !z.contains(MANIFEST_ENTRY) {
+        return Err(FormatError::NotOurs(format!("no {MANIFEST_ENTRY}")));
+    }
+    let m: Manifest<Presentation> = parse_manifest(&z.read_max(MANIFEST_ENTRY, budget.manifest)?)?;
+    if !matches!(m.format.as_str(), FORMAT | lantern_lantern_deck_format::FORMAT | "slidecraft") {
+        return Err(FormatError::NotOurs(m.format));
+    }
     let mut p = m.presentation;
     let mut damaged = vec![];
     let items = p.media.len();

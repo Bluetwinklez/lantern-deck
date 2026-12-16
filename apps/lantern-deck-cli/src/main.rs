@@ -220,7 +220,7 @@ fn bench(args: &[String]) -> Result<(), String> {
         None => {
             open(&mut s, None, true)?;
             let doc = &s.doc().map_err(|e| e.to_string())?.doc;
-            ("sample.deckcraft".to_string(), save_bytes(doc, "lantern-deck").map_err(|e| e.to_string())?)
+            ("sample.ldeck".to_string(), save_bytes(doc, "lantern-deck").map_err(|e| e.to_string())?)
         }
     };
     let e = |x: lantern_deck_engine::EngineError| x.to_string();
@@ -238,7 +238,7 @@ fn bench(args: &[String]) -> Result<(), String> {
     let pptx = save_bytes(&doc, "pptx").map_err(e)?;
     let mut steps = vec![
         ("open", open),
-        ("save .deckcraft", time_ms(runs, || save_bytes(&doc, "lantern-deck").map(|_| ()).map_err(e))?),
+        ("save .ldeck", time_ms(runs, || save_bytes(&doc, "lantern-deck").map(|_| ()).map_err(e))?),
         ("save .pptx", time_ms(runs, || save_bytes(&doc, "pptx").map(|_| ()).map_err(e))?),
         ("open .pptx", time_ms(runs, || open_presentation("bench.pptx", &pptx).map(|_| ()).map_err(e))?),
         ("export .pdf", time_ms(runs, || save_bytes(&doc, "pdf").map(|_| ()).map_err(e))?),
@@ -830,7 +830,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lantern-deck-cli-gif-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let gif = dir.join("sample.gif").to_string_lossy().to_string();
-        let deck = dir.join("sample.deckcraft").to_string_lossy().to_string();
+        let deck = dir.join("sample.ldeck").to_string_lossy().to_string();
         let params = r#"{"width": "small", "secondsPerSlide": 2, "loop": false, "slides": [0, 1]}"#;
         run(&args(&["--sample", "--save", &deck, "--export", &gif, "--export-params", params])).unwrap();
         let bytes = std::fs::read(&gif).unwrap();

@@ -5,7 +5,7 @@ members = ["crates/*", "apps/*", "xtask"]
 default-members = ["crates/*", "apps/lantern-deck", "apps/lantern-deck-cli"]
 
 [workspace.package]
-version = "0.20.5"
+version = "0.20.6"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -66,7 +66,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # Base64 for command payloads (engine); base64_compat keeps the legacy lenient decoder. Same rev as lantern-lantern-deck-format.
 lantern-mime = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
 # lantern-media, lantern-audio and lantern-video share types and stay on one rev.
-# The .deckcraft package layer (identity, manifest, member names, bounded reads); crates/format maps the presentation onto it.
+# The native deck package layer (legacy identity, manifest, member names, bounded reads); crates/format maps the presentation onto it.
 lantern-lantern-deck-format = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
 lantern-rtf = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0" }
 lantern-media = { git = "https://github.com/Bluetwinklez/lantern-libs", rev = "de784ee681521970a937e4930073f30e5825e32d", version = "=0.1.0", default-features = false }

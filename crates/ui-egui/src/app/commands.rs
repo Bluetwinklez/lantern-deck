@@ -30,7 +30,7 @@ impl SlideApp {
                 && (id != "file.save" || self.session.active().is_none_or(|d| d.path.is_none()))
             {
                 self.session.doc().map_err(|e| e.to_string())?;
-                self.save_as_dialog("deckcraft");
+                self.save_as_dialog("ldeck");
                 return Ok(json!({"needsPath": true}));
             }
             return self.begin_file_write(id, params, super::background::AfterSave::Stay, None);
@@ -288,7 +288,7 @@ impl SlideApp {
             "app.insertAudioDialog" => self.pick_and_insert("audio", "insert.audio"),
             "app.reuseSlidesDialog" => self.pick_and_reuse(p.get("keepFormatting").and_then(Value::as_bool).unwrap_or(false)),
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
-            "app.saveAsDialog" => self.save_as_dialog("deckcraft"),
+            "app.saveAsDialog" => self.save_as_dialog("ldeck"),
             "app.exportDialog" => {
                 let mut dialog = dialogs::Dialog::new("export");
                 match p.get("format").and_then(Value::as_str) {

@@ -58,8 +58,8 @@ pub struct Services {
     /// presentation to that page instead of downloading it, with whether it is a new file
     /// ([`HostSaveFn`]). Save writes a presentation the page sent back under its own name and
     /// format, as the desktop app writes back to the file it opened; a presentation the page
-    /// never sent (an untitled one, a repaired copy) goes as a new `.deckcraft` file, as Save
-    /// suggests on the desktop. Save As (.pptx or .deckcraft) is always a new file. Either way the
+    /// never sent (an untitled one, a repaired copy) goes as a new `.ldeck` file, as Save
+    /// suggests on the desktop. Save As (.pptx or .ldeck) is always a new file. Either way the
     /// presentation is then that file, and the next Save goes to it. Exports and Print still go
     /// through `download`, which the host also points at the page: they are copies.
     pub host_save: Option<HostSaveFn>,

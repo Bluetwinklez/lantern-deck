@@ -126,17 +126,27 @@ fn services(native_wayland: bool) -> Services {
                     &["wav", "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "aifc", "caf", "wma", "weba", "mka"],
                 ),
                 "video" => d.add_filter("Video", &["mp4", "m4v", "mov", "webm", "mkv", "wmv"]),
-                "theme" => d.add_filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).add_filter("Office Theme", &["thmx"]),
+                "theme" => d.add_filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).add_filter("Theme files", &["thmx"]),
                 _ => d
-                    .add_filter("Presentations", &["deckcraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps"])
-                    .add_filter("Lantern Deck", &["deckcraft"])
-                    .add_filter("PowerPoint", &["pptx", "potx", "ppsx"])
-                    .add_filter("PowerPoint 97-2003", &["ppt", "pot", "pps"])
+                    .add_filter("Presentations", &["ldeck", "deckcraft", "slidecraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps"])
+                    .add_filter("Lantern Deck", &["ldeck", "deckcraft", "slidecraft"])
+                    .add_filter("Open XML presentations", &["pptx", "potx", "ppsx"])
+                    .add_filter("Binary presentations", &["ppt", "pot", "pps"])
                     .add_filter("Outline", &["txt", "md"]),
             };
             d.pick_file().map(|p| p.to_string_lossy().to_string())
         })),
-        pick_save: Some(Box::new(|name: &str| rfd::FileDialog::new().set_file_name(name).save_file().map(|p| p.to_string_lossy().to_string()))),
+        pick_save: Some(Box::new(|name: &str| {
+            let dialog = rfd::FileDialog::new().set_file_name(name);
+            let native = name.ends_with(".ldeck");
+            let dialog = if native { dialog.add_filter("Lantern Deck", &["ldeck"]) } else { dialog };
+            dialog.save_file().map(|mut path| {
+                if native && path.extension().is_none() {
+                    path.set_extension("ldeck");
+                }
+                path.to_string_lossy().into_owned()
+            })
+        })),
         read: Some(Box::new(|p: &str| std::fs::read(p).map_err(|e| e.to_string()))),
         write: Some(Box::new(|p: &str, b: &[u8]| std::fs::write(p, b).map_err(|e| e.to_string()))),
         clipboard_image: pasteboard.then(|| Box::new(pasteboard::image_png) as Box<dyn FnMut() -> Option<Vec<u8>>>),
@@ -614,10 +624,14 @@ mod tests {
 
         let mut mac = plist_strings(plist, "CFBundleTypeExtensions");
         // The native type is declared by its UTI; its extension is in the exported type.
-        mac.extend(plist_strings(plist, "public.filename-extension").into_iter().filter(|e| e == "deckcraft"));
+        mac.extend(
+            plist_strings(plist, "public.filename-extension").into_iter().filter(|e| matches!(e.as_str(), "ldeck" | "deckcraft" | "slidecraft")),
+        );
         mac.sort();
         mac.dedup();
-        assert!(mac.iter().any(|e| e == "pptx") && mac.iter().any(|e| e == "deckcraft"), "Info.plist.in: {mac:?}");
+        for ext in ["pptx", "ldeck", "deckcraft", "slidecraft"] {
+            assert!(mac.iter().any(|e| e == ext), "Info.plist.in: missing {ext} in {mac:?}");
+        }
         // Every document type names a content type too, so "Change All" in Finder's Get Info works.
         let names = plist.matches("<key>CFBundleTypeName</key>").count();
         let content_types = plist.matches("<key>LSItemContentTypes</key>").count();
@@ -633,7 +647,7 @@ mod tests {
         // One MIME type covers all three PowerPoint 97-2003 extensions.
         let mime_exts = |m: &str| -> Option<&[&str]> {
             Some(match m {
-                "application/x-deckcraft" => &["deckcraft"],
+                "application/x-lantern-deck" => &["ldeck", "deckcraft", "slidecraft"],
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation" => &["pptx"],
                 "application/vnd.openxmlformats-officedocument.presentationml.template" => &["potx"],
                 "application/vnd.openxmlformats-officedocument.presentationml.slideshow" => &["ppsx"],

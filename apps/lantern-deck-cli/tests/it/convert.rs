@@ -16,6 +16,23 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 #[test]
+fn convert_reads_legacy_deck_and_writes_lantern_deck() {
+    let dir = temp_dir("convert-legacy-deck");
+    let original = include_bytes!("../../../../crates/format/tests/golden/deck.deckcraft");
+    let input = dir.join("talk.deckcraft");
+    let target = dir.join("talk.ldeck");
+    std::fs::write(&input, original).unwrap();
+    let result = cli(&[Path::new("convert"), &input, &target]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let saved = std::fs::read(&target).unwrap();
+    assert!(saved.windows(b"application/x-lantern-deck".len()).take(200).any(|w| w == b"application/x-lantern-deck"));
+    let result = cli(&[Path::new("info"), &target]);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(std::fs::read(&input).unwrap().as_slice(), original);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn convert_rejects_output_formats_it_cannot_write() {
     let dir = temp_dir("convert-unsupported");
     let input = dir.join("in.pptx");
@@ -31,7 +48,7 @@ fn convert_rejects_output_formats_it_cannot_write() {
         assert!(!target.exists(), "{name}: nothing is written");
     }
 
-    let target = dir.join("out.deckcraft");
+    let target = dir.join("out.ldeck");
     let out = cli(&[Path::new("convert"), &input, &target]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(std::fs::read(&target).unwrap().starts_with(b"PK\x03\x04"));

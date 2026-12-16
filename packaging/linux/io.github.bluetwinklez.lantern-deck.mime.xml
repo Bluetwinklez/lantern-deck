@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-deckcraft">
+  <mime-type type="application/x-lantern-deck">
     <comment>Lantern Deck presentation</comment>
     <sub-class-of type="application/zip"/>
+    <alias type="application/x-deckcraft"/>
+    <alias type="application/vnd.storyteller.deckcraft+zip"/>
+    <alias type="application/vnd.Bluetwinklez.slidelantern+zip"/>
+    <glob pattern="*.ldeck"/>
     <glob pattern="*.deckcraft"/>
+    <glob pattern="*.slidecraft"/>
     <icon name="io.github.bluetwinklez.lantern-deck"/>
   </mime-type>
 </mime-info>

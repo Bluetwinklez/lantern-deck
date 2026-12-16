@@ -60,8 +60,8 @@ fn mcp_automation_roots_confine_the_server() {
     let calls = [
         ("open_presentation", serde_json::json!({"path": work.join("in.txt").to_str().unwrap()})),
         ("open_presentation", serde_json::json!({"path": secret})),
-        ("save_presentation", serde_json::json!({"path": work.join("saved.deckcraft").to_str().unwrap()})),
-        ("save_presentation", serde_json::json!({"path": elsewhere.join("saved.deckcraft").to_str().unwrap()})),
+        ("save_presentation", serde_json::json!({"path": work.join("saved.ldeck").to_str().unwrap()})),
+        ("save_presentation", serde_json::json!({"path": elsewhere.join("saved.ldeck").to_str().unwrap()})),
     ];
     let (success, stderr, replies) = mcp_session(&[&read_flag, "--automation-write-root", work_s], &calls);
     assert!(success, "{stderr}");
@@ -70,10 +70,10 @@ fn mcp_automation_roots_confine_the_server() {
     assert_eq!(replies[1]["result"]["isError"], true);
     assert!(text(&replies[1]).contains("outside the read root"), "{}", text(&replies[1]));
     assert_eq!(replies[2]["result"]["isError"], false, "{}", replies[2]);
-    assert!(work.join("saved.deckcraft").exists());
+    assert!(work.join("saved.ldeck").exists());
     assert_eq!(replies[3]["result"]["isError"], true);
     assert!(text(&replies[3]).contains("outside the write root"), "{}", text(&replies[3]));
-    assert!(!elsewhere.join("saved.deckcraft").exists());
+    assert!(!elsewhere.join("saved.ldeck").exists());
 
     // A root left out grants none of its access.
     let save = [("new_presentation", serde_json::json!({})), calls[2].clone()];
@@ -101,7 +101,7 @@ fn mcp_accepts_multiple_read_and_write_roots() {
     let (input1, input2) = (read1.join("one.txt"), read2.join("two.txt"));
     std::fs::write(&input1, "one").unwrap();
     std::fs::write(&input2, "two").unwrap();
-    let (output1, output2) = (write1.join("one.deckcraft"), write2.join("two.deckcraft"));
+    let (output1, output2) = (write1.join("one.ldeck"), write2.join("two.ldeck"));
     let args = [
         "--automation-read-root".to_owned(),
         read1.to_string_lossy().into_owned(),

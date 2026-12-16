@@ -87,7 +87,7 @@ Messages are plain objects with a `type`:
 | Message | Direction | Fields |
 |---|---|---|
 | `lantern-deck:ready` | to the page | `version`, `appVersion`. The app runs and listens: send the file now. |
-| `lantern-deck:open` | from the page | `name` (a bare file name, such as `Talk.pptx`), `bytes` (`ArrayBuffer` or `Uint8Array`). Opens like File › Open: a presentation (.pptx, .potx, .ppsx, .deckcraft) has that name as its file; an outline (.txt, .md, .rtf), a file sent without a name and a damaged file open untitled. |
+| `lantern-deck:open` | from the page | `name` (a bare file name, such as `Talk.pptx`), `bytes` (`ArrayBuffer` or `Uint8Array`). Opens like File › Open: a presentation (.pptx, .potx, .ppsx, .ldeck, .deckcraft, .slidecraft) has that name as its file; an outline (.txt, .md, .rtf), a file sent without a name and a damaged file open untitled. |
 | `lantern-deck:save` | to the page | `name`, `saveAs`, `bytes` (a transferred `ArrayBuffer`), for every file Lantern Deck would otherwise download. The page stores it. |
 | `lantern-deck:dirty` | to the page | `dirty`, whenever unsaved changes appear or go away. |
 | `lantern-deck:failed` | to the page | `error`, when the app couldn't start (no WebGPU or WebGL2) or refused a file of 2 GiB or larger. |
@@ -96,18 +96,19 @@ Messages are plain objects with a `type`:
 
 - **Save** sends the file the page sent, under its own name and format (`Talk.pptx` comes back
   as `Talk.pptx`), with `saveAs: false`. Lantern Deck keeps only the part after the last `/`, so
-  `docs/Talk.pptx` also comes back as `Talk.pptx`. A presentation that has no file the page sent
+  `docs/Talk.pptx` also comes back as `Talk.pptx`. Save on `Talk.deckcraft` or `Talk.slidecraft` sends
+  `Talk.ldeck` with `saveAs: true`. A presentation that has no file the page sent
   (a new one, an outline, a file sent without a name, a file the user dropped, a repaired copy of
-  a damaged file) is a new file with `saveAs: true`: Ctrl+S names it `<title>.deckcraft` as Save
+  a damaged file) is a new file with `saveAs: true`: Ctrl+S names it `<title>.ldeck` as Save
   suggests on the desktop, and File › Save opens the Save As page first, as on the desktop.
-- **Save As** (.pptx or .deckcraft) sends `saveAs: true`. The presentation is now that file; the
+- **Save As** (.pptx or .ldeck) sends `saveAs: true`. The presentation is now that file; the
   next Save sends its name with `saveAs: false`.
 - **Exports and Print** (PDF, handouts, pictures, outline, GIF) send `saveAs: false` and are
   copies: the presentation keeps its file and its unsaved changes.
 
 `saveAs: false` doesn't mean "safe to overwrite": an export is `false` under a name the page may
 already hold (`Talk.pdf`, or `Talk.pptx` exported from a presentation that is now
-`Talk.deckcraft`). Replace a file without asking only when the name is the one the page sent, or
+`Talk.ldeck`). Replace a file without asking only when the name is the one the page sent, or
 the name of the last `saveAs: true` file it stored for this presentation; ask for anything else.
 Lantern Deck doesn't learn the name the page finally stores a Save As under, so a page that renames
 on a conflict should map later Saves of the old name itself.
