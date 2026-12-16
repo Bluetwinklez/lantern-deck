@@ -21,6 +21,7 @@ lantern-deck-pdf = { workspace = true }
 lantern-deck-format = { workspace = true }
 lantern-deck-pptx = { workspace = true }
 lantern-deck-ppt = { workspace = true }
+lantern-deck-odp = { workspace = true }
 lantern-deck-media = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

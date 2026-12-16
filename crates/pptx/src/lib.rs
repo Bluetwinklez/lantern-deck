@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod cfb;
+mod chart_workbook;
 mod convert;
 mod xml;
 
@@ -799,7 +800,11 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
     let slide_media: Vec<Vec<(u32, &lantern_deck_model::MediaClip)>> = p.slides.iter().map(|s| collect_export_media(&s.shapes)).collect();
     let slide_grp_pics: Vec<std::collections::HashSet<u32>> = p.slides.iter().map(|s| collect_grp_fill_pic_spids(&s.shapes)).collect();
     let slide_adjs: Vec<Vec<(u32, &[f64])>> = p.slides.iter().map(|s| collect_large_geom_adjs(&s.shapes)).collect();
-    if slide_media.iter().all(Vec::is_empty) && slide_grp_pics.iter().all(std::collections::HashSet::is_empty) && slide_adjs.iter().all(Vec::is_empty)
+    let has_edited_workbooks = p.slides.iter().any(|s| !chart_workbook::collect_edited_chart_workbooks(&s.shapes).is_empty());
+    if slide_media.iter().all(Vec::is_empty)
+        && slide_grp_pics.iter().all(std::collections::HashSet::is_empty)
+        && slide_adjs.iter().all(Vec::is_empty)
+        && !has_edited_workbooks
     {
         return Ok(bytes);
     }
@@ -808,11 +813,15 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
     let pres_path = root_rels.first("officeDocument").map(|r| r.target.clone()).unwrap_or_else(|| "ppt/presentation.xml".into());
     let pres_rels = pkg.rels(&pres_path);
     let mut patches: std::collections::HashMap<String, Vec<u8>> = std::collections::HashMap::new();
+    let mut added: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut slide_targets: Vec<Option<String>> = Vec::new();
     if let Some(pres_bytes) = pkg.get(&pres_path)
         && let Ok(pres_el) = lantern_drawingml::xmlx::parse(pres_bytes)
         && let Some(list) = pres_el.child(lantern_xml::Local("sldIdLst"))
     {
         for (i, s) in list.children(lantern_xml::Local("sldId")).enumerate() {
+            let target_opt = s.attr_local("r:id").and_then(|rid| pres_rels.target(rid)).map(str::to_string);
+            slide_targets.push(target_opt.clone());
             let media = slide_media.get(i).map(Vec::as_slice).unwrap_or(&[]);
             let grp_pics = slide_grp_pics.get(i);
             let adjs = slide_adjs.get(i).map(Vec::as_slice).unwrap_or(&[]);
@@ -820,7 +829,7 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
             if media.is_empty() && !need_grp && adjs.is_empty() {
                 continue;
             }
-            if let Some(target) = s.attr_local("r:id").and_then(|rid| pres_rels.target(rid))
+            if let Some(target) = target_opt.as_deref()
                 && let Some(sb) = pkg.get(target)
             {
                 let mut patched = if media.is_empty() { sb.to_vec() } else { patch_slide_media_timing(sb, media) };
@@ -836,16 +845,20 @@ fn patch_exported_slides(p: &Presentation, bytes: Vec<u8>) -> Result<Vec<u8>, Pp
             }
         }
     }
-    if patches.is_empty() {
+    if has_edited_workbooks {
+        chart_workbook::patch_package_chart_workbooks(p, &pkg, &slide_targets, &mut patches, &mut added);
+    }
+    if patches.is_empty() && added.is_empty() {
         return Ok(bytes);
     }
-    let entries: Vec<(String, Vec<u8>)> = pkg
+    let mut entries: Vec<(String, Vec<u8>)> = pkg
         .names()
         .filter_map(|name| {
             let data = patches.remove(name).or_else(|| pkg.get(name).map(<[u8]>::to_vec))?;
             Some((name.to_string(), data))
         })
         .collect();
+    entries.extend(added);
     lantern_opc::zip_entries(&entries).map_err(|e| PptxError::Write(e.to_string()))
 }
 

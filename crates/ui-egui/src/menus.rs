@@ -71,6 +71,10 @@ pub fn ui_shortcut(app: &mut SlideApp, key: egui::Key, m: Mods) -> bool {
             app.dialog = Some(crate::dialogs::Dialog::new("hyperlink"));
             return true;
         }
+        (Equals, false, false, true) if app.session.active().is_some() => {
+            app.dialog = Some(crate::dialogs::Dialog::new("equation"));
+            return true;
+        }
         (F, true, false, false) => "app.find",
         (H, true, false, false) => "app.replace",
         (Num1 | Num2 | Num3 | Num4 | Num5 | Num6 | Num7 | Num8 | Num9, false, false, true) => {

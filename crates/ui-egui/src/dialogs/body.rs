@@ -1,9 +1,10 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::about::{about, credits_block};
 use super::alt_text::alt_text_starts_decorative;
+use super::chart_data::chart_data_dialog;
 use super::columns::columns_dialog;
 use super::date_time::{date_rows, date_time_dialog};
-use super::equation::pretty_equation;
+use super::equation::equation_dialog;
 use super::export::gif_options;
 use super::find::find_dialog;
 use super::font::font_dialog;
@@ -47,14 +48,14 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "export" => dlg_export(app, ui, d),
         "replaceFonts" => dlg_replace_fonts(app, ui, d),
         "symbol" => dlg_symbol(app, ui, d),
-        "equation" => dlg_equation(app, ui, d),
+        "equation" => equation_dialog(app, ui, d),
         "pasteSpecial" => dlg_paste_special(app, ui, d),
         "find" => find_dialog(app, ui, d),
         "spelling" => dlg_spelling(app, ui, d),
         "accessibility" => dlg_accessibility(app, ui, d),
         "language" => dlg_language(app, ui, d),
         "customShow" => dlg_custom_show(app, ui, d),
-        "chartData" => dlg_chart_data(app, ui, d),
+        "chartData" => chart_data_dialog(app, ui, d),
         "trim" => dlg_trim(app, ui, d),
         "smartart" => dlg_smartart(app, ui, d),
         "about" => dlg_about(app, ui, d),
@@ -731,6 +732,7 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         ("JPEG image (current slide)", "jpeg"),
         ("JPEG images (all slides)", "jpegAll"),
         ("PowerPoint Presentation (.pptx)", "pptx"),
+        (crate::i18n::tr(crate::i18n::Message::ExportOdp), "odp"),
         ("Outline (.txt)", "outline"),
         ("Animated GIF (.gif)", "gif"),
         ("Outline/RTF (.rtf)", "rtf"),
@@ -891,24 +893,6 @@ fn dlg_symbol(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
         });
     }
     let (ok, cancel) = buttons(ui, "Close");
-    ok || cancel
-}
-
-fn dlg_equation(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    ui.label("Type an equation in linear form (e.g. a^2+b^2=c^2, x=(-b±√(b^2-4ac))/2a).");
-    let mut v = d.get("eq", "");
-    ui.add(egui::TextEdit::singleline(&mut v).hint_text("Equation").desired_width(340.0).font(theme::font(15.0)));
-    d.fields.insert("eq".into(), v.clone());
-    let (ok, cancel) = buttons(ui, "Insert");
-    if ok && !v.is_empty() {
-        let pretty = pretty_equation(&v);
-        let size = app.session.active().map(|s| s.doc.slide_size).unwrap_or(lantern_deck_model::defaults::WIDE);
-        run(app, "insert.textBox", json!({"rect": [size.width / 2.0 - 150.0, size.height / 2.0 - 25.0, 300, 50], "text": pretty}));
-        run(app, "text.exit", json!({}));
-        run(app, "format.font", json!({"family": "Liberation Serif"}));
-        run(app, "format.italic", json!({"on": true}));
-        run(app, "format.size", json!({"size": 28}));
-    }
     ok || cancel
 }
 
@@ -1178,59 +1162,6 @@ fn dlg_custom_show(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         let idx: Vec<usize> =
             d.get("slides", "").split(',').filter_map(|s| s.trim().parse::<usize>().ok()).filter(|v| *v > 0).map(|v| v - 1).collect();
         run(app, "show.customShow", json!({"name": d.get("name", "Custom Show"), "slides": idx}));
-    }
-    ok || cancel
-}
-
-fn dlg_chart_data(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    let ch = app.session.active().and_then(|s| {
-        s.selected_shapes()
-            .into_iter()
-            .find_map(|x| if let lantern_deck_model::ShapeKind::Chart(c) = &x.kind { Some(((**c).clone(), x.id)) } else { None })
-    });
-    let Some((c, id)) = ch else {
-        ui.label("Select a chart first.");
-        let (ok, cancel) = buttons(ui, "Close");
-        return ok || cancel;
-    };
-    ui.label("Edit the data: first row = series names, first column = categories.");
-    let mut grid: Vec<Vec<String>> = d.params.get("grid").and_then(|g| serde_json::from_value(g.clone()).ok()).unwrap_or_else(|| {
-        let mut g = vec![std::iter::once(String::new()).chain(c.series.iter().map(|s| s.name.clone())).collect::<Vec<_>>()];
-        for (i, cat) in c.categories.iter().enumerate() {
-            let mut row = vec![cat.clone()];
-            for s in &c.series {
-                row.push(s.values.get(i).copied().flatten().map(|v| v.to_string()).unwrap_or_default());
-            }
-            g.push(row);
-        }
-        g
-    });
-    egui::Grid::new("chartdata").striped(true).show(ui, |ui| {
-        for row in grid.iter_mut() {
-            for cell in row.iter_mut() {
-                ui.add(egui::TextEdit::singleline(cell).hint_text("Chart cell").desired_width(70.0));
-            }
-            ui.end_row();
-        }
-    });
-    ui.horizontal(|ui| {
-        if ui.button("+ Row").clicked() {
-            let n = grid.first().map(Vec::len).unwrap_or(2);
-            grid.push(vec![String::new(); n]);
-        }
-        if ui.button("+ Series").clicked() {
-            for r in grid.iter_mut() {
-                r.push(String::new());
-            }
-        }
-    });
-    d.params = json!({"grid": grid});
-    let (ok, cancel) = buttons(ui, "OK");
-    if ok {
-        let names: Vec<String> = grid.first().map(|r| r.iter().skip(1).cloned().collect()).unwrap_or_default();
-        let cats: Vec<String> = grid.iter().skip(1).map(|r| r.first().cloned().unwrap_or_default()).collect();
-        let series: Vec<Value> = names.iter().enumerate().map(|(k, n)| json!({"name": n, "values": grid.iter().skip(1).map(|r| r.get(k + 1).and_then(|v| v.trim().parse::<f64>().ok())).collect::<Vec<_>>()})).collect();
-        run(app, "chart.data", json!({"id": id.0, "categories": cats, "series": series}));
     }
     ok || cancel
 }

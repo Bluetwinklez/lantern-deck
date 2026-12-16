@@ -196,6 +196,27 @@ pub(crate) fn insert_field(s: &mut Session, field: &str, text: &str) -> Result<V
     ok()
 }
 
+pub(crate) fn insert_math(s: &mut Session, omml: &str, text: &str) -> Result<Value> {
+    let omml = omml.to_string();
+    let text = if text.is_empty() { " ".to_string() } else { text.to_string() };
+    edit_text(s, move |body, t| {
+        let (a, b) = t.ordered();
+        let at = ed::delete(body, a, b);
+        let props = ed::props_at(body, at);
+        let src = TextBody {
+            paragraphs: vec![lantern_deck_model::text::Paragraph {
+                runs: vec![Run { text: text.clone(), props, kind: RunKind::Math { omml: omml.clone() } }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let c = ed::insert_body(body, at, &src);
+        t.anchor = c;
+        t.caret = c;
+    })?;
+    ok()
+}
+
 #[cfg(test)]
 mod rtl_promote_tests {
     use lantern_deck_model::text::{Align, Paragraph, Run};

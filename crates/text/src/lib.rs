@@ -22,6 +22,7 @@
 
 mod bidi;
 pub mod datetime;
+pub mod math;
 
 use std::collections::HashMap;
 use std::sync::Arc;

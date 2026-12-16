@@ -47,6 +47,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("render", Class::Layer(3)),
     ("pptx", Class::Layer(3)),
     ("ppt", Class::Layer(3)),
+    ("odp", Class::Layer(3)),
     ("pdf", Class::Layer(4)),
     ("engine", Class::Layer(5)),
     ("ui-egui", Class::Layer(6)),

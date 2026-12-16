@@ -7,6 +7,19 @@ pub(crate) enum Message {
     SwapDisplays,
     InvalidDisplay,
     SwapUnavailable,
+    EquationPrompt,
+    EquationHint,
+    EquationTemplates,
+    EquationPreview,
+    EquationInsert,
+    ChartAddRow,
+    ChartRemoveRow,
+    ChartAddSeries,
+    ChartRemoveSeries,
+    ChartSecondaryAxis,
+    ChartPasteHint,
+    ChartApplyPaste,
+    ExportOdp,
 }
 
 pub(crate) const fn get(message: Message) -> &'static str {
@@ -18,5 +31,18 @@ pub(crate) const fn get(message: Message) -> &'static str {
         Message::SwapDisplays => "Swap Displays",
         Message::InvalidDisplay => "Choose an available display, Primary, or Automatic.",
         Message::SwapUnavailable => "Two displays are needed to swap the slide show and Presenter View.",
+        Message::EquationPrompt => r"Type a LaTeX equation (e.g. \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}):",
+        Message::EquationHint => r"\frac{a}{b} + \sum_{i=1}^{n} x_i",
+        Message::EquationTemplates => "Templates:",
+        Message::EquationPreview => "Preview:",
+        Message::EquationInsert => "Insert Equation",
+        Message::ChartAddRow => "+ Row",
+        Message::ChartRemoveRow => "- Row",
+        Message::ChartAddSeries => "+ Series",
+        Message::ChartRemoveSeries => "- Series",
+        Message::ChartSecondaryAxis => "2nd Axis",
+        Message::ChartPasteHint => "Paste TSV or CSV rows here…",
+        Message::ChartApplyPaste => "Apply Pasted Data",
+        Message::ExportOdp => "OpenDocument Presentation (.odp)",
     }
 }

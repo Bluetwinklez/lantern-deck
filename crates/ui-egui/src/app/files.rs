@@ -83,6 +83,7 @@ fn is_presentation_name(lower: &str) -> bool {
         || lower.ends_with(".ppt")
         || lower.ends_with(".pot")
         || lower.ends_with(".pps")
+        || lower.ends_with(".odp")
 }
 
 /// File → Open keeps the requested operation: a presentation opens, an outline becomes slides.
@@ -209,6 +210,7 @@ impl SlideApp {
             "jpeg" | "jpg" => ("jpg", "jpeg", false),
             "jpegAll" => ("jpg", "jpeg", true),
             "pptx" => ("pptx", "pptx", false),
+            "odp" => ("odp", "odp", false),
             "outline" | "txt" => ("txt", "outline", false),
             "rtf" => ("rtf", "rtf", false),
             "deckcraft" => ("deckcraft", "deckcraft", false),

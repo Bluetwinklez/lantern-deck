@@ -1,7 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::autonum::autonum;
 use super::run::{RunEffects, TextShadow};
-use super::style::{Cell, Opts, ParaShaped, Style, face_chain, make_style};
+use super::style::{Cell, MathSpan, Opts, ParaShaped, Style, face_chain, make_style};
 use super::symbol::{covers_symbol, is_symbol_font, map_symbol_bullet, symbol_font_char, symbol_map_char};
 use super::{
     Arc, Bullet, Caps, Ctx, Fill, FontDb, FontFace, FontSlot, HashMap, ParaProps, RunKind, RunProps, ScriptTag, Shape, ShapeParams, TextBody,
@@ -26,6 +26,7 @@ pub(crate) fn shape_para(
             cells: vec![],
             styles: vec![],
             faces: vec![],
+            math_spans: vec![],
             props: ParaProps::default(),
             lead_size: 18.0,
             lead_face: face.clone(),
@@ -43,21 +44,24 @@ pub(crate) fn shape_para(
     // The logical paragraph: its text and each character's style.
     let mut text = String::new();
     let mut char_style: Vec<usize> = vec![];
+    let mut math_spans: Vec<MathSpan> = vec![];
     for run in &para.runs {
         let rp = resolve::run(ctx, shape, para, &run.props);
         let st = make_style(ctx, &rp, scale, opts.prompt_color);
+        let start = char_style.len();
         let t: String = match &run.kind {
             RunKind::Text => run.text.clone(),
             RunKind::Break => "\u{b}".into(),
             RunKind::Field { field } => opts.fields.field_in(field, rp.lang.as_deref()).unwrap_or_else(|| run.text.clone()),
-            RunKind::Math { .. } => run.text.clone(),
+            RunKind::Math { omml } => shape_math_run(omml, &run.text, &st, start, &mut math_spans),
         };
         let si = styles.len();
         styles.push(st);
         char_style.extend(std::iter::repeat_n(si, t.chars().count()));
         text.push_str(&t);
     }
-    let cells = shape_cells(ctx, &text, &char_style, &styles, &mut faces, rtl, vertical);
+    let mut cells = shape_cells(ctx, &text, &char_style, &styles, &mut faces, rtl, vertical);
+    apply_math_spans(&mut cells, &math_spans);
     let lead = para.runs.first().map(|r| resolve::run(ctx, shape, para, &r.props)).unwrap_or_else(|| resolve::run(ctx, shape, para, &para.end_props));
     let lead_style = make_style(ctx, &lead, scale, opts.prompt_color);
     let lead_size = lead_style.size;
@@ -115,7 +119,44 @@ pub(crate) fn shape_para(
         }
         _ => None,
     };
-    ParaShaped { cells, styles, faces, props, lead_size, lead_face, end_size, end_face, bullet, level: para.level, rtl }
+    ParaShaped { cells, styles, faces, math_spans, props, lead_size, lead_face, end_size, end_face, bullet, level: para.level, rtl }
+}
+
+fn shape_math_run(omml: &str, linear: &str, st: &Style, start: usize, spans: &mut Vec<MathSpan>) -> String {
+    if !omml.is_empty()
+        && let Ok(node) = crate::math::parse_omml(omml)
+    {
+        let text = if linear.is_empty() {
+            let fallback = crate::math::to_linear(&node);
+            if fallback.is_empty() { " ".into() } else { fallback }
+        } else {
+            linear.to_string()
+        };
+        let len = text.chars().count();
+        if len > 0 {
+            let layout = crate::math::layout::layout_math(&node, st);
+            spans.push(MathSpan { start, end: start + len, layout });
+        }
+        return text;
+    }
+    linear.to_string()
+}
+
+fn apply_math_spans(cells: &mut [Cell], spans: &[MathSpan]) {
+    for span in spans {
+        if let Some(first) = cells.get_mut(span.start) {
+            first.adv = span.layout.width;
+            first.glyphs.clear();
+            first.head = span.start;
+            first.boundary = true;
+        }
+        for c in cells.get_mut(span.start + 1..span.end).into_iter().flatten() {
+            c.adv = 0.0;
+            c.glyphs.clear();
+            c.head = span.start;
+            c.boundary = false;
+        }
+    }
 }
 
 /// A face that draws the bullet `label` when the bullet's own can't (circled numbers ①, arrows

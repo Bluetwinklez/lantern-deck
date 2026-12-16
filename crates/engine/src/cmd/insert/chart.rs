@@ -93,15 +93,18 @@ pub(super) fn chart_data(s: &mut Session, p: &Value) -> Result<Value> {
         .get("categories")
         .and_then(Value::as_array)
         .map(|a| a.iter().map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).collect());
-    let series: Option<Vec<lantern_deck_model::chart::Series>> = p.get("series").and_then(Value::as_array).map(|a| {
-        a.iter()
-            .map(|sv| lantern_deck_model::chart::Series {
-                name: sv.get("name").and_then(Value::as_str).unwrap_or("Series").to_string(),
-                values: sv.get("values").and_then(Value::as_array).map(|v| v.iter().map(Value::as_f64).collect()).unwrap_or_default(),
-                ..Default::default()
-            })
-            .collect()
-    });
+    let series: Option<Vec<(String, Vec<Option<f64>>, Option<bool>, Option<ChartType>)>> =
+        p.get("series").and_then(Value::as_array).map(|a| {
+            a.iter()
+                .map(|sv| {
+                    let name = sv.get("name").and_then(Value::as_str).unwrap_or("Series").to_string();
+                    let values = sv.get("values").and_then(Value::as_array).map(|v| v.iter().map(Value::as_f64).collect()).unwrap_or_default();
+                    let secondary = sv.get("secondaryAxis").and_then(Value::as_bool);
+                    let kind = sv.get("kind").and_then(Value::as_str).map(chart_type);
+                    (name, values, secondary, kind)
+                })
+                .collect()
+        });
     let levels: Option<Vec<Vec<String>>> = p.get("levels").and_then(Value::as_array).map(|a| {
         a.iter()
             .take(lantern_deck_model::chart::MAX_LEVELS)
@@ -123,10 +126,16 @@ pub(super) fn chart_data(s: &mut Session, p: &Value) -> Result<Value> {
             c.series = se
                 .iter()
                 .enumerate()
-                .map(|(i, n)| {
+                .map(|(i, (name, values, secondary, kind))| {
                     let mut x = old.get(i).cloned().unwrap_or_default();
-                    x.name = n.name.clone();
-                    x.values = n.values.clone();
+                    x.name = name.clone();
+                    x.values = values.clone();
+                    if let Some(sec) = secondary {
+                        x.secondary_axis = *sec;
+                    }
+                    if let Some(k) = kind {
+                        x.kind = Some(*k);
+                    }
                     x
                 })
                 .collect();
@@ -217,7 +226,69 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(v) = str_param(p, "palette") {
             c.palette = v.to_string();
         }
+        apply_y2_options(c, p);
         c.raw = None;
         Ok(())
     })
+}
+
+fn apply_y2_options(c: &mut lantern_deck_model::chart::Chart, p: &Value) {
+    if let Some(v) = p.get("y2Min") {
+        c.y2_min = v.as_f64().filter(|n| n.is_finite());
+    }
+    if let Some(v) = p.get("y2Max") {
+        c.y2_max = v.as_f64().filter(|n| n.is_finite());
+    }
+    if let Some(v) = p.get("y2Major") {
+        c.y2_major = v.as_f64().filter(|n| n.is_finite() && *n > 0.0);
+    }
+    if let Some(v) = p.get("y2Format") {
+        c.y2_format = v.as_str().map(String::from);
+    }
+    if let Some(v) = bool_param(p, "y2Hidden") {
+        c.y2_hidden = v;
+    }
+}
+
+#[cfg(test)]
+mod chart_edit_tests {
+    use lantern_deck_model::ShapeKind;
+    use serde_json::json;
+
+    use crate::Session;
+
+    #[test]
+    fn chart_data_updates_secondary_axis_and_options_update_y2() {
+        let mut s = Session::with_new();
+        assert!(s.execute("insert.chart", &json!({"type": "combo"})).is_ok());
+        assert!(
+            s.execute(
+                "chart.data",
+                &json!({
+                    "categories": ["Q1", "Q2"],
+                    "series": [
+                        {"name": "Revenue", "values": [10.0, 20.0], "secondaryAxis": false},
+                        {"name": "Margin", "values": [0.2, 0.35], "secondaryAxis": true}
+                    ]
+                })
+            )
+            .is_ok()
+        );
+        assert!(s.execute("chart.options", &json!({"y2Min": 0.0, "y2Max": 1.0, "y2Format": "0%"})).is_ok());
+        let chart = s.active().and_then(|st| {
+            st.doc.slides[0].shapes.iter().find_map(|sh| match &sh.kind {
+                ShapeKind::Chart(c) => Some(c.as_ref()),
+                _ => None,
+            })
+        });
+        assert!(chart.is_some());
+        if let Some(c) = chart {
+            assert_eq!(c.series.len(), 2);
+            assert!(!c.series[0].secondary_axis);
+            assert!(c.series[1].secondary_axis);
+            assert_eq!(c.y2_min, Some(0.0));
+            assert_eq!(c.y2_max, Some(1.0));
+            assert_eq!(c.y2_format.as_deref(), Some("0%"));
+        }
+    }
 }

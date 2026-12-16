@@ -93,10 +93,17 @@ impl Cell {
     }
 }
 
+pub(crate) struct MathSpan {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) layout: crate::math::layout::MathBox,
+}
+
 pub(crate) struct ParaShaped {
     pub(crate) cells: Vec<Cell>,
     pub(crate) styles: Vec<Style>,
     pub(crate) faces: Vec<Arc<FontFace>>,
+    pub(crate) math_spans: Vec<MathSpan>,
     pub(crate) props: ParaProps,
     /// Size of the paragraph's first run (spacing percentages, empty lines).
     pub(crate) lead_size: f64,

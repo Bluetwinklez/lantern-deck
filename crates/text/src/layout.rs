@@ -366,6 +366,12 @@ fn line_extent(p: &ParaShaped, rl: &RawLine) -> (f64, f64, f64) {
             size = size.max(sz);
         }
     }
+    for span in &p.math_spans {
+        if span.start < rl.end && span.end > rl.start {
+            asc = asc.max(span.layout.ascent);
+            desc = desc.max(span.layout.descent);
+        }
+    }
     if size == 0.0 {
         // PowerPoint sizes an empty line by the mark that ends it: the `a:rPr` of the
         // `a:br` that closes it, or `a:endParaRPr` for the paragraph's last line -- not
@@ -720,6 +726,20 @@ fn emit_line_runs(out: &mut TextLayout, p: &ParaShaped, line: &LineInfo, place: 
         let small = st.caps == Caps::Small && cell.ch.is_lowercase();
         let size = if small { size * 0.8 } else { size };
         let pos = CellPos { k, ci, cx, cx1, base_y, size };
+        if let Some(span) = p.math_spans.iter().find(|s| s.start == ci) {
+            if let Some(r) = cur.take() {
+                out.runs.push(r);
+            }
+            cur_key = (usize::MAX, usize::MAX, false, false);
+            crate::math::layout::emit_math_box(&span.layout, cx, base_y, line.para, (span.start, span.end), st, out);
+            if cx1 - cx > 0.0 {
+                push_cell_decos(out, cell, st, line, &pos);
+            }
+            continue;
+        }
+        if p.math_spans.iter().any(|s| ci > s.start && ci < s.end) {
+            continue;
+        }
         // Small capitals are drawn smaller than the capitals beside them: a run of their own.
         let key = (cell.style, cell.face, small, cell.upright);
         if key != cur_key {

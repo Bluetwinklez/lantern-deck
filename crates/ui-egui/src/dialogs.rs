@@ -207,6 +207,7 @@ mod about;
 mod alt_text;
 mod body;
 mod columns;
+mod chart_data;
 mod date_time;
 mod equation;
 mod export;

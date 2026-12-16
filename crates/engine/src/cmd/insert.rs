@@ -28,7 +28,7 @@ use links::{action_button, hyperlink, shape_action};
 pub use picture::content_type;
 pub(crate) use picture::{add_picture_media, media_bytes};
 use picture::{audio, picture, video};
-use text_fields::{date_time, slide_number, symbol, word_art};
+use text_fields::{date_time, equation, slide_number, symbol, word_art};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -103,6 +103,15 @@ pub fn specs() -> Vec<CommandSpec> {
             has_slide,
             date_time
         ),
+        cmd!(
+            "insert.equation",
+            "Equation",
+            ["Insert", "Symbols"],
+            Some("Alt+="),
+            "{latex?: string, omml?: string, rect?: [x,y,w,h]} — omit latex/omml to open the dialog",
+            has_slide,
+            equation
+        ),
         cmd!("insert.symbol", "Symbol", ["Insert", "Symbols"], None, "{text: character(s)}", has_slide, symbol),
         cmd!(
             "shape.action",
@@ -128,7 +137,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Data",
             ["Chart Design", "Data"],
             None,
-            "{categories?: [..], levels?: [[..]] (outer category levels, innermost first), series?: [{name, values}], id?}",
+            "{categories?: [..], levels?: [[..]] (outer category levels, innermost first), series?: [{name, values, secondaryAxis?, kind?}], id?}",
             has_selection,
             chart_data
         ),
@@ -137,7 +146,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Chart Elements",
             ["Chart Design", "Chart Layouts"],
             None,
-            "{title?: string|null, legend?: b|t|l|r|null, dataLabels?: bool, gridlines?: bool, palette?, binCount?: n|null, binSize?: n|null, subtotals?: [point index], quartiles?: exclusive|inclusive, upDownBars?: bool, textColor?: #RRGGBB|accent1..6|tx1…|null (title, axes, legend and labels; null for PowerPoint's default: the theme's text colour at 65 % plus 35 %, 595959 on a light theme), id?}",
+            "{title?: string|null, legend?: b|t|l|r|null, dataLabels?: bool, gridlines?: bool, palette?, binCount?: n|null, binSize?: n|null, subtotals?: [point index], quartiles?: exclusive|inclusive, upDownBars?: bool, textColor?: #RRGGBB|accent1..6|tx1…|null, y2Min?: f64|null, y2Max?: f64|null, y2Major?: f64|null, y2Format?: string|null, y2Hidden?: bool, id?}",
             has_selection,
             chart_options
         ),

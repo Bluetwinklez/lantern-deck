@@ -169,6 +169,11 @@ fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>, Ve
     if lantern_deck_pptx::is_encrypted(bytes) {
         return Err(EngineError::Other(format!("{name} is password-protected. Lantern Deck can't open password-protected presentations yet.")));
     }
+    if lantern_deck_odp::sniff(bytes) {
+        let mut p = lantern_deck_odp::import(bytes).map_err(|e| EngineError::Other(format!("{name}: {e}")))?;
+        lantern_deck_format::repair(&mut p);
+        return Ok((p, vec![], vec![]));
+    }
     if lantern_deck_ppt::sniff(bytes) {
         let (mut p, lost) = lantern_deck_ppt::import_checked(bytes).map_err(|e| match e {
             lantern_deck_ppt::PptError::Encrypted => {
@@ -390,10 +395,11 @@ fn report_damage(s: &mut Session, damaged: &Damage) -> Result<()> {
     Ok(())
 }
 
-/// Encode the presentation in `format` (`lantern-deck`, `pptx`, `potx`, `ppsx`, `outline`, `pdf`, `gif`).
+/// Encode the presentation in `format` (`lantern-deck`, `pptx`, `potx`, `ppsx`, `odp`, `outline`, `pdf`, `gif`).
 pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
     match format {
         f @ ("pptx" | "potx" | "ppsx") => lantern_deck_pptx::export_as(doc, f).map_err(|e| EngineError::Other(e.to_string())),
+        "odp" => lantern_deck_odp::export(doc).map_err(|e| EngineError::Other(e.to_string())),
         "outline" | "txt" => Ok(lantern_deck_format::slides_to_outline(doc).into_bytes()),
         "rtf" => Ok(lantern_deck_format::rtf::slides_to_rtf(doc).into_bytes()),
         "pdf" => lantern_deck_pdf::export(doc, &Default::default()).map_err(|e| EngineError::Other(e.to_string())),
@@ -483,10 +489,10 @@ pub fn pdf_bytes(doc: &Presentation, p: &Value) -> Result<Vec<u8>> {
 }
 
 /// The output extensions [`format_for_path`] maps to a writer of that format.
-pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
+pub const WRITABLE_EXTENSIONS: &[&str] = &["deckcraft", "pptx", "potx", "ppsx", "odp", "pdf", "png", "jpg", "jpeg", "gif", "txt", "md", "rtf"];
 
 /// The format a file named `path` is written in, or `None` when its extension names no format
-/// Lantern Deck writes (`.odp`, `.svg`, no extension …): [`format_for_path`] would save
+/// Lantern Deck writes (`.svg`, no extension …): [`format_for_path`] would save
 /// those as native `.deckcraft` bytes under the wrong name.
 pub fn writable_format_for_path(path: &str) -> Option<&'static str> {
     let ext = std::path::Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
@@ -506,6 +512,8 @@ pub fn format_for_path(path: &str) -> &'static str {
         "potx"
     } else if l.ends_with(".ppsx") {
         "ppsx"
+    } else if l.ends_with(".odp") {
+        "odp"
     } else if l.ends_with(".png") {
         "png"
     } else if l.ends_with(".jpg") || l.ends_with(".jpeg") {
@@ -726,7 +734,7 @@ pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<
                 "secondsPerSlide": f64::from(out.delay_cs) / 100.0,
             }))
         }
-        "pptx" | "potx" | "ppsx" | "deckcraft" | "outline" | "txt" | "rtf" => {
+        "pptx" | "potx" | "ppsx" | "odp" | "deckcraft" | "outline" | "txt" | "rtf" => {
             let bytes = save_bytes(doc, &format)?;
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
@@ -926,5 +934,17 @@ mod snapshot_save_tests {
         let saved = session.documents().iter().find(|st| st.uid == uid).unwrap();
         assert_eq!(saved.path.as_deref(), Some("current.deckcraft"));
         assert!(!saved.is_dirty());
+    }
+
+    #[test]
+    fn odp_round_trips_through_save_bytes_and_open_checked() {
+        let mut session = Session::with_new();
+        assert!(session.execute("insert.textBox", &json!({"text": "ODP Engine Test"})).is_ok());
+        let doc = session.active().unwrap().doc.clone();
+        assert_eq!(writable_format_for_path("deck.odp"), Some("odp"));
+        let bytes = save_bytes(&doc, "odp").unwrap();
+        let (reopened, damage) = open_checked("deck.odp", &bytes).unwrap();
+        assert!(damage.is_empty());
+        assert_eq!(reopened.slides.len(), 1);
     }
 }

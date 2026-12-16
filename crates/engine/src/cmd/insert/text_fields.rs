@@ -1,7 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{
     ColorRef, Fill, Result, RunKind, SchemeSlot, Session, TextBody, Value, Xfrm, add_shape, bad, bool_or, bool_param, json, new_text_box, ok,
-    str_param, usize_param,
+    rect_param, str_param, usize_param,
 };
 
 pub(super) fn word_art(s: &mut Session, p: &Value) -> Result<Value> {
@@ -292,4 +292,90 @@ pub(super) fn symbol(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("insert.symbol", "place the insertion point in text first"));
     }
     crate::cmd::text::insert_text(s, &t, None)
+}
+
+pub(super) fn equation(s: &mut Session, p: &Value) -> Result<Value> {
+    let latex = str_param(p, "latex");
+    let raw_omml = str_param(p, "omml");
+    if latex.is_none() && raw_omml.is_none() {
+        s.ui_requests.push(crate::UiRequest::Dialog { id: "equation".into(), params: json!({}) });
+        return ok();
+    }
+    let (omml, linear) = if let Some(src) = latex {
+        lantern_deck_text::math::compile_latex(src).map_err(|e| bad("insert.equation", e.message))?
+    } else {
+        let xml = raw_omml.unwrap_or_default();
+        let ast = lantern_deck_text::math::parse_omml(xml).map_err(|e| bad("insert.equation", e.message))?;
+        let text = str_param(p, "text").map(str::to_string).unwrap_or_else(|| lantern_deck_text::math::to_linear(&ast));
+        (xml.to_string(), text)
+    };
+    if s.doc()?.selection.text.is_some() {
+        crate::cmd::text::insert_math(s, &omml, &linear)?;
+        return Ok(json!({"where": "caret", "omml": omml, "text": linear}));
+    }
+    let size = s.doc()?.doc.slide_size;
+    let rect = rect_param(p, "rect").unwrap_or_else(|| Xfrm::new(size.width / 2.0 - 160.0, size.height / 2.0 - 30.0, 320.0, 60.0));
+    let mut shape = new_text_box(rect, "");
+    let mut props = lantern_deck_model::text::RunProps::default();
+    props.size = Some(28.0);
+    shape.text = Some(TextBody {
+        paragraphs: vec![lantern_deck_model::text::Paragraph {
+            props: lantern_deck_model::text::ParaProps { align: Some(lantern_deck_model::text::Align::Center), ..Default::default() },
+            runs: vec![lantern_deck_model::text::Run { text: linear.clone(), props, kind: RunKind::Math { omml: omml.clone() } }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    let id = add_shape(s, "insert.equation", shape, true)?;
+    crate::cmd::text::fit_text_box(s, id)?;
+    Ok(json!({"id": id, "where": "textBox", "omml": omml, "text": linear}))
+}
+
+#[cfg(test)]
+mod equation_tests {
+    use lantern_deck_model::text::RunKind;
+    use serde_json::json;
+
+    use crate::{Session, UiRequest};
+
+    #[test]
+    fn empty_params_requests_equation_dialog() {
+        let mut s = Session::with_new();
+        let r = s.execute("insert.equation", &json!({}));
+        assert!(r.is_ok());
+        assert!(s.ui_requests.iter().any(|req| matches!(req, UiRequest::Dialog { id, .. } if id == "equation")));
+    }
+
+    #[test]
+    fn inserts_equation_box_with_omml() {
+        let mut s = Session::with_new();
+        let r = s.execute("insert.equation", &json!({"latex": r"\frac{a}{b}"}));
+        assert!(r.is_ok());
+        let has_math = s.active().is_some_and(|st| {
+            st.doc.slides[0].shapes.iter().any(|sh| {
+                sh.text.as_ref().is_some_and(|tb| {
+                    tb.paragraphs.iter().any(|p| p.runs.iter().any(|run| matches!(&run.kind, RunKind::Math { omml } if omml.contains("<m:f>"))))
+                })
+            })
+        });
+        assert!(has_math);
+    }
+
+    #[test]
+    fn inserts_inline_equation_at_caret() {
+        let mut s = Session::with_new();
+        assert!(s.execute("insert.textBox", &json!({"text": "Area = "})).is_ok());
+        assert!(s.execute("insert.equation", &json!({"latex": r"\pi r^2"})).is_ok());
+        let has_inline = s.active().is_some_and(|st| {
+            st.doc.slides[0].shapes.iter().any(|sh| {
+                sh.text.as_ref().is_some_and(|tb| {
+                    tb.paragraphs.iter().any(|p| {
+                        p.runs.iter().any(|run| matches!(&run.kind, RunKind::Text) && run.text.contains("Area"))
+                            && p.runs.iter().any(|run| matches!(&run.kind, RunKind::Math { omml } if omml.contains("<m:sSup>")))
+                    })
+                })
+            })
+        });
+        assert!(has_inline);
+    }
 }
