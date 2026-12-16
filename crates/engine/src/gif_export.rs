@@ -1,16 +1,18 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Animated GIF of the deck (the Export… dialog; `file.export` with format `gif`).
 //!
-//! One frame per slide, drawn by the slide renderer and shown for `secondsPerSlide`. Every frame
+//! By default, one frame per slide is shown for `secondsPerSlide`. An opt-in timeline renders
+//! slide transitions and can use saved slide advance times. Every frame
 //! gets its own 256-colour palette (exact when the slide has 256 colours or fewer, NeuQuant
-//! otherwise), so a photo on one slide doesn't steal colours from the next. Transitions and
-//! build animations are not animated: a slide appears as it looks when its builds have finished.
+//! otherwise), so a photo on one slide doesn't steal colours from the next. On-slide builds
+//! and audio are outside this export timeline.
 //!
 //! All parameters are hostile: sizes, delays and slide lists are checked against fixed bounds, and
 //! the total number of pixels encoded is capped, so a request can't exhaust memory or run for
 //! hours.
 
 use lantern_deck_model::Presentation;
+use lantern_deck_render::{Image, RenderOpts, TransitionFrames, render_slide};
 use serde_json::Value;
 
 use crate::cmd::bad;
@@ -31,7 +33,8 @@ pub const DEFAULT_SECONDS: f64 = 5.0;
 pub const MIN_SECONDS: f64 = 0.1;
 pub const MAX_SECONDS: f64 = 600.0;
 pub const MAX_FRAMES: usize = 500;
-/// Cap on frames × width × height (≈ 96 Full HD frames or 480 frames at 960×540).
+const TRANSITION_INTERVAL_CS: u32 = 5;
+/// Cap on frames × width × height (≈ 96 Full HD frames or 385 frames at 960×540).
 pub const MAX_TOTAL_PIXELS: u64 = 200_000_000;
 /// NeuQuant sampling: 1 is slowest and best, 30 fastest; 10 is the usual balance.
 const QUANTIZER_SPEED: i32 = 10;
@@ -48,11 +51,23 @@ pub struct GifOptions {
     pub slides: Option<Vec<usize>>,
     /// Hidden slides are left out unless this is set.
     pub include_hidden: bool,
+    /// Step through each incoming slide's transition.
+    pub animate_transitions: bool,
+    /// Use saved automatic advance times, measured from slide entry, when present.
+    pub use_slide_timings: bool,
 }
 
 impl Default for GifOptions {
     fn default() -> Self {
-        GifOptions { width: DEFAULT_WIDTH, seconds_per_slide: DEFAULT_SECONDS, loop_forever: true, slides: None, include_hidden: false }
+        GifOptions {
+            width: DEFAULT_WIDTH,
+            seconds_per_slide: DEFAULT_SECONDS,
+            loop_forever: true,
+            slides: None,
+            include_hidden: false,
+            animate_transitions: false,
+            use_slide_timings: false,
+        }
     }
 }
 
@@ -63,7 +78,7 @@ pub struct GifOutput {
     pub frames: usize,
     pub width: u32,
     pub height: u32,
-    /// Per-frame delay in hundredths of a second, as written.
+    /// Fallback slide hold in hundredths of a second.
     pub delay_cs: u16,
 }
 
@@ -91,10 +106,14 @@ fn given<'a>(p: &'a Value, key: &str) -> Option<&'a Value> {
     p.get(key).filter(|v| !v.is_null())
 }
 
+fn optional_bool(p: &Value, key: &str) -> Result<bool> {
+    given(p, key).map_or(Ok(false), |v| v.as_bool().ok_or_else(|| bad(CMD, format!("`{key}` must be true or false"))))
+}
+
 impl GifOptions {
     /// Read `{width?: px | small|medium|large|extraLarge, secondsPerSlide?, loop?: bool |
-    /// forever|once, slides?: [index], includeHidden?}`. Absent or `null` values take their
-    /// defaults; anything else that is out of range or of the wrong type is an error.
+    /// forever|once, slides?: [index], includeHidden?, animateTransitions?, useSlideTimings?}`.
+    /// Absent or `null` values take their defaults. Out-of-range values and wrong types are errors.
     pub fn from_params(p: &Value) -> Result<Self> {
         let mut o = GifOptions::default();
         if let Some(v) = given(p, "width") {
@@ -127,9 +146,9 @@ impl GifOptions {
                 .ok_or_else(|| bad(CMD, "`slides` must be a list of slide indices (0, 1, 2…)"))?;
             o.slides = Some(list);
         }
-        if let Some(v) = given(p, "includeHidden") {
-            o.include_hidden = v.as_bool().ok_or_else(|| bad(CMD, "`includeHidden` must be true or false"))?;
-        }
+        o.include_hidden = optional_bool(p, "includeHidden")?;
+        o.animate_transitions = optional_bool(p, "animateTransitions")?;
+        o.use_slide_timings = optional_bool(p, "useSlideTimings")?;
         Ok(o)
     }
 
@@ -156,7 +175,7 @@ impl GifOptions {
         Ok(frames)
     }
 
-    /// Delay per frame in hundredths of a second.
+    /// Default hold in hundredths of a second.
     pub fn delay_cs(&self) -> Result<u16> {
         let s = check_seconds(self.seconds_per_slide)?;
         // In range by `check_seconds`: 10..=60_000.
@@ -182,7 +201,7 @@ pub fn frame_size(doc: &Presentation, width: u32) -> (u32, u32) {
 
 /// Straight RGBA of a premultiplied render composited onto white (GIF has no partial alpha, and
 /// fully transparent pixels would otherwise become see-through).
-fn on_white(img: &lantern_deck_render::Image, w: u32, h: u32) -> Vec<u8> {
+pub(crate) fn on_white(img: &Image, w: u32, h: u32) -> Vec<u8> {
     let len = (w as usize).saturating_mul(h as usize).saturating_mul(4);
     if img.width != w || img.height != h || img.pixels.len() != len {
         log::error!("GIF export: a slide rendered at {}×{} instead of {w}×{h}; writing a blank frame", img.width, img.height);
@@ -199,19 +218,83 @@ fn on_white(img: &lantern_deck_render::Image, w: u32, h: u32) -> Vec<u8> {
     px
 }
 
+/// Integer-centisecond frame boundaries keep the sum of the frame delays equal to the span.
+/// Frames sample the centre of their interval so even a one-frame transition shows its effect.
+#[derive(Clone, Copy)]
+struct Span {
+    duration_cs: u32,
+    frames: u32,
+}
+
+impl Span {
+    fn transition(ms: u32) -> Self {
+        let duration_cs = quantize_ms(ms);
+        Self { duration_cs, frames: duration_cs.div_ceil(TRANSITION_INTERVAL_CS) }
+    }
+
+    fn hold(duration_cs: u32) -> Self {
+        Self { duration_cs, frames: duration_cs.div_ceil(u32::from(u16::MAX)) }
+    }
+
+    fn samples(self) -> impl Iterator<Item = (f64, u16)> {
+        let boundary = move |i: u32| u64::from(i) * u64::from(self.duration_cs) / u64::from(self.frames);
+        (0..self.frames).map(move |i| {
+            let (start, end) = (boundary(i), boundary(i + 1));
+            let progress = (start + end) as f64 / (2.0 * f64::from(self.duration_cs));
+            (progress, (end - start) as u16)
+        })
+    }
+}
+
+fn quantize_ms(ms: u32) -> u32 {
+    // Most GIF viewers extend delays under 2 centiseconds; keep even short spans visible.
+    ((u64::from(ms) + 5) / 10).max(2) as u32
+}
+
+pub(crate) struct SlideTiming {
+    pub(crate) slide: usize,
+    transition: Option<Span>,
+    hold: Span,
+}
+
+impl SlideTiming {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn duration_cs(&self) -> u32 {
+        self.hold.duration_cs + self.transition.map_or(0, |t| t.duration_cs)
+    }
+}
+
+pub(crate) fn timeline(doc: &Presentation, opts: &GifOptions, delay_cs: u16) -> Result<Vec<SlideTiming>> {
+    Ok(opts
+        .frames(doc)?
+        .into_iter()
+        .map(|slide| {
+            let tr = doc.slides[slide].transition.as_ref();
+            let transition = tr
+                .filter(|t| opts.animate_transitions && !doc.show.without_animation && t.kind != "none" && t.duration_ms > 0)
+                .map(|t| Span::transition(t.duration_ms));
+            let transition_cs = transition.map_or(0, |t| t.duration_cs);
+            let hold_cs = tr.filter(|_| opts.use_slide_timings).and_then(|t| t.advance_after_ms).map_or(u32::from(delay_cs), |ms| {
+                // Rehearsal and the slide show start the advance clock on slide entry.
+                quantize_ms(ms).saturating_sub(transition_cs).max(2)
+            });
+            SlideTiming { slide, transition, hold: Span::hold(hold_cs) }
+        })
+        .collect())
+}
+
 /// Render and encode the GIF.
 pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
     use image::codecs::gif::{GifEncoder, Repeat};
 
-    let frames = opts.frames(doc)?;
     let delay_cs = opts.delay_cs()?;
+    let timeline = timeline(doc, opts, delay_cs)?;
+    let frames = frame_count(&timeline);
     let (w, h) = frame_size(doc, opts.width);
-    let total = (frames.len() as u64).saturating_mul(u64::from(w)).saturating_mul(u64::from(h));
-    if total > MAX_TOTAL_PIXELS {
-        return Err(bad(CMD, format!("{} slides at {w}×{h} is too large for a GIF; choose a smaller size or fewer slides", frames.len())));
+    let total = frames.saturating_mul(u64::from(w)).saturating_mul(u64::from(h));
+    if frames > MAX_FRAMES as u64 || total > MAX_TOTAL_PIXELS {
+        return Err(bad(CMD, format!("{} slides at {w}×{h} is too large for a GIF; choose a smaller size or fewer slides", timeline.len())));
     }
-    let scale = f64::from(w) / doc.slide_size.width;
-    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let enc_err = |e: image::ImageError| EngineError::Other(format!("GIF encoding failed: {e}"));
     let mut bytes = Vec::new();
     {
@@ -220,15 +303,50 @@ pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
         if opts.loop_forever {
             enc.set_repeat(Repeat::Infinite).map_err(enc_err)?;
         }
-        for i in &frames {
-            let img = lantern_deck_render::render_slide(doc, *i, &lantern_deck_render::RenderOpts { scale, size: Some((w, h)), ..Default::default() });
-            let buffer = image::RgbaImage::from_raw(w, h, on_white(&img, w, h))
-                .ok_or_else(|| EngineError::Other(format!("GIF export: slide {i} has no pixels")))?;
+        render_frames(doc, &timeline, (w, h), |slide, img, delay_cs| {
+            let buffer = image::RgbaImage::from_raw(w, h, on_white(img, w, h))
+                .ok_or_else(|| EngineError::Other(format!("GIF export: slide {slide} has no pixels")))?;
             let delay = image::Delay::from_numer_denom_ms(u32::from(delay_cs) * 10, 1);
-            enc.encode_frame(image::Frame::from_parts(buffer, 0, 0, delay)).map_err(enc_err)?;
-        }
+            enc.encode_frame(image::Frame::from_parts(buffer, 0, 0, delay)).map_err(enc_err)
+        })?;
     }
-    Ok(GifOutput { bytes, frames: frames.len(), width: w, height: h, delay_cs })
+    Ok(GifOutput { bytes, frames: frames as usize, width: w, height: h, delay_cs })
+}
+
+pub(crate) fn frame_count(timeline: &[SlideTiming]) -> u64 {
+    timeline.iter().map(|s| u64::from(s.hold.frames) + s.transition.map_or(0, |t| u64::from(t.frames))).sum()
+}
+
+pub(crate) fn render_frames(
+    doc: &Presentation,
+    timeline: &[SlideTiming],
+    (w, h): (u32, u32),
+    mut write: impl FnMut(usize, &Image, u16) -> Result<()>,
+) -> Result<()> {
+    let scale = f64::from(w) / doc.slide_size.width;
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    let render_opts = RenderOpts { scale, size: Some((w, h)), ..Default::default() };
+    let mut prev = None;
+    for timing in timeline {
+        let to = timing.slide;
+        if let Some(span) = timing.transition
+            && let Some(transition) = TransitionFrames::new(doc, prev, to, &render_opts)
+        {
+            for (progress, delay) in span.samples() {
+                write(to, &transition.render(progress), delay)?;
+            }
+            for (_, delay) in timing.hold.samples() {
+                write(to, transition.incoming(), delay)?;
+            }
+        } else {
+            let still = render_slide(doc, to, &render_opts);
+            for (_, delay) in timing.hold.samples() {
+                write(to, &still, delay)?;
+            }
+        }
+        prev = Some(to);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -308,6 +426,38 @@ mod tests {
     }
 
     #[test]
+    fn transition_samples_preserve_quantized_duration() {
+        let samples: Vec<_> = Span::transition(173).samples().collect();
+        assert_eq!(samples.iter().map(|&(_, delay)| delay).collect::<Vec<_>>(), [4, 4, 4, 5]);
+        assert_eq!(samples.iter().map(|&(progress, _)| progress).collect::<Vec<_>>(), [2.0 / 17.0, 6.0 / 17.0, 10.0 / 17.0, 14.5 / 17.0]);
+        assert_eq!(Span::transition(1).samples().collect::<Vec<_>>(), [(0.5, 2)]);
+        let long_hold: Vec<_> = Span::hold(120_001).samples().collect();
+        assert_eq!(long_hold.iter().map(|&(_, delay)| u32::from(delay)).sum::<u32>(), 120_001);
+    }
+
+    #[test]
+    fn animated_gif_uses_export_order_and_saved_slide_timing() {
+        let mut s = deck();
+        s.execute("transition.set", &json!({"index": 1, "kind": "fade", "duration": 250})).unwrap();
+        s.execute("transition.timing", &json!({"index": 1, "after": 1100})).unwrap();
+        let p = json!({"width": 160, "slides": [3, 2, 1], "animateTransitions": true, "useSlideTimings": true, "secondsPerSlide": 0.4});
+        let bytes = crate::cmd::file::gif_bytes(&s.doc().unwrap().doc, &p).unwrap();
+        let (_, frames) = decode(&bytes);
+        let delay: Vec<_> = frames.iter().map(|f| f.delay().numer_denom_ms()).collect();
+        assert_eq!(delay, [(400, 1), (50, 1), (50, 1), (50, 1), (50, 1), (50, 1), (850, 1)]);
+        let pixel = |i: usize| frames[i].buffer().get_pixel(80, 45).0;
+        assert!(close(pixel(0), COLOURS[3].1));
+        assert!(pixel(3)[0] > 70, "the fade starts from the exported yellow slide, skipping the hidden blue one");
+        assert!(close(pixel(6), COLOURS[1].1));
+
+        s.execute("show.setup", &json!({"noAnimation": true})).unwrap();
+        let bytes = crate::cmd::file::gif_bytes(&s.doc().unwrap().doc, &p).unwrap();
+        let (_, frames) = decode(&bytes);
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[1].delay().numer_denom_ms(), (1100, 1));
+    }
+
+    #[test]
     fn presets_ranges_hidden_slides_and_play_once() {
         let s = deck();
         let doc = &s.doc().unwrap().doc;
@@ -359,6 +509,8 @@ mod tests {
             json!({"slides": "1-3"}),
             json!({"slides": vec![0; MAX_FRAMES + 1]}),
             json!({"includeHidden": "yes"}),
+            json!({"animateTransitions": "yes"}),
+            json!({"useSlideTimings": 1}),
         ] {
             assert!(GifOptions::from_params(&p).is_err(), "{p}");
         }
@@ -404,6 +556,11 @@ mod tests {
         let o = GifOptions { width: MAX_WIDTH, ..Default::default() };
         let e = encode(&big, &o).unwrap_err().to_string();
         assert!(e.contains("too large"), "{e}");
+        // Requests with a huge transition are rejected before compositing any frames.
+        let slide = std::sync::Arc::make_mut(&mut big.slides[0]);
+        slide.transition = Some(lantern_deck_model::anim::Transition { kind: "fade".into(), duration_ms: u32::MAX, ..Default::default() });
+        let o = GifOptions { width: 16, animate_transitions: true, slides: Some(vec![0]), ..Default::default() };
+        assert!(encode(&big, &o).unwrap_err().to_string().contains("too large"));
         // A degenerate slide size falls back to 16:9 rather than dividing by zero.
         let mut odd = Presentation::clone(doc);
         odd.slide_size = lantern_deck_geom::Size::new(0.0, f64::NAN);

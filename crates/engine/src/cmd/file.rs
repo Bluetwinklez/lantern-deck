@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: lantern-deck|pptx} → {data: base64}", has_doc, save_bytes_cmd),
-        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|lantern-deck|outline|rtf|pdf|gif (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif), secondsPerSlide?: 0.1-600 (gif; 5), loop?: bool (gif; true: forever)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
+        cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|lantern-deck|outline|rtf|pdf|gif|mp4|mov (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif, mp4, mov), secondsPerSlide?: 0.1-600 (gif, mp4, mov fallback; 5), loop?: bool (gif; true: forever), animateTransitions?: bool (gif, mp4, mov), useSlideTimings?: bool (gif, mp4, mov)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
         cmd!(
             query "file.info",
             "Info",
@@ -504,6 +504,15 @@ pub fn gif_bytes(doc: &Presentation, p: &Value) -> Result<Vec<u8>> {
     Ok(crate::gif_export::encode(doc, &crate::gif_export::GifOptions::from_params(p)?)?.bytes)
 }
 
+/// Video is an export format only. Keep video extensions out of the presentation save formats.
+pub fn movie_format_for_path(path: &str) -> Option<&'static str> {
+    match std::path::Path::new(path).extension().and_then(|e| e.to_str()) {
+        Some(e) if e.eq_ignore_ascii_case("mp4") => Some("mp4"),
+        Some(e) if e.eq_ignore_ascii_case("mov") => Some("mov"),
+        _ => None,
+    }
+}
+
 pub fn format_for_path(path: &str) -> &'static str {
     let l = path.to_ascii_lowercase();
     if l.ends_with(".pptx") {
@@ -671,13 +680,13 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
 /// Export a captured presentation, including the slide selected when export was requested.
 pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.export", "missing `path`"))?.to_string();
-    let format = str_param(p, "format").unwrap_or(format_for_path(&path)).to_string();
+    let format = str_param(p, "format").or_else(|| movie_format_for_path(&path)).unwrap_or_else(|| format_for_path(&path));
     let scale = finite_scale(f64_or(p, "scale", 2.0));
     let transparent = bool_or(p, "transparentBackground", false);
     if transparent && format != "png" {
         return Err(bad("file.export", format!("a transparent background is for PNG export, not {format}")));
     }
-    match format.as_str() {
+    match format {
         "png" | "jpeg" | "jpg" => {
             let slides: Vec<usize> = match opt_usize_param(p, "slide", "file.export")? {
                 Some(i) => vec![i],
@@ -696,13 +705,13 @@ pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<
                     *i,
                     &lantern_deck_render::RenderOpts { scale, transparent_background: transparent, ..Default::default() },
                 );
-                let bytes = picture_bytes(&img, &format, scale);
+                let bytes = picture_bytes(&img, format, scale);
                 let out = if slides.len() == 1 {
                     path.clone()
                 } else {
                     let pth = std::path::Path::new(&path);
                     let stem = pth.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "Slide".into());
-                    let ext = pth.extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| format.clone());
+                    let ext = pth.extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| format.to_owned());
                     pth.with_file_name(format!("{stem}{}.{ext}", k + 1)).to_string_lossy().to_string()
                 };
                 // Say which slides made it when one can't be written (disk full part-way).
@@ -734,8 +743,18 @@ pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<
                 "secondsPerSlide": f64::from(out.delay_cs) / 100.0,
             }))
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        "mp4" | "mov" => {
+            let mut options = p.clone();
+            if let Some(text) = p.get("slides").and_then(Value::as_str) {
+                options["slides"] = json!(parse_slide_range(text, doc.slides.len())?);
+            }
+            let bytes = crate::video_export::encode(doc, &options, format == "mov")?;
+            write_file(&path, &bytes)?;
+            Ok(json!({"path": path, "bytes": bytes.len()}))
+        }
         "pptx" | "potx" | "ppsx" | "odp" | "deckcraft" | "outline" | "txt" | "rtf" => {
-            let bytes = save_bytes(doc, &format)?;
+            let bytes = save_bytes(doc, format)?;
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }

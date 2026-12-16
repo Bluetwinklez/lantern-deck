@@ -65,6 +65,52 @@ fn audios(app: &SlideApp, doc: u64, slide: lantern_deck_model::SlideId) -> usize
     st.doc.slides[i].shapes.iter().filter(|s| matches!(s.kind, ShapeKind::Media(ref m) if !m.video)).count()
 }
 
+#[test]
+fn narration_setup_imports_audio_through_the_local_picker() {
+    use crate::i18n::{Message, tr};
+    use egui_kittest::kittest::Queryable as _;
+    use lantern_deck_engine::cmd::file::{open_checked, save_bytes};
+
+    let (mut app, inbox, started) = setup();
+    app.run("slide.new", json!({})).unwrap();
+    app.run("app.dialog", json!({"id": "narrationSetup"})).unwrap();
+    let mut harness = egui_kittest::Harness::builder()
+        .with_context_setup(crate::framework::install_headless)
+        .with_size(egui::vec2(1200.0, 900.0))
+        .build_ui_state(
+            |ui, app: &mut SlideApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            app,
+        );
+    harness.run_steps(2);
+    harness.get_by_label(tr(Message::NarrationAudioFromFile)).click_accesskit();
+    harness.run_steps(2);
+    assert!(harness.state().dialog.is_none());
+    let requests = started.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].0, "audio");
+    let request = requests[0].1;
+    drop(requests);
+
+    harness.state_mut().run("slide.go", json!({"index": 0})).unwrap();
+    let audio = wav();
+    deliver(&inbox, request, "narration.wav", audio.clone());
+    harness.run_steps(2);
+    let st = harness.state().session.active().unwrap();
+    assert_eq!(audios(harness.state(), st.uid, st.doc.slides[0].id), 0);
+    assert_eq!(audios(harness.state(), st.uid, st.doc.slides[1].id), 1);
+
+    let saved = save_bytes(&st.doc, "pptx").unwrap();
+    let (doc, _) = open_checked("narration.pptx", &saved).unwrap();
+    let clip = doc.slides[1].shapes.iter().find_map(|s| match &s.kind {
+        ShapeKind::Media(clip) if !clip.video => Some(clip),
+        _ => None,
+    }).unwrap();
+    assert_eq!(doc.media(clip.media).unwrap().data.as_slice(), audio.as_slice());
+}
+
 /// Two picks finish in reverse order, after the user has changed slide and document.
 /// Each file uses the operation that was requested and lands on the slide that asked.
 #[test]

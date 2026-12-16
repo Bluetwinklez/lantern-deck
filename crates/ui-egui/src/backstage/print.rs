@@ -5,6 +5,7 @@ use super::{
     Align2, Backstage, Color32, CornerRadius, ExportTask, Icon, PrintScope, Rect, RichText, Sense, SlideApp, Stroke, StrokeKind, Tokens, Ui, Value,
     bullets, dim, heading, icon_button, json, pos2, theme, vec2,
 };
+use crate::i18n::{Message, tr};
 
 /// The slides the Print page prints, in order (0-based).
 pub fn print_slides(doc: &lantern_deck_model::Presentation, bs: &Backstage, current: usize) -> Result<Vec<usize>, String> {
@@ -285,8 +286,7 @@ fn preview(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, doc: &std::sync:
 }
 
 /// Export: tasks on the left (Create PDF Document, Create Handouts, Change File Type), the chosen
-/// one's description and button on the right. PowerPoint's video, animated GIF and CD package
-/// exports aren't offered.
+/// one's description and button on the right.
 pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     let t = Tokens::get(ui.ctx());
     ui.horizontal_top(|ui| {
@@ -295,6 +295,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
             for (task, icon, label) in [
                 (ExportTask::Pdf, Icon::File, "Create PDF Document"),
                 (ExportTask::Handouts, Icon::Notes, "Create Handouts"),
+                (ExportTask::Motion, Icon::Video, tr(Message::ExportMotion)),
                 (ExportTask::FileType, Icon::Export, "Change File Type"),
             ] {
                 if place_row(ui, icon, label, bs.export == task, 244.0).clicked() {
@@ -337,6 +338,19 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                     ui.add_space(10.0);
                     if square_button(ui, Icon::Notes, "Create Handouts", true).clicked() {
                         app.export_as("pdf", json!({"layout": "handouts", "perPage": bs.handouts_per_page}));
+                    }
+                }
+                ExportTask::Motion => {
+                    let has_doc = app.session.active().is_some();
+                    if !cfg!(target_arch = "wasm32") && app.services.pick_save.is_some() {
+                        if ui.add_enabled(has_doc, egui::Button::new(tr(Message::ExportVideoOptions))).clicked() {
+                            let _ = app.run("app.exportDialog", json!({"format": "mp4"}));
+                        }
+                    } else {
+                        ui.label(tr(Message::ExportMovieUnavailable));
+                    }
+                    if ui.add_enabled(has_doc, egui::Button::new(tr(Message::ExportGifOptions))).clicked() {
+                        let _ = app.run("app.exportDialog", json!({"format": "gif"}));
                     }
                 }
                 ExportTask::FileType => {

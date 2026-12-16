@@ -19,6 +19,8 @@
 
 pub mod audio;
 pub mod clip;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod movie;
 pub mod feed;
 mod mp4guard;
 pub mod player;

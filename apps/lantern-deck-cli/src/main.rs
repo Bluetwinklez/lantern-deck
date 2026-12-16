@@ -582,7 +582,7 @@ fn run(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown option `{other}`")),
         }
     }
-    for p in save.iter().chain(&export) {
+    for p in save.iter().chain(export.iter().filter(|p| lantern_deck_engine::cmd::file::movie_format_for_path(p).is_none())) {
         output_format(p)?;
     }
     let mut s = Session::new();

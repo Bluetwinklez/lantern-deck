@@ -215,6 +215,10 @@ impl SlideApp {
             "rtf" => ("rtf", "rtf", false),
             "deckcraft" => ("deckcraft", "deckcraft", false),
             "gif" => ("gif", "gif", false),
+            #[cfg(not(target_arch = "wasm32"))]
+            "mp4" => ("mp4", "mp4", false),
+            #[cfg(not(target_arch = "wasm32"))]
+            "mov" => ("mov", "mov", false),
             other => {
                 self.set_status(format!("Lantern Deck can't export “{other}”"));
                 return false;

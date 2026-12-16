@@ -161,6 +161,7 @@ pub enum PrintScope {
 pub enum ExportTask {
     Pdf,
     Handouts,
+    Motion,
     FileType,
 }
 

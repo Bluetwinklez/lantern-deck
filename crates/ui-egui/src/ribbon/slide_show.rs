@@ -34,8 +34,7 @@ pub(super) fn slide_show(app: &mut SlideApp, ui: &mut Ui) {
                 s.rehearse = true;
             }
         }
-        let r = big_button(ui, Icon::Record, "Record", false);
-        let _ = r.on_hover_text("Recording narration needs audio capture (coming soon)");
+        narration_button(app, ui);
     });
     group(ui, |ui| {
         rows(ui, |ui| {
@@ -98,6 +97,7 @@ fn display_label(display: &crate::show::Display) -> String {
 
 pub(super) fn record(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
+        narration_button(app, ui);
         let r = big_button(ui, Icon::Cameo, "Cameo", false);
         let _ = r.on_hover_text("Camera capture is not available yet");
         if big_button(ui, Icon::PlayFromStart, "From\nBeginning", true).clicked() {
@@ -119,4 +119,11 @@ pub(super) fn record(app: &mut SlideApp, ui: &mut Ui) {
             app.open_url(lantern_deck_engine::links::APP_PAGE);
         }
     });
+}
+
+fn narration_button(app: &mut SlideApp, ui: &mut Ui) {
+    let enabled = app.session.active().is_some_and(|d| !d.doc.slides.is_empty());
+    if big_button(ui, Icon::Record, tr(Message::RecordNarration), enabled).on_hover_text(tr(Message::NarrationSetup)).clicked() {
+        run(app, "app.dialog", json!({"id": "narrationSetup"}));
+    }
 }

@@ -3,6 +3,8 @@
 //! composited on the CPU from two rendered slide images. The slide show draws the same layers with
 //! the UI toolkit's meshes; this is the headless twin used by the CLI, comparisons and tests.
 
+use std::cell::OnceCell;
+
 use lantern_deck_anim::{Layer, Source, layer_mesh, transition_frame, uses_slide_parts};
 use lantern_deck_model::{Presentation, ShapeId};
 
@@ -69,18 +71,41 @@ pub fn composite_transition(old: Option<&Image>, new: &Image, parts: Option<&Sli
 /// the first) going out, slide `index` coming in, at `opts`' scale and size. Morph frames are
 /// rendered shape by shape like the show does.
 pub fn render_transition(pres: &Presentation, index: usize, t: f64, opts: &RenderOpts) -> Image {
-    let Some(slide) = pres.slides.get(index) else { return Image::default() };
-    let (kind, option) = slide.transition.as_ref().map(|tr| (tr.kind.as_str(), tr.option.as_str())).unwrap_or(("none", ""));
     let prev = index.checked_sub(1).filter(|i| pres.slides.get(*i).is_some());
-    if kind == "morph"
-        && let Some(from) = prev
-        && let Some(a) = pres.slides.get(from)
-    {
+    TransitionFrames::new(pres, prev, index, opts).map_or_else(Image::default, |frames| frames.render(t))
+}
+
+/// CPU renderer for successive frames of a transition. The outgoing slide follows the caller's
+/// playback order. Static slide images and any split layers are rendered once.
+pub struct TransitionFrames<'a, 'opts> {
+    pres: &'a Presentation,
+    opts: &'a RenderOpts<'opts>,
+    from: Option<usize>,
+    to: usize,
+    kind: &'a str,
+    option: &'a str,
+    new: OnceCell<Image>,
+    outgoing: OnceCell<(Option<Image>, Option<SlideParts>)>,
+}
+
+impl<'a, 'opts> TransitionFrames<'a, 'opts> {
+    pub fn new(pres: &'a Presentation, from: Option<usize>, to: usize, opts: &'a RenderOpts<'opts>) -> Option<Self> {
+        let slide = pres.slides.get(to)?;
+        let from = from.filter(|&i| i < pres.slides.len());
+        let (kind, option) = slide.transition.as_ref().map(|tr| (tr.kind.as_str(), tr.option.as_str())).unwrap_or(("none", ""));
+        Some(Self { pres, opts, from, to, kind, option, new: OnceCell::new(), outgoing: OnceCell::new() })
+    }
+
+    pub fn incoming(&self) -> &Image {
+        self.new.get_or_init(|| render_slide(self.pres, self.to, self.opts))
+    }
+
+    pub fn render(&self, t: f64) -> Image {
         let tt = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
-        if tt < 1.0 {
-            let m = lantern_deck_anim::morph_frame(pres, a, slide, tt, &|_| false);
+        if self.kind == "morph" && tt < 1.0 && let Some(from) = self.from {
+            let m = lantern_deck_anim::morph_frame(self.pres, &self.pres.slides[from], &self.pres.slides[self.to], tt, &|_| false);
             let f = |id: ShapeId| ShapeState { opacity: m.opacity_of(id), ..Default::default() };
-            let o = RenderOpts { state: Some(&f), ..copy_opts(opts) };
+            let o = RenderOpts { state: Some(&f), ..copy_opts(self.opts) };
             let text: Vec<crate::TextMorph> =
                 m.text.iter().map(|x| crate::TextMorph { old: x.old, new: x.new, from: x.from, to: x.to, chars: x.chars, t: m.mix }).collect();
             let paths: Vec<crate::PathMorph> = m
@@ -88,14 +113,17 @@ pub fn render_transition(pres: &Presentation, index: usize, t: f64, opts: &Rende
                 .iter()
                 .map(|x| crate::PathMorph { id: x.id, from: x.from.clone(), from_box: x.from_box, to_box: x.to_box, t: m.mix })
                 .collect();
-            return render_blend(pres, (from, index), m.mix, &m.shapes, &text, &paths, &o);
+            return render_blend(self.pres, (from, self.to), m.mix, &m.shapes, &text, &paths, &o);
         }
+        let aspect = self.pres.slide_size.width / self.pres.slide_size.height.max(1.0);
+        let layers = transition_frame(self.kind, self.option, t, aspect);
+        let (old, parts) = self.outgoing.get_or_init(|| {
+            let old = self.from.map(|i| render_slide(self.pres, i, self.opts));
+            let parts = uses_slide_parts(self.kind, self.option).then(|| SlideParts::render(self.pres, self.from, self.to, self.opts));
+            (old, parts)
+        });
+        composite_transition(old.as_ref(), self.incoming(), parts.as_ref(), &layers)
     }
-    let new = render_slide(pres, index, opts);
-    let old = prev.map(|i| render_slide(pres, i, opts));
-    let parts = uses_slide_parts(kind, option).then(|| SlideParts::render(pres, prev, index, opts));
-    let aspect = pres.slide_size.width / pres.slide_size.height.max(1.0);
-    composite_transition(old.as_ref(), &new, parts.as_ref(), &transition_frame(kind, option, t, aspect))
 }
 
 fn copy_opts<'a>(o: &RenderOpts<'a>) -> RenderOpts<'a> {

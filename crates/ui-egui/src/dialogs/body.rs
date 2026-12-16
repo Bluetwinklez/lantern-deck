@@ -5,7 +5,7 @@ use super::chart_data::chart_data_dialog;
 use super::columns::columns_dialog;
 use super::date_time::{date_rows, date_time_dialog};
 use super::equation::equation_dialog;
-use super::export::gif_options;
+use super::export::motion_options;
 use super::find::find_dialog;
 use super::font::font_dialog;
 use super::grid_options::grid_options;
@@ -22,6 +22,7 @@ use super::theme_fonts::theme_fonts_dialog;
 use super::trim::{seconds_text_to_ms, trim_seed};
 use super::zoom::zoom_dialog;
 use super::{Dialog, SlideApp, Tokens, Ui, Value, buttons, check, field, field_of, json, num, theme, vec2};
+use crate::i18n::{Message, tr};
 
 /// Returns true when the dialog should close.
 pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
@@ -32,6 +33,7 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "headerFooter" => dlg_header_footer(app, ui, d),
         "hyperlink" => dlg_hyperlink(app, ui, d),
         "setupShow" => dlg_setup_show(app, ui, d),
+        "narrationSetup" => dlg_narration_setup(app, ui),
         "quit" => dlg_quit(app, ui, d),
         "close" => dlg_close(app, ui, d),
         "zoom" => zoom_dialog(app, ui, d),
@@ -77,6 +79,33 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 
 fn run(app: &mut SlideApp, id: &str, p: Value) {
     let _ = app.run(id, p);
+}
+
+fn dlg_narration_setup(app: &mut SlideApp, ui: &mut Ui) -> bool {
+    ui.set_max_width(420.0);
+    ui.label(tr(Message::NarrationSetupHelp));
+    let has_slide = app.session.active().is_some_and(|d| {
+        d.selection.target == lantern_deck_engine::Target::Slides && d.current_slide().is_some()
+    });
+    let has_picker = app.services.pick_open.is_some() || app.services.open_async.is_some();
+    if !has_picker {
+        ui.label(tr(Message::NarrationPickerUnavailable));
+    }
+    ui.label(tr(Message::NarrationPlaybackHelp));
+    if ui.add_enabled(has_slide && has_picker, egui::Button::new(tr(Message::NarrationAudioFromFile))).clicked() {
+        run(app, "app.insertAudioDialog", json!({}));
+        return true;
+    }
+    if ui.add_enabled(has_slide, egui::Button::new(tr(Message::NarrationRehearse))).clicked() {
+        if let Some(i) = app.session.active().map(|d| d.selection.slide) {
+            app.start_show(i, false);
+            if let Some(show) = app.show.as_mut() {
+                show.rehearse = true;
+            }
+        }
+        return true;
+    }
+    ui.button(tr(Message::CloseNarrationSetup)).clicked()
 }
 
 fn dlg_table(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
@@ -719,8 +748,7 @@ fn dlg_rename_section(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ok || cancel
 }
 
-/// Export…: the format (PDF, PNG or JPEG of the current slide or of every slide, PowerPoint,
-/// outline, animated GIF, RTF) and its options; Export hands them to [`SlideApp::export_as`].
+/// Export… selects a file format and its options for [`SlideApp::export_as`].
 /// Returns true when the dialog should close.
 fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.label("Export the presentation as:");
@@ -739,6 +767,13 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ] {
         if ui.radio(fmt == f, l).clicked() {
             d.fields.insert("fmt".into(), f.into());
+        }
+    }
+    if !cfg!(target_arch = "wasm32") && app.services.pick_save.is_some() {
+        for (label, format) in [(Message::ExportMp4, "mp4"), (Message::ExportMov, "mov")] {
+            if ui.radio(fmt == format, tr(label)).clicked() {
+                d.fields.insert("fmt".into(), format.into());
+            }
         }
     }
     let pdf_layout = d.get("pdfLayout", "slides");
@@ -792,8 +827,9 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             d.fields.insert("pngTransparent".into(), clear.to_string());
         }
     }
-    let gif_params = if fmt == "gif" { gif_options(app, ui, d) } else { Ok(Value::Null) };
-    if let Err(e) = &gif_params {
+    let video = matches!(fmt.as_str(), "mp4" | "mov");
+    let motion_params = if fmt == "gif" || video { motion_options(app, ui, d, video) } else { Ok(Value::Null) };
+    if let Err(e) = &motion_params {
         ui.label(egui::RichText::new(e).color(Tokens::get(ui.ctx()).text_dim));
     }
     let pdf_params = {
@@ -806,7 +842,7 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     };
     let (ok, cancel) = buttons(ui, "Export");
     if ok {
-        let gif_params = match gif_params {
+        let motion_params = match motion_params {
             Ok(v) => v,
             // Keep the dialog open so the range or width can be corrected.
             Err(e) => {
@@ -816,7 +852,7 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         };
         let extra = match fmt.as_str() {
             "pdf" => pdf_params,
-            "gif" => gif_params,
+            "gif" | "mp4" | "mov" => motion_params,
             _ if png && d.get("pngTransparent", "false") == "true" => json!({"transparentBackground": true}),
             _ => json!({}),
         };

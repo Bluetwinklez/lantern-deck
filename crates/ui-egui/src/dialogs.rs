@@ -38,6 +38,7 @@ fn title(id: &str) -> &'static str {
         "headerFooter" => "Header and Footer",
         "hyperlink" => "Insert Hyperlink",
         "setupShow" => "Set Up Slide Show",
+        "narrationSetup" => crate::i18n::tr(crate::i18n::Message::NarrationSetup),
         "zoom" => "Zoom",
         "comment" => "New Comment",
         "altText" => "Alt Text",

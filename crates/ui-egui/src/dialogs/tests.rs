@@ -67,6 +67,7 @@ fn header_footer_apply_keeps_an_existing_date_format() {
 }
 
 /// The Export… dialog (Animated GIF) shows the GIF options and exports through `file.export` (#171).
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn export_dialog_writes_an_animated_gif() {
     use std::cell::RefCell;
@@ -91,13 +92,17 @@ fn export_dialog_writes_an_animated_gif() {
     };
     let mut session = lantern_deck_engine::Session::with_new();
     session.execute("slide.new", &json!({})).unwrap();
+    session.execute("transition.set", &json!({"index": 1, "kind": "fade", "duration": 100})).unwrap();
+    session.execute("transition.timing", &json!({"index": 0, "after": 200})).unwrap();
+    let mut app = SlideApp::new(session, services);
+    app.enable_background_work();
     let mut harness =
         egui_kittest::Harness::builder().with_context_setup(crate::framework::install_headless).with_size(vec2(1200.0, 900.0)).build_ui_state(
             |ui, app: &mut SlideApp| {
                 app.logic(ui.ctx());
                 app.ui(ui);
             },
-            SlideApp::new(session, services),
+            app,
         );
     harness.run_steps(2);
     harness.state_mut().run("app.exportDialog", json!({})).unwrap();
@@ -107,6 +112,10 @@ fn export_dialog_writes_an_animated_gif() {
     assert_eq!(harness.state().dialog.as_ref().and_then(|d| d.fields.get("fmt")).map(String::as_str), Some("gif"));
     harness.get_by_label("Seconds per slide:");
     harness.get_by_label("Loop forever").click_accesskit();
+    harness.run_steps(2);
+    harness.get_by_label(crate::i18n::tr(crate::i18n::Message::GifAnimateTransitions)).click_accesskit();
+    harness.run_steps(2);
+    harness.get_by_label(crate::i18n::tr(crate::i18n::Message::GifUseSlideTimings)).click_accesskit();
     harness.run_steps(2);
     // A range outside the deck keeps the dialog open with a message, and nothing is written.
     harness.state_mut().dialog.as_mut().unwrap().fields.insert("gifTo".into(), "9".into());
@@ -122,10 +131,21 @@ fn export_dialog_writes_an_animated_gif() {
     harness.run_steps(2);
     assert!(harness.state().dialog.is_none(), "the dialog closes after exporting");
     assert!(suggested.borrow().ends_with(".gif"), "{}", suggested.borrow());
+    for _ in 0..1000 {
+        if !harness.state().file_write_pending() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        harness.run_steps(1);
+    }
+    assert!(!harness.state().file_write_pending(), "GIF export did not finish");
     let bytes = std::fs::read(&path).unwrap();
     assert!(bytes.starts_with(b"GIF89a"));
     assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 960, "medium by default");
     assert!(!bytes.windows(11).any(|w| w == b"NETSCAPE2.0"), "Loop forever unticked: plays once");
+    let bytes = std::sync::Arc::new(bytes);
+    let frame = lantern_deck_render::gif_frame(&bytes, &Default::default(), 0.27);
+    assert_eq!(frame.map(|(i, _)| i), Some(2), "the first slide holds for 200 ms, followed by two 50 ms transition frames");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

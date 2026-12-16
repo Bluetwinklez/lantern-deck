@@ -289,7 +289,20 @@ impl SlideApp {
             "app.reuseSlidesDialog" => self.pick_and_reuse(p.get("keepFormatting").and_then(Value::as_bool).unwrap_or(false)),
             "app.insertVideoDialog" => self.pick_and_insert("video", "insert.video"),
             "app.saveAsDialog" => self.save_as_dialog("deckcraft"),
-            "app.exportDialog" => self.dialog = Some(dialogs::Dialog::new("export")),
+            "app.exportDialog" => {
+                let mut dialog = dialogs::Dialog::new("export");
+                match p.get("format").and_then(Value::as_str) {
+                    Some("gif") => {
+                        dialog.fields.insert("fmt".into(), "gif".into());
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    Some(format @ ("mp4" | "mov")) if self.services.pick_save.is_some() => {
+                        dialog.fields.insert("fmt".into(), format.into());
+                    }
+                    _ => {}
+                }
+                self.dialog = Some(dialog);
+            }
             "app.pasteSpecial" => self.dialog = Some(dialogs::Dialog::new("pasteSpecial")),
             "app.browseThemeDialog" => {
                 if self.session.active().is_none() {
