@@ -109,7 +109,7 @@ pub fn tool_definitions() -> Vec<Value> {
         tool(
             "save_presentation",
             "Save presentation",
-            "Save the active presentation (.ldeck or .pptx by extension).",
+            "Save the active presentation as .ldeck, .pptx, .potx or .ppsx (by extension). Other formats (odp, pdf, md, rtf, gif) are refused: use export.",
             obj(json!({"path": string("File path (optional when it was opened from a file)")}), &[]),
             false,
         ),

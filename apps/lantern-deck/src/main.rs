@@ -138,11 +138,17 @@ fn services(native_wayland: bool) -> Services {
         })),
         pick_save: Some(Box::new(|name: &str| {
             let dialog = rfd::FileDialog::new().set_file_name(name);
-            let native = name.ends_with(".ldeck");
-            let dialog = if native { dialog.add_filter("Lantern Deck", &["ldeck"]) } else { dialog };
+            let ext = std::path::Path::new(name).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+            // Save As writes presentation files only; the other formats are under Export.
+            let presentation = matches!(ext.as_str(), "ldeck" | "pptx" | "potx" | "ppsx");
+            let dialog = match ext.as_str() {
+                "ldeck" => dialog.add_filter("Lantern Deck", &["ldeck"]),
+                "pptx" | "potx" | "ppsx" => dialog.add_filter("Open XML presentations", &["pptx", "potx", "ppsx"]),
+                _ => dialog,
+            };
             dialog.save_file().map(|mut path| {
-                if native && path.extension().is_none() {
-                    path.set_extension("ldeck");
+                if presentation && path.extension().is_none() {
+                    path.set_extension(&ext);
                 }
                 path.to_string_lossy().into_owned()
             })

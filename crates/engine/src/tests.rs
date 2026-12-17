@@ -7454,6 +7454,46 @@ fn save_to_image_path_is_an_error_not_zip_bytes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Save only writes presentation formats. A lossy extension is refused and leaves the document
+/// dirty with its old path; an unknown or disagreeing `format` is refused; export keeps the
+/// path and the unsaved state.
+#[test]
+fn save_refuses_lossy_and_unknown_formats_and_export_leaves_the_document_alone() {
+    let dir = std::env::temp_dir().join(format!("lantern-deck-save-lossy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new();
+    sample::open_sample(&mut s).unwrap();
+    s.execute("slide.new", &json!({"title": "edit"})).unwrap();
+    let old_path = s.doc().unwrap().path.clone();
+    assert!(s.doc().unwrap().is_dirty());
+    for (cmd, name) in [("file.save", "x.md"), ("file.saveAs", "x.odp"), ("file.save", "x.pdf"), ("file.saveAs", "x.rtf"), ("file.save", "x.gif"), ("file.save", "x.txt")] {
+        let path = dir.join(name).to_string_lossy().to_string();
+        assert!(s.execute(cmd, &json!({"path": path})).is_err(), "{cmd} {name} should fail");
+        assert!(!std::path::Path::new(&path).exists(), "{name} must not be written");
+        assert_eq!(s.doc().unwrap().path, old_path, "{name} must not move the path");
+        assert!(s.doc().unwrap().is_dirty(), "{name} must leave the document dirty");
+    }
+    let bogus = dir.join("bad.pptx").to_string_lossy().to_string();
+    assert!(s.execute("file.save", &json!({"path": bogus, "format": "bogus"})).is_err());
+    assert!(s.execute("file.save", &json!({"path": bogus, "format": "ldeck"})).is_err(), "the extension and format must agree");
+    assert!(!std::path::Path::new(&bogus).exists());
+    assert!(s.doc().unwrap().is_dirty());
+    // Export writes the lossy file without touching the path or the dirty flag.
+    let odp = dir.join("out.odp").to_string_lossy().to_string();
+    s.execute("file.export", &json!({"path": odp})).unwrap();
+    assert!(std::path::Path::new(&odp).exists());
+    assert_eq!(s.doc().unwrap().path, old_path);
+    assert!(s.doc().unwrap().is_dirty());
+    // The presentation formats still save.
+    for name in ["ok.ldeck", "ok.pptx", "ok.potx", "ok.ppsx"] {
+        let path = dir.join(name).to_string_lossy().to_string();
+        s.execute("file.saveAs", &json!({"path": path})).unwrap();
+        assert!(std::path::Path::new(&path).exists(), "{name}");
+    }
+    assert!(!s.doc().unwrap().is_dirty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `shape.connect` glues to a shape inside a group, as PowerPoint does: the connector's
 /// end is set to the grouped shape and follows it when the group moves. The glue was dropped at
 /// once (the end stayed `None`) because rerouting only looked at the slide's top-level shapes,

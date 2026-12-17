@@ -470,7 +470,7 @@ fn convert(args: &[String]) -> Result<(), String> {
     } else if fmt == "gif" {
         s.execute("file.export", &json!({"path": out}))
     } else {
-        s.execute("file.saveAs", &json!({"path": out}))
+        write_output(&mut s, out, fmt)
     };
     r.map_err(|e| e.to_string())?;
     outln!("{out}");
@@ -485,6 +485,17 @@ fn output_format(path: &str) -> Result<&'static str, String> {
         let ext = std::path::Path::new(path).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_else(|| "(none)".into());
         format!("{path}: unsupported output format {ext} (supported: .{})", WRITABLE_EXTENSIONS.join(", ."))
     })
+}
+
+/// Write the open presentation to `path`: Save for the presentation formats (the document's path
+/// moves to the file), Export for everything else (lossy, so the document's path and unsaved
+/// state stay as they were).
+fn write_output(s: &mut Session, path: &str, format: &str) -> lantern_deck_engine::Result<Value> {
+    if matches!(format, "ldeck" | "pptx" | "potx" | "ppsx") {
+        s.execute("file.saveAs", &json!({"path": path}))
+    } else {
+        s.execute("file.export", &json!({"path": path}))
+    }
 }
 
 enum CommandSource {
@@ -594,7 +605,7 @@ fn run(args: &[String]) -> Result<(), String> {
         }
     }
     if let Some(p) = save {
-        s.execute("file.saveAs", &json!({"path": p})).map_err(|e| e.to_string())?;
+        write_output(&mut s, &p, output_format(&p)?).map_err(|e| e.to_string())?;
     }
     if let Some(p) = export {
         export_params["path"] = json!(p);
