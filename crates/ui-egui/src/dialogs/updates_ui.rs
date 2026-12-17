@@ -17,7 +17,8 @@ pub(crate) const NIGHTLY_UPDATES: &str = "Lantern Deck Nightly is updated by Lan
 
 pub(crate) struct Runtime {
     updater: Updater,
-    /// The desktop host turns the check at start on; tests and the web build leave it off.
+    /// The desktop host allows the check at start; tests and the web build leave it off. It runs only
+    /// when the user has also turned on `Prefs::update_check_at_start`.
     enabled: bool,
     check_requested: bool,
     /// The stable self-updater (its feed, cache and records under Stable's folders) is a stable
@@ -61,14 +62,22 @@ pub(crate) fn start_pending_update(app: &mut SlideApp) {
     }
 }
 
+/// Whether the check at start runs: the host allows it (the desktop app) and the user turned it on
+/// in Preferences. Neither alone is enough, so a fresh install makes no network request on its own.
+pub(crate) fn checks_at_start(host_allows: bool, user_enabled: bool) -> bool {
+    host_allows && user_enabled
+}
+
 pub(crate) fn tick(app: &mut SlideApp, ctx: &egui::Context) {
+    // The check at start is the user's choice (Preferences); it is off until they turn it on.
+    let at_start = app.session.prefs.update_check_at_start;
     let rt = &mut app.updates_rt;
     if !rt.stable_services {
         return;
     }
     if std::mem::take(&mut rt.check_requested) {
         rt.updater.check_now();
-    } else if rt.enabled {
+    } else if checks_at_start(rt.enabled, at_start) {
         rt.updater.check_at_start();
     }
     rt.updater.tick(ctx);
@@ -129,6 +138,28 @@ fn answer(rt: &mut Runtime, ctx: &egui::Context, result: DialogResult<CheckChoic
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fresh install makes no network request by itself: the check at start needs the user's
+    /// preference as well as the desktop host, and a manual check does not depend on either.
+    #[test]
+    fn the_check_at_start_is_off_until_the_user_turns_it_on() {
+        let prefs = lantern_deck_engine::Prefs::default();
+        assert!(!prefs.update_check_at_start);
+        assert!(!checks_at_start(true, prefs.update_check_at_start));
+        assert!(!checks_at_start(false, true));
+        assert!(checks_at_start(true, true));
+        // The preference is stored, and an older prefs file without it reads as off.
+        let on = lantern_deck_engine::Prefs { update_check_at_start: true, ..Default::default() };
+        let back: lantern_deck_engine::Prefs = serde_json::from_value(serde_json::to_value(&on).unwrap()).unwrap();
+        assert!(back.update_check_at_start);
+        let old: lantern_deck_engine::Prefs = serde_json::from_str(r#"{"author": "Ann"}"#).unwrap();
+        assert!(!old.update_check_at_start);
+        // Help ▸ Check for Updates still works with it off.
+        let mut app = SlideApp::new(lantern_deck_engine::Session::new(), crate::Services::default());
+        assert!(!app.session.prefs.update_check_at_start);
+        assert!(request_check(&mut app).is_ok() || !app.updates_rt.stable_services);
+        assert!(app.updates_rt.check_requested || !app.updates_rt.stable_services);
+    }
 
     #[test]
     fn an_offered_release_opens_the_prompt() {

@@ -364,6 +364,9 @@ pub struct Prefs {
     /// The unit the rulers, the Format pane and the size dialogs show (Preferences); the deck
     /// itself always stores points.
     pub units: lantern_deck_geom::Unit,
+    /// Look for a newer release when the app starts. Off unless the user turns it on; Help ▸ Check
+    /// for Updates stays available either way.
+    pub update_check_at_start: bool,
 }
 
 impl Default for Prefs {
@@ -388,6 +391,7 @@ impl Default for Prefs {
             undo_limit: 500,
             recovery_minutes: 1.0,
             units: lantern_deck_geom::Unit::Inches,
+            update_check_at_start: false,
         }
     }
 }

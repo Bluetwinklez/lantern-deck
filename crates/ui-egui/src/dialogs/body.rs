@@ -1393,6 +1393,8 @@ fn dlg_preferences(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         ui.radio_value(units, lantern_deck_geom::Unit::Inches, "Inches");
         ui.radio_value(units, lantern_deck_geom::Unit::Centimeters, "Centimeters");
     });
+    // Off by default. Help ▸ Check for Updates works either way.
+    ui.checkbox(&mut app.session.prefs.update_check_at_start, "Check for updates when Lantern Deck starts");
     ui.label(egui::RichText::new("Editing").font(theme::bold(13.0)));
     ui.checkbox(&mut app.session.prefs.smart_guides, "Show smart guides");
     ui.checkbox(&mut app.session.prefs.snap_to_grid, "Snap objects to grid");

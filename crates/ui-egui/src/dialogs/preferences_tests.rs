@@ -69,6 +69,23 @@ fn options_cancel_undoes_the_changes() {
     assert!(h.state().dialog.is_none(), "and the dialog closes");
 }
 
+/// Preferences offers the check for updates at start, off until the user turns it on, and Cancel
+/// puts it back.
+#[test]
+fn options_offer_the_update_check_off_by_default() {
+    let mut h = harness();
+    assert!(!h.state().session.prefs.update_check_at_start, "off in a fresh install");
+    open_options(&mut h);
+
+    h.query_by_label("Check for updates when Lantern Deck starts").expect("the checkbox is there").click();
+    h.run_steps(2);
+    assert!(h.state().session.prefs.update_check_at_start, "the change applies as it is made");
+
+    h.query_by_label("Cancel").expect("the Cancel button is there").click();
+    h.run_steps(2);
+    assert!(!h.state().session.prefs.update_check_at_start, "Cancel restores the setting");
+}
+
 /// Every Editing setting and the name field go back on Cancel, not only the first checkbox: a
 /// reporter who changed a different control and saw Cancel do nothing has the same answer.
 #[test]

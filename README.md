@@ -8,6 +8,11 @@ Install it from [Lantern](https://github.com/Bluetwinklez/lantern), which keeps 
 `lantern-deck-<version>-windows-x64.msi` from [Releases](https://github.com/Bluetwinklez/lantern-deck/releases)
 and check it against `SHA256SUMS.txt`.
 
+## Updates and network use
+
+Lantern Deck does not check for updates by itself. It looks for a newer release only when you choose
+Help > Check for Updates, or turn on "Check for updates when Lantern Deck starts" in Preferences (off by default).
+
 ## Origin and licence
 
 This is a modified version of an open-source project, licensed MIT OR Apache-2.0
