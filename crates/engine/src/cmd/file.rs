@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.recovery.save", "Save AutoRecover Information", [], None, "{} → {written}", has_doc, recovery_save),
         cmd!(query "file.recovery.list", "Recovered Presentations", [], None, "{} → [{uid, path, title, saved}]", always, recovery_list),
         cmd!(noundo "file.recovery.open", "Open Recovered Presentations", [], None, "{} → {opened: [document index]}", always, recovery_open),
-        cmd!(noundo "file.recovery.discard", "Discard Recovered Presentations", [], None, "{uid?: one entry (else all)}", always, recovery_discard),
+        cmd!(noundo "file.recovery.discard", "Discard Recovered Presentations", [], None, "{uid?: one entry (else the open presentations only)}", always, recovery_discard),
         cmd!(noundo "file.revert", "Revert", [], None, "{}", has_doc, revert),
         cmd!(noundo "window.next", "Next Window", ["Window"], Some("Cmd+`"), "{index?}", has_doc, next_window),
     ]
@@ -927,7 +927,10 @@ fn recovery_open(s: &mut Session, _p: &Value) -> Result<Value> {
 
 fn recovery_discard(s: &mut Session, p: &Value) -> Result<Value> {
     recovery_dir(s)?;
-    s.discard_recovery(p.get("uid").and_then(Value::as_u64));
+    match p.get("uid").and_then(Value::as_u64) {
+        Some(uid) => s.discard_recovery(Some(uid)),
+        None => s.discard_session_recovery(),
+    }
     ok()
 }
 

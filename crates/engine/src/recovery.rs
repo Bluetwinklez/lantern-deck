@@ -138,12 +138,27 @@ pub fn discard(dir: &Path, uid: u64) {
     let _ = std::fs::remove_file(m);
 }
 
+/// Whether the entry `uid` belongs to another instance that is still running (its owner lock is
+/// held): that instance's unsaved work must survive this one quitting.
+fn held_by_other_instance(dir: &Path, uid: u64) -> bool {
+    let (_, meta) = files(dir, uid);
+    let owner = read_regular(&meta, MAX_META_BYTES)
+        .and_then(|t| serde_json::from_slice::<Value>(&t).ok())
+        .and_then(|m| m.get("owner").and_then(Value::as_u64));
+    owner.is_some_and(|o| o != instance_id() && owner_alive(dir, o))
+}
+
+/// Remove one entry, or every entry (`None`), except those another running instance owns.
 pub(crate) fn discard_entries(dir: &Path, uid: Option<u64>) {
     if let Some(uid) = uid {
-        discard(dir, uid);
+        if !held_by_other_instance(dir, uid) {
+            discard(dir, uid);
+        }
     } else {
         for (uid, _) in list(dir) {
-            discard(dir, uid);
+            if !held_by_other_instance(dir, uid) {
+                discard(dir, uid);
+            }
         }
     }
 }
@@ -421,6 +436,50 @@ mod tests {
         open(&mut s3, &dir).unwrap();
         assert!(s3.documents().iter().any(|d| d.uid == uid && d.title().starts_with("Theirs")));
         assert!(!lock_path(&dir, other).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Don't Save" on quit discards only this session's entries: another running instance's
+    /// entries (owner lock held) and leftovers of a crashed one stay on disk.
+    #[test]
+    fn discarding_a_session_leaves_other_instances_and_leftovers() {
+        let dir = temp("recovery-discard");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut a = Session::new();
+        a.recovery_dir = Some(dir.clone());
+        a.execute("file.new", &json!({})).unwrap();
+        a.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        assert_eq!(save(&a, &dir).unwrap(), 1);
+        let mine = a.doc().unwrap().uid;
+        let bytes = lantern_deck_format::save(&a.doc().unwrap().doc).unwrap();
+        // Another running instance (lock held) with an entry.
+        let other = instance_id() ^ (1 << 40);
+        let lock = File::create(lock_path(&dir, other)).unwrap();
+        lock.try_lock().unwrap();
+        let theirs = other + 5;
+        let (d, m) = files(&dir, theirs);
+        std::fs::write(&d, &bytes).unwrap();
+        std::fs::write(&m, json!({"title": "Theirs", "owner": other}).to_string()).unwrap();
+        // A crashed instance's leftover (no lock).
+        let dead = instance_id() ^ (1 << 41);
+        let left = dead + 9;
+        let (d, m) = files(&dir, left);
+        std::fs::write(&d, &bytes).unwrap();
+        std::fs::write(&m, json!({"title": "Left", "owner": dead}).to_string()).unwrap();
+
+        a.execute("file.recovery.discard", &json!({})).unwrap();
+        let uids: Vec<u64> = list(&dir).iter().map(|e| e.0).collect();
+        assert!(!uids.contains(&mine), "this session's entry is removed: {uids:?}");
+        assert!(uids.contains(&theirs), "a running instance's entry stays: {uids:?}");
+        assert!(uids.contains(&left), "a crash leftover stays: {uids:?}");
+        // Even asked for by uid, or for "all", a running instance's entry is not removed.
+        a.execute("file.recovery.discard", &json!({"uid": theirs})).unwrap();
+        discard_entries(&dir, None);
+        let uids: Vec<u64> = list(&dir).iter().map(|e| e.0).collect();
+        assert!(uids.contains(&theirs));
+        assert!(!uids.contains(&left));
+        lock.unlock().unwrap();
+        drop(lock);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

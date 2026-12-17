@@ -643,6 +643,13 @@ impl Session {
         }
         recovery::discard_entries(dir, uid);
     }
+    /// Remove the recovery entries of this session's presentations only. Entries of other running
+    /// instances, and crash leftovers this session didn't reopen, stay on disk.
+    pub fn discard_session_recovery(&self) {
+        for uid in self.documents().iter().map(|d| d.uid) {
+            self.discard_recovery(Some(uid));
+        }
+    }
 
     /// The point type Edit Points remembers names a shape of the active document, and another
     /// document can have a shape with the same id: a change of active document forgets it.
