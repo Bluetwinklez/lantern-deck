@@ -518,4 +518,7 @@ mod inbox_tests;
 mod host_save_tests;
 
 #[cfg(test)]
+mod legacy_save_tests;
+
+#[cfg(test)]
 mod tests;

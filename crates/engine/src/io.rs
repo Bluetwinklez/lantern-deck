@@ -41,6 +41,32 @@ pub fn write_file_new(path: &str, bytes: &[u8]) -> Result<(), String> {
     write_file_inner(path, bytes, false)
 }
 
+/// Make `bytes` appear at `target` only if nothing is there yet. `tmp` is the finished temporary
+/// copy: it is hard-linked into place, which is atomic and never replaces. Where hard links aren't
+/// available (FAT32/exFAT sticks, many network shares) `target` is created exclusively and written
+/// directly instead. `link` is the hard-link call, so tests can refuse it.
+#[cfg(not(target_arch = "wasm32"))]
+fn publish_new(
+    tmp: &std::path::Path,
+    target: &std::path::Path,
+    bytes: &[u8],
+    link: impl Fn(&std::path::Path, &std::path::Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    match link(tmp, target) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => {
+            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(target)?;
+            if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+                drop(file);
+                let _ = std::fs::remove_file(target);
+                return Err(e);
+            }
+            Ok(())
+        }
+    }
+}
 #[cfg(not(target_arch = "wasm32"))]
 fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), String> {
     use std::io::Write;
@@ -70,7 +96,9 @@ fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), Strin
     }
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    let result = written.and_then(|()| if replace { std::fs::rename(&tmp, &target_path) } else { std::fs::hard_link(&tmp, &target_path) });
+    let result = written.and_then(|()| {
+        if replace { std::fs::rename(&tmp, &target_path) } else { publish_new(&tmp, &target_path, bytes, |a, b| std::fs::hard_link(a, b)) }
+    });
     if !replace || result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
@@ -151,6 +179,32 @@ mod tests {
         let _ = std::fs::remove_file(&file);
     }
 
+    #[test]
+    fn write_file_new_falls_back_when_hard_links_are_refused() {
+        let dir = std::env::temp_dir().join(format!("lantern_deck_io_nolink_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = dir.join("tmp.saving");
+        let target = dir.join("new.ldeck");
+        std::fs::write(&tmp, b"payload").unwrap();
+        // A file system without hard links (FAT32, exFAT, many shares): the destination is created directly.
+        let refuse = |_: &std::path::Path, _: &std::path::Path| Err(std::io::Error::from(std::io::ErrorKind::Unsupported));
+        publish_new(&tmp, &target, b"payload", refuse).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"payload");
+        // An existing destination is still never replaced, with or without hard links.
+        let err = publish_new(&tmp, &target, b"other", refuse).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        let err = publish_new(&tmp, &target, b"other", |a, b| std::fs::hard_link(a, b)).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"payload");
+        // The ordinary path publishes and leaves no temporary file.
+        let fresh = dir.join("fresh.ldeck");
+        write_file_new(fresh.to_str().unwrap(), b"abc").unwrap();
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"abc");
+        assert!(write_file_new(fresh.to_str().unwrap(), b"zzz").is_err());
+        assert_eq!(std::fs::read(&fresh).unwrap(), b"abc");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn write_file_to_the_write_root_itself_creates_no_sibling_outside_it() {
         let base = std::env::temp_dir().join(format!("lantern_deck_io_root_test_{}", std::process::id()));

@@ -542,14 +542,49 @@ impl SlideApp {
     }
 
     fn save_now(&mut self) {
+        self.save_now_with(false);
+    }
+
+    /// The `.ldeck` file a legacy-named presentation's Save would move to, when that file exists
+    /// already: replacing it is the user's call.
+    pub(super) fn legacy_save_conflict(&self) -> Option<String> {
+        let path = self.session.active()?.path.as_deref()?;
+        let target = lantern_deck_engine::cmd::file::migrated_native_path(path)?;
+        std::path::Path::new(&target).exists().then_some(target)
+    }
+
+    /// Ask whether to replace `target` (the Save Conflict dialog); the answer carries on with `after`.
+    pub(super) fn ask_save_conflict(&mut self, target: &str, after: super::background::AfterSave) {
+        let mut dialog = dialogs::Dialog::new("saveConflict");
+        dialog.params = json!({"path": target});
+        dialog.fields.insert("after".into(), after.name().into());
+        self.dialog = Some(dialog);
+    }
+
+    /// Save over the `.ldeck` file next to a legacy-named presentation, after the user said to.
+    pub(crate) fn save_replacing_sibling(&mut self, after: super::background::AfterSave) {
+        if self.background_enabled() {
+            let _ = self.begin_file_write("file.save", json!({"overwrite": true}), after, None);
+        } else {
+            self.save_now_with(true);
+        }
+    }
+
+    fn save_now_with(&mut self, overwrite: bool) {
         if self.services.host_save.is_some() {
             let _ = self.save_to_host(None);
             return;
         }
+        if !overwrite && let Some(target) = self.legacy_save_conflict() {
+            self.ask_save_conflict(&target, super::background::AfterSave::Stay);
+            return;
+        }
         if let Some(path) = self.session.active().and_then(|d| d.path.clone()) {
-            match self.session.execute("file.save", &json!({})) {
+            match self.session.execute("file.save", &json!({"overwrite": overwrite})) {
                 Ok(result) => {
                     if let Some(saved) = result.get("path").and_then(Value::as_str).filter(|saved| *saved != path.as_str()) {
+                        // A legacy file saved under its new name: the new entry takes the old one's place.
+                        self.forget_recent(&path);
                         self.recent_checked.remove(saved);
                         self.invalidate_recent_probe(saved);
                         self.ui.recent.retain(|p| p.as_str() != saved);

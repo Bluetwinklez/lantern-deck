@@ -12,6 +12,24 @@ pub(crate) enum AfterSave {
     Quit,
 }
 
+impl AfterSave {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            AfterSave::Stay => "stay",
+            AfterSave::Close => "close",
+            AfterSave::Quit => "quit",
+        }
+    }
+
+    pub(crate) fn from_name(name: &str) -> Self {
+        match name {
+            "close" => AfterSave::Close,
+            "quit" => AfterSave::Quit,
+            _ => AfterSave::Stay,
+        }
+    }
+}
+
 struct WriteJob {
     rx: Receiver<Result<Value, String>>,
     uid: u64,
@@ -165,6 +183,15 @@ impl SlideApp {
     }
 
     pub(super) fn begin_file_write(&mut self, id: &str, params: Value, after: AfterSave, preview: Option<PathBuf>) -> Result<Value, String> {
+        // A legacy-named file whose `.ldeck` sibling exists: ask before replacing it.
+        if id == "file.save"
+            && params.get("path").is_none()
+            && !params.get("overwrite").and_then(Value::as_bool).unwrap_or(false)
+            && let Some(target) = self.legacy_save_conflict()
+        {
+            self.ask_save_conflict(&target, after);
+            return Ok(json!({"conflict": target}));
+        }
         let result = self.try_file_write(id, params, after, preview.clone());
         if let Err(e) = &result {
             if let Some(path) = preview {
@@ -279,15 +306,20 @@ impl SlideApp {
             }
             return;
         }
-        if !file::finish_snapshot_save(&mut self.session, job.uid, job.revision, path.to_owned(), &job.id, job.params) {
-            self.set_status(format!("Saved an earlier revision to {path}"));
-            return;
-        }
+        let finished = file::finish_snapshot_save(&mut self.session, job.uid, job.revision, path.to_owned(), &job.id, job.params);
         if job.id == "file.saveAs" || path != job.path {
+            // A legacy file saved under its new name: the new entry takes the old one's place.
+            if job.id == "file.save" && path != job.path {
+                self.forget_recent(&job.path);
+            }
             self.recent_checked.remove(path);
             self.invalidate_recent_probe(path);
             self.ui.recent.retain(|p| p.as_str() != path);
             self.ui.recent.insert(0, path.to_owned());
+        }
+        if !finished {
+            self.set_status(format!("Saved an earlier revision to {path}"));
+            return;
         }
         if job.id == "file.save" && path == job.path {
             self.set_status("Saved");

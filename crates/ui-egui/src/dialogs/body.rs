@@ -36,6 +36,7 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "narrationSetup" => dlg_narration_setup(app, ui),
         "quit" => dlg_quit(app, ui, d),
         "close" => dlg_close(app, ui, d),
+        "saveConflict" => dlg_save_conflict(app, ui, d),
         "zoom" => zoom_dialog(app, ui, d),
         "comment" => dlg_comment(app, ui, d),
         "bullets" => dlg_bullets(app, ui, d),
@@ -386,6 +387,38 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 if app.session.active().is_some_and(|doc| Some(doc.uid) == uid && (web || !doc.is_dirty())) {
                     let _ = app.run_immediate("file.close", json!({}));
                 }
+                done = true;
+            }
+            if ui.add(egui::Button::new("Cancel").min_size(vec2(72.0, 24.0))).clicked() {
+                done = true;
+            }
+        });
+    });
+    done
+}
+
+/// Save of a presentation with a legacy file name, whose `.ldeck` sibling already exists: replace
+/// that file, open it instead, or cancel.
+fn dlg_save_conflict(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+    let target = d.params.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let after = crate::app::background::AfterSave::from_name(d.fields.get("after").map(String::as_str).unwrap_or_default());
+    let name = std::path::Path::new(&target).file_name().map_or_else(|| target.clone(), |n| n.to_string_lossy().into_owned());
+    ui.set_max_width(420.0);
+    ui.label(egui::RichText::new(format!("“{name}” already exists.")).strong());
+    ui.label("This presentation is in an older file format, and saving it uses that name. Replace the existing file, or open it instead?");
+    ui.add_space(8.0);
+    let mut done = false;
+    ui.horizontal(|ui| {
+        if ui.add(egui::Button::new("Open Existing").min_size(vec2(100.0, 24.0))).clicked() {
+            app.open_path_in_background(&target);
+            done = true;
+            return;
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let t = Tokens::get(ui.ctx());
+            let replace = ui.add(egui::Button::new(egui::RichText::new("Replace").color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
+            if replace.clicked() {
+                app.save_replacing_sibling(after);
                 done = true;
             }
             if ui.add(egui::Button::new("Cancel").min_size(vec2(72.0, 24.0))).clicked() {

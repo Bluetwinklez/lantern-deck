@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             adopt
         ),
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: ldeck|pptx|potx|ppsx}", has_doc, save),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: ldeck|pptx|potx|ppsx, overwrite?: bool}", has_doc, save),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?: ldeck|pptx|potx|ppsx}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: ldeck|pptx} → {data: base64}", has_doc, save_bytes_cmd),
@@ -556,9 +556,17 @@ pub fn mark_saved(s: &mut Session, path: Option<String>) -> Result<()> {
     Ok(())
 }
 
-/// Complete a background save only if the captured document revision still exists.
+/// Complete a background save. When the document is still at the captured `revision` it is marked
+/// saved and `true` is returned. When it changed while the file was being written, the file is
+/// the document's all the same (a Save As to a new name, or a legacy file moved to its `.ldeck`
+/// name, must not leave the document pointing at the old name): its path becomes `path`, it stays
+/// unsaved, and `false` is returned.
 pub fn finish_snapshot_save(s: &mut Session, uid: u64, revision: u64, path: String, id: &str, params: Value) -> bool {
-    let Some(st) = s.active_or_inactive_mut(uid).filter(|st| st.revision == revision) else { return false };
+    let Some(st) = s.active_or_inactive_mut(uid) else { return false };
+    if st.revision != revision {
+        st.path = Some(path);
+        return false;
+    }
     st.saved_doc = st.doc.clone();
     st.path = Some(path);
     st.revision += 1;
@@ -582,11 +590,23 @@ pub fn migrated_native_path(path: &str) -> Option<String> {
         .then(|| std::path::Path::new(path).with_extension(lantern_deck_format::EXTENSION).to_string_lossy().into_owned())
 }
 
-fn write_native_file(path: &str, bytes: &[u8]) -> Result<Value> {
-    if let Some(new_path) = migrated_native_path(path) {
+/// Write native bytes. A plain Save of a file with a legacy name (`migrate`) goes to its `.ldeck`
+/// sibling: a new file is published without replacing anything, and when the sibling exists the
+/// save is refused unless `overwrite` says to replace it. An explicit path is honoured as given.
+fn write_native_file(path: &str, bytes: &[u8], migrate: bool, overwrite: bool) -> Result<Value> {
+    if migrate && let Some(new_path) = migrated_native_path(path) {
         crate::file_access::check_write(path).map_err(EngineError::Other)?;
-        crate::io::write_file_new(&new_path, bytes)
-            .map_err(|e| EngineError::Other(format!("Couldn't save as {new_path}. Choose a destination with Save As. {e}")))?;
+        if std::path::Path::new(&new_path).exists() {
+            if !overwrite {
+                return Err(EngineError::Other(format!(
+                    "{new_path} already exists. Save again to replace it, open it instead, or choose another destination with Save As."
+                )));
+            }
+            write_file(&new_path, bytes)?;
+        } else {
+            crate::io::write_file_new(&new_path, bytes)
+                .map_err(|e| EngineError::Other(format!("Couldn't save as {new_path}. Choose a destination with Save As. {e}")))?;
+        }
         return Ok(json!({"path": new_path, "bytes": bytes.len()}));
     }
     write_file(path, bytes)?;
@@ -650,7 +670,7 @@ pub fn save_snapshot(doc: &Presentation, path: &str, p: &Value) -> Result<Value>
     let format = save_format_for(path, str_param(p, "format"))?;
     let bytes = save_bytes(doc, format)?;
     if native_output_format(format) {
-        return write_native_file(path, &bytes);
+        return write_native_file(path, &bytes, str_param(p, "path").is_none(), bool_or(p, "overwrite", false));
     }
     write_file(path, &bytes)?;
     Ok(json!({"path": path, "bytes": bytes.len()}))
@@ -815,7 +835,7 @@ pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
-        format if native_output_format(format) => write_native_file(&path, &save_bytes(doc, format)?),
+        format if native_output_format(format) => write_native_file(&path, &save_bytes(doc, format)?, false, false),
         "pptx" | "potx" | "ppsx" | "odp" | "outline" | "txt" | "rtf" => {
             let bytes = save_bytes(doc, format)?;
             write_file(&path, &bytes)?;
@@ -1030,6 +1050,59 @@ mod tests {
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn saving_a_legacy_file_again_replaces_its_sibling_only_when_asked() {
+        let legacy = include_bytes!("../../../format/tests/golden/deck.deckcraft");
+        let dir = scratch("legacy-twice");
+        let old = dir.join("old.deckcraft");
+        let new = dir.join("old.ldeck");
+        let (old_path, new_path) = (old.to_str().unwrap(), new.to_str().unwrap());
+        std::fs::write(&old, legacy).unwrap();
+        let mut session = Session::new();
+        session.execute("file.open", &json!({"path": old_path})).unwrap();
+        session.execute("slide.new", &json!({})).unwrap();
+        // The first save migrates; reopening the old file from Recent and saving again meets the sibling.
+        assert_eq!(session.execute("file.save", &json!({})).unwrap()["path"], new_path);
+        let migrated = std::fs::read(&new).unwrap();
+        session.execute("file.close", &json!({})).unwrap();
+        session.execute("file.open", &json!({"path": old_path})).unwrap();
+        session.execute("slide.new", &json!({})).unwrap();
+        session.execute("slide.new", &json!({})).unwrap();
+        let refused = session.execute("file.save", &json!({})).unwrap_err().to_string();
+        assert!(refused.contains("already exists"), "{refused}");
+        assert!(session.active().unwrap().is_dirty());
+        assert_eq!(session.active().unwrap().path.as_deref(), Some(old_path));
+        assert_eq!(std::fs::read(&new).unwrap(), migrated, "nothing was replaced");
+        // Told to replace it, the save goes through and the document now lives at the new name.
+        let result = session.execute("file.save", &json!({"overwrite": true})).unwrap();
+        assert_eq!(result["path"], new_path);
+        assert_ne!(std::fs::read(&new).unwrap(), migrated);
+        assert!(!session.active().unwrap().is_dirty());
+        assert_eq!(session.active().unwrap().path.as_deref(), Some(new_path));
+        assert_eq!(std::fs::read(&old).unwrap().as_slice(), legacy, "the legacy file is never touched");
+        let reopened = read_presentation_file(new_path).unwrap();
+        assert_eq!(reopened.doc.slides.len(), session.active().unwrap().doc.slides.len());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_explicit_legacy_save_as_is_written_where_it_was_asked() {
+        let dir = scratch("legacy-save-as");
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({})).unwrap();
+        let other = dir.join("other.deckcraft");
+        let result = session.execute("file.saveAs", &json!({"path": other.to_str().unwrap()})).unwrap();
+        assert_eq!(result["path"], other.to_str().unwrap());
+        assert!(other.exists() && !dir.join("other.ldeck").exists());
+        // Even when the .ldeck sibling exists, an explicit name is the one written.
+        std::fs::write(dir.join("other.ldeck"), b"sibling").unwrap();
+        session.execute("slide.new", &json!({})).unwrap();
+        session.execute("file.saveAs", &json!({"path": other.to_str().unwrap()})).unwrap();
+        assert_eq!(std::fs::read(dir.join("other.ldeck")).unwrap(), b"sibling");
+        assert!(read_presentation_file(other.to_str().unwrap()).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
@@ -1037,7 +1110,7 @@ mod snapshot_save_tests {
     use super::*;
 
     #[test]
-    fn save_completion_updates_only_the_matching_document_revision() {
+    fn save_completion_marks_saved_only_for_the_matching_revision_but_always_moves_the_path() {
         let mut session = Session::with_new();
         session.execute("slide.new", &json!({})).unwrap();
         let st = session.active().unwrap();
@@ -1046,7 +1119,8 @@ mod snapshot_save_tests {
         assert!(!finish_snapshot_save(&mut session, uid, revision, "older.deckcraft".into(), "file.saveAs", json!({})));
         let st = session.active().unwrap();
         assert!(st.is_dirty());
-        assert!(st.path.is_none());
+        // The file was written, so the document points at it, but it stays unsaved: the next Save finds it.
+        assert_eq!(st.path.as_deref(), Some("older.deckcraft"));
 
         let current = st.revision;
         session.execute("file.new", &json!({})).unwrap();
