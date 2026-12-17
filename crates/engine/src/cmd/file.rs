@@ -902,7 +902,10 @@ mod color_at_tests;
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-    use super::{parse_slide_range, write_file};
+    use serde_json::json;
+
+    use super::{parse_slide_range, read_presentation_file, write_file};
+    use crate::Session;
 
     #[test]
     fn broad_and_repeated_slide_ranges_expand_once() {

@@ -17,7 +17,7 @@ nothing below L6 uses egui, eframe, winit or rfd.
 |---|---|---|
 | L0 | `geom`, `color` | EMU/pt units, transforms, ~180 preset shape generators re-derived from ECMA-376, adjust handles, hit testing; RGB/HSL and DrawingML colour transforms |
 | L1 | `model`, `fonts` | Presentation, masters, layouts, slides, shapes, text, themes, tables, charts, transitions, animations, placeholder inheritance (`resolve`); font database (lantern-fonts + system) with metric-compatible substitutes for Office fonts (Carlito for Calibri, Caladea for Cambria, Liberation for Arial/Times) |
-| L2 | `text`, `anim`, `format`, `media` | Shaping (HarfRust), UAX #9 bidi, UAX #14 line breaking, autofit, caret hit testing; per-shape animation state over time, the show state machine, transition frame layouts, Morph matching; `.deckcraft` (zip + JSON + media) and outline text; media probing, decoding, mixer and clock (MP4/MOV, MKV/WebM and Ogg demuxers from lantern-media and the Opus decoder from lantern-audio, the H.264, HEVC, VP9 and AV1 decoders from lantern-video, all in lantern-libs) |
+| L2 | `text`, `anim`, `format`, `media` | Shaping (HarfRust), UAX #9 bidi, UAX #14 line breaking, autofit, caret hit testing; per-shape animation state over time, the show state machine, transition frame layouts, Morph matching; `.ldeck` (zip + JSON + media) and outline text; media probing, decoding, mixer and clock (MP4/MOV, MKV/WebM and Ogg demuxers from lantern-media and the Opus decoder from lantern-audio, the H.264, HEVC, VP9 and AV1 decoders from lantern-video, all in lantern-libs) |
 | L3 | `render`, `pptx`, `ppt` | `vello_cpu` raster of slides, masters and layouts (fills, outlines, effects, pictures, tables, charts, Morph frames); PPTX import/export from ECMA-376; PowerPoint 97–2003 import from [MS-PPT], [MS-ODRAW] and [MS-CFB] |
 | L4 | `pdf` | App-owned export layout and rendering through the shared `lantern-pdfkit` writer |
 | L5 | `engine` | Sessions, documents, selection, undo history on shared slide snapshots, the command registry (320 commands in `cmd/*`), pointer tools, keys, AutoRecover, the panic guard (`guard.rs`) |
@@ -72,7 +72,7 @@ overlays an invisible real-text layer with embedded font subsets.
 - **Native** (`crates/format`): zip with `mimetype`, `presentation.json`, `media/<id>` and
   `chart-parts/<index>`. Chart relationships and payload references stay in the manifest; binary
   chart parts use bounded ZIP reads and share the media byte/item budgets. Earlier inline chart
-  bytes still load and migrate on save; `.slidecraft` files from before the rename still open.
+  bytes still load. Legacy `.deckcraft` and `.slidecraft` files save to a new `.ldeck` sibling.
 - Formats and their gaps: [file-format-parity.md](file-format-parity.md).
 
 ## Quality gates

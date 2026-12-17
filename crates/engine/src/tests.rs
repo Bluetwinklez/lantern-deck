@@ -5893,7 +5893,7 @@ fn three_d_reset_and_flat_shapes_drop_the_xml() {
 fn background_loads_are_adopted_through_a_command() {
     let mut src = Session::with_new();
     src.execute("slide.new", &json!({})).unwrap();
-    let path = std::env::temp_dir().join(format!("lantern-deck-adopt-{}.deckcraft", std::process::id()));
+    let path = std::env::temp_dir().join(format!("lantern-deck-adopt-{}.ldeck", std::process::id()));
     let path = path.to_string_lossy().to_string();
     src.execute("file.saveAs", &json!({"path": path})).unwrap();
 
