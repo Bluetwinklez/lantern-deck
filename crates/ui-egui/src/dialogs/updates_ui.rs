@@ -157,10 +157,19 @@ mod tests {
         let old: lantern_deck_engine::Prefs = serde_json::from_str(r#"{"author": "Ann"}"#).unwrap();
         assert!(!old.update_check_at_start);
         // Help ▸ Check for Updates still works with it off.
-        let mut app = SlideApp::new(lantern_deck_engine::Session::new(), crate::Services::default());
+        let root = records_dir("manual");
+        let paths = lantern_update::Paths::under(&root);
+        let (mut app, _keep_check_pending) = app_with_records(&root, paths);
         assert!(!app.session.prefs.update_check_at_start);
-        assert!(request_check(&mut app).is_ok() || !app.updates_rt.stable_services);
-        assert!(app.updates_rt.check_requested || !app.updates_rt.stable_services);
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        frame(&mut app, &ctx);
+        assert_eq!(app.updates_rt.updater.status(), &Status::Idle);
+        request_check(&mut app).unwrap();
+        frame(&mut app, &ctx);
+        assert_eq!(app.updates_rt.updater.status(), &Status::Checking);
+        assert!(app.framework_dialogs.is_open::<UpdateCheckDialog>());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -187,8 +196,7 @@ mod tests {
     }
 
     /// An app whose updater keeps its outcome records under `root`, reads no launcher choice and
-    /// asks no server, with the check at start turned on. Keep the release check pending until
-    /// the tests have exercised the previous installation's report.
+    /// uses a local release source. Keep the check pending while the tests inspect the dialog.
     fn app_with_records(root: &std::path::Path, paths: lantern_update::Paths) -> (SlideApp, mpsc::Sender<()>) {
         let (keep_check_pending, check) = mpsc::channel::<()>();
         let check = Mutex::new(check);
@@ -201,7 +209,6 @@ mod tests {
                 Ok(None)
             }));
         app.enable_update_checks();
-        app.session.prefs.update_check_at_start = true;
         (app, keep_check_pending)
     }
 
@@ -279,6 +286,7 @@ mod tests {
         let paths = lantern_update::Paths::under(&root);
         write_update_record(&paths.data.join("self-update-done.txt"), VERSION);
         let (mut app, _keep_check_pending) = app_with_records(&root, paths);
+        app.session.prefs.update_check_at_start = true;
         let ctx = egui::Context::default();
         crate::framework::install_headless(&ctx);
         wait_for_update_report(&mut app, &ctx);
@@ -299,6 +307,7 @@ mod tests {
         let paths = lantern_update::Paths::under(&root);
         write_update_record(&paths.logs().join("self-update-error.txt"), "the disk is full");
         let (mut app, _keep_check_pending) = app_with_records(&root, paths);
+        app.session.prefs.update_check_at_start = true;
         let ctx = egui::Context::default();
         crate::framework::install_headless(&ctx);
         wait_for_update_report(&mut app, &ctx);
