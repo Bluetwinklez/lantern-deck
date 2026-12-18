@@ -2,7 +2,7 @@ use super::{SlideApp, json};
 use crate::control;
 
 impl SlideApp {
-    /// Drain pending control requests, executing ordinary requests and admitting screenshots for
+    /// Drain pending control requests, executing ordinary requests and admitting background work for
     /// later saving and reply.
     pub(super) fn drain_control(&mut self, ctx: &egui::Context) {
         let Some(rx) = self.control_rx.take() else { return };
@@ -23,6 +23,7 @@ impl SlideApp {
                         let _ = reply.send(json!({"ok": false, "error": e}));
                     }
                 }
+                control::Outcome::Deferred => {}
             }
             if self.session.active().map(|d| d.revision) != revision {
                 self.note_application_edit(ctx);

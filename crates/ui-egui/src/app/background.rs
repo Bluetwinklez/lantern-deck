@@ -1,8 +1,9 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{SlideApp, Value, json};
+use crate::control::{ControlResponse, response};
 use lantern_deck_engine::cmd::file;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::Duration;
 
 #[derive(Clone, Copy)]
@@ -39,6 +40,7 @@ struct WriteJob {
     params: Value,
     after: AfterSave,
     preview: Option<PathBuf>,
+    reply: Option<Sender<ControlResponse>>,
 }
 
 #[derive(Default)]
@@ -192,20 +194,63 @@ impl SlideApp {
             self.ask_save_conflict(&target, after);
             return Ok(json!({"conflict": target}));
         }
-        let result = self.try_file_write(id, params, after, preview.clone());
+        let result = self.try_file_write(id, params, after, preview.clone(), None);
         if let Err(e) = &result {
             if let Some(path) = preview {
                 self.print_previews.discard(&path);
             }
             self.set_status(e.clone());
         }
-        result
+        result.map(|()| json!({"pending": true}))
     }
 
-    fn try_file_write(&mut self, id: &str, params: Value, after: AfterSave, preview: Option<PathBuf>) -> Result<Value, String> {
+    /// Start a protocol write with the engine's overwrite policy. In particular, an existing
+    /// legacy-save sibling is an error from the worker, without opening a confirmation dialog.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn begin_control_write(
+        &mut self,
+        id: &str,
+        params: Value,
+        reply: Sender<ControlResponse>,
+    ) -> Result<Option<Value>, String> {
+        if self.file_write_pending() {
+            return Err("A file is still being written".into());
+        }
+        let (id, params) = if id == "file.save" && params.get("path").and_then(Value::as_str).is_none() {
+            if self.services.host_save.is_some() && params.get("path").is_none() {
+                return self.run_immediate(id, params).map(Some);
+            }
+            let st = self.session.doc().map_err(|e| e.to_string())?;
+            if st.path.is_none() {
+                if self.services.pick_save.is_none() && (self.services.host_save.is_some() || self.services.download.is_some()) {
+                    return self.run_immediate(id, params).map(Some);
+                }
+                let Some(path) = self.pick_save_path("ldeck") else { return Ok(Some(json!({"needsPath": true}))) };
+                ("file.saveAs", json!({"path": path}))
+            } else {
+                (id, params)
+            }
+        } else {
+            (id, params)
+        };
+        let result = self.try_file_write(id, params, AfterSave::Stay, None, Some(reply));
+        if let Err(e) = &result {
+            self.set_status(e.clone());
+        }
+        result.map(|()| None)
+    }
+
+    fn try_file_write(
+        &mut self,
+        id: &str,
+        params: Value,
+        after: AfterSave,
+        preview: Option<PathBuf>,
+        reply: Option<Sender<ControlResponse>>,
+    ) -> Result<(), String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (id, params, after, preview);
+            let _ = (id, params, after, preview, reply);
             Err("Background file writes are unavailable in this window".into())
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -232,16 +277,20 @@ impl SlideApp {
             })
             .map_err(|e| format!("Couldn't start writing {path}: {e}"))?;
             self.background.write_generation = self.background.write_generation.wrapping_add(1);
-            self.background.write = Some(WriteJob { rx, uid, revision, id: id.into(), path, params, after, preview });
-            Ok(json!({"pending": true}))
+            self.background.write = Some(WriteJob { rx, uid, revision, id: id.into(), path, params, after, preview, reply });
+            Ok(())
         }
     }
 
-    pub(super) fn choose_save_path(&mut self, format: &str, after: AfterSave) {
-        let Some(st) = self.session.active() else { return };
+    fn pick_save_path(&mut self, format: &str) -> Option<String> {
+        let st = self.session.active()?;
         let ext = if format == "pptx" { "pptx" } else { "ldeck" };
         let name = format!("{}.{ext}", st.title());
-        if let Some(path) = self.services.pick_save.as_mut().and_then(|pick| pick(&name)) {
+        self.services.pick_save.as_mut().and_then(|pick| pick(&name))
+    }
+
+    pub(super) fn choose_save_path(&mut self, format: &str, after: AfterSave) {
+        if let Some(path) = self.pick_save_path(format) {
             let _ = self.begin_file_write("file.saveAs", json!({"path": path}), after, None);
         }
     }
@@ -276,14 +325,22 @@ impl SlideApp {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err(format!("Writing {} stopped unexpectedly", job.path)),
         };
-        let Some(job) = self.background.write.take() else { return };
+        let Some(mut job) = self.background.write.take() else { return };
+        let reply = job.reply.take();
+        self.finish_file_work(ctx, job, &result);
+        if let Some(reply) = reply {
+            let _ = reply.send(response(result));
+        }
+    }
+
+    fn finish_file_work(&mut self, ctx: &egui::Context, job: WriteJob, result: &Result<Value, String>) {
         let result = match result {
             Ok(result) => result,
             Err(e) => {
                 if let Some(preview) = job.preview {
                     self.print_previews.discard(&preview);
                 }
-                self.set_status(e);
+                self.set_status(e.clone());
                 return;
             }
         };
@@ -354,7 +411,7 @@ impl SlideApp {
         {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        if self.file_write_pending() {
+        if self.file_write_pending() || self.opening.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }

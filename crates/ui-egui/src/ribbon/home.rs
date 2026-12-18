@@ -50,29 +50,17 @@ fn clipboard_group(app: &mut SlideApp, ui: &mut Ui) {
 }
 
 pub(super) fn layout_menu(app: &mut SlideApp, ui: &mut Ui, cmd: &str) {
-    let layouts: Vec<(String, lantern_deck_model::LayoutId)> = app
-        .session
-        .active()
-        .and_then(|d| d.doc.masters.first().map(|m| m.layouts.iter().map(|l| (l.name.clone(), l.id)).collect()))
-        .unwrap_or_default();
+    let Some(st) = app.session.active() else { return };
+    let doc = st.doc.clone();
+    let revision = (st.uid, st.revision);
+    let Some(master) = doc.masters.first() else { return };
     egui::Grid::new(("layouts", cmd)).spacing(vec2(6.0, 6.0)).show(ui, |ui| {
-        for (k, (name, id)) in layouts.iter().enumerate() {
-            let idx = app.session.active().and_then(|d| d.doc.masters.first().and_then(|m| m.layouts.iter().position(|l| l.id == *id)));
+        for (k, layout) in master.layouts.iter().enumerate() {
             let resp = ui.vertical(|ui| {
                 let (rect, resp) = ui.allocate_exact_size(vec2(96.0, 54.0), Sense::click());
-                if let (Some(d), Some(li)) = (app.session.active(), idx) {
-                    let img = lantern_deck_render::render_layout(
-                        &d.doc,
-                        0,
-                        Some(li),
-                        &lantern_deck_render::RenderOpts {
-                            scale: 192.0 / d.doc.slide_size.width.max(1.0),
-                            edit: true,
-                            size: Some((192, 108)),
-                            ..Default::default()
-                        },
-                    );
-                    let tex = crate::textures::upload_editor(ui.ctx(), format!("layout-{li}"), crate::textures::to_color_image(&img, false));
+                if ui.clip_rect().intersects(rect) {
+                    let li = master.layouts[..k].iter().position(|l| l.id == layout.id).unwrap_or(k);
+                    let tex = app.textures.layout_thumb(ui.ctx(), &doc, revision, 0, Some(li), (192, 108));
                     let at = crate::textures::device_pixel_rect(rect, ui.ctx().pixels_per_point());
                     ui.painter().image(tex.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
@@ -83,11 +71,11 @@ pub(super) fn layout_menu(app: &mut SlideApp, ui: &mut Ui, cmd: &str) {
                     Stroke::new(if resp.hovered() { 2.0 } else { 1.0 }, if resp.hovered() { t.accent } else { t.border }),
                     egui::StrokeKind::Outside,
                 );
-                ui.add_sized(vec2(96.0, 14.0), egui::Label::new(egui::RichText::new(name).size(10.5)).truncate());
+                ui.add_sized(vec2(96.0, 14.0), egui::Label::new(egui::RichText::new(layout.name.as_str()).size(10.5)).truncate());
                 resp
             });
             if resp.inner.clicked() {
-                run(app, cmd, json!({"layout": id.0}));
+                run(app, cmd, json!({"layout": layout.id.0}));
                 ui.close();
             }
             if k % 4 == 3 {

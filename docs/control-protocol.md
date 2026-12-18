@@ -26,8 +26,10 @@ The server bounds what a client can hold: 16 connections at once (more get `{"ok
 and are closed), 16 MiB per request line (longer closes the connection), 64 queued requests (more are
 answered `busy`), 10 minutes idle and 30 seconds per blocked reply write before the socket is closed, and
 60 seconds waiting for the UI (`"error":"timeout"`). A request still queued when that wait expires is
-abandoned: the UI skips it, so a retry cannot run it twice. If the UI had already started it, the reply
-says the outcome is unknown instead of `timeout`.
+abandoned: the UI skips it, so a retry cannot run it twice. Once the UI accepts `app.open`,
+`app.save`, or `app.export`, the server waits for the file operation to finish and replies with
+its result. An untitled save with no path can prompt for a destination. For other requests that
+had already started when the timeout expired, the reply says the outcome is unknown.
 
 ```json
 {"id": 1, "token": "<session token>", "method": "engine.execute", "params": {"command": "shape.insert", "params": {"preset": "roundRect", "rect": [100, 100, 240, 120], "text": "Hello"}}}

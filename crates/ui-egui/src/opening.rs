@@ -4,8 +4,9 @@
 //! Escape) gives the window back at once; the abandoned read finishes on its thread and is dropped.
 
 use crate::SlideApp;
+use crate::control::{ControlResponse, response};
 use lantern_deck_engine::cmd::file::LoadedFile;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn start_job_with_wake<T: Send + 'static>(
@@ -39,6 +40,7 @@ pub struct Opening {
     /// a click queued for the previous progress window's Cancel button.
     pub(crate) generation: u64,
     rx: Receiver<Result<PreparedOpen, String>>,
+    reply: Option<Sender<ControlResponse>>,
 }
 
 pub(crate) struct PreparedOpen {
@@ -70,7 +72,7 @@ impl Opening {
     #[cfg(test)]
     pub(crate) fn for_test(path: &str) -> Self {
         let (_tx, rx) = std::sync::mpsc::channel();
-        Opening { path: path.to_string(), started_ms: 0.0, generation: 0, rx }
+        Opening { path: path.to_string(), started_ms: 0.0, generation: 0, rx, reply: None }
     }
 }
 
@@ -78,11 +80,6 @@ impl SlideApp {
     /// Open `path` without blocking the UI: the file is read on a thread and the progress window
     /// shows until it arrives. Without threads (the web build) it opens at once.
     pub fn open_path_in_background(&mut self, path: &str) {
-        if let Some(o) = &self.opening {
-            let name = o.name();
-            self.set_status(format!("Still opening {name}"));
-            return;
-        }
         #[cfg(target_arch = "wasm32")]
         {
             if let Err(e) = self.open_path(path) {
@@ -90,25 +87,39 @@ impl SlideApp {
             }
         }
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let p = path.to_string();
-            match start_job("lantern-deck-open", move || {
-                lantern_deck_engine::cmd::file::read_presentation_file(&p).map(PreparedOpen::new).map_err(|e| e.to_string())
-            }) {
-                Ok(rx) => {
-                    self.opening_generation = self.opening_generation.wrapping_add(1).max(1);
-                    self.opening = Some(Opening { path: path.to_string(), started_ms: crate::now_ms(), generation: self.opening_generation, rx });
-                }
-                Err(e) => self.notify(format!("{path}: couldn't start opening the file: {e}")),
+        if let Err(e) = self.start_opening(path, None) {
+            if self.opening.is_some() {
+                self.set_status(e);
+            } else {
+                self.notify(e);
             }
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn start_opening(&mut self, path: &str, reply: Option<Sender<ControlResponse>>) -> Result<(), String> {
+        if let Some(o) = &self.opening {
+            return Err(format!("Still opening {}", o.name()));
+        }
+        let p = path.to_string();
+        let rx = start_job("lantern-deck-open", move || {
+            lantern_deck_engine::cmd::file::read_presentation_file(&p).map(PreparedOpen::new).map_err(|e| e.to_string())
+        })
+        .map_err(|e| format!("{path}: couldn't start opening the file: {e}"))?;
+        self.opening_generation = self.opening_generation.wrapping_add(1).max(1);
+        self.opening = Some(Opening { path: path.to_string(), started_ms: crate::now_ms(), generation: self.opening_generation, rx, reply });
+        Ok(())
     }
 
     /// Stop waiting for the file being opened; the presentation stays as it is.
     pub fn cancel_opening(&mut self) {
         if let Some(o) = self.opening.take() {
-            self.set_status(format!("Stopped opening {}", o.name()));
+            let message = format!("Stopped opening {}", o.name());
+            self.set_status(message.clone());
             self.cancel_system_open();
+            if let Some(reply) = o.reply {
+                let _ = reply.send(response(Err(message)));
+            }
         }
     }
 
@@ -121,23 +132,20 @@ impl SlideApp {
             Err(TryRecvError::Disconnected) => Err(format!("{}: reading the file stopped unexpectedly", o.path)),
         };
         let Some(o) = self.opening.take() else { return };
-        let mut opened = false;
-        match r {
-            Ok(f) => {
-                // Into the session through the command path, like file.open: journaled and guarded.
-                let token = self.session.stage_loaded_with_fonts(f.file, Some(f.used_fonts));
-                match self.session.execute("file.adopt", &serde_json::json!({"path": o.path, "token": token})) {
-                    Ok(_) => {
-                        self.note_recent(&o.path);
-                        opened = true;
-                    }
-                    Err(e) => self.notify(e.to_string()),
-                }
-            }
+        let result = r.and_then(|f| {
+            // Into the session through the command path, like file.open: journaled and guarded.
+            let token = self.session.stage_loaded_with_fonts(f.file, Some(f.used_fonts));
+            self.session.execute("file.adopt", &serde_json::json!({"path": o.path, "token": token})).map(|_| ()).map_err(|e| e.to_string())
+        });
+        match &result {
+            Ok(()) => self.note_recent(&o.path),
             // Over the start screen too, like a failed file.open (#346).
-            Err(e) => self.notify(e),
+            Err(e) => self.notify(e.clone()),
         }
-        self.system_path_finished(o.path, opened);
+        self.system_path_finished(o.path, result.is_ok());
+        if let Some(reply) = o.reply {
+            let _ = reply.send(response(result.map(|()| serde_json::Value::Null)));
+        }
     }
 
     /// The progress window over everything while a file opens.
@@ -242,7 +250,7 @@ mod tests {
         let mut app = SlideApp::new(Session::with_new(), crate::Services::default());
         // A read that never answers: the window stays until Cancel.
         let (_tx, rx) = std::sync::mpsc::channel();
-        app.opening = Some(Opening { path: "/decks/Big deck.pptx".into(), started_ms: crate::now_ms(), generation: 1, rx });
+        app.opening = Some(Opening { path: "/decks/Big deck.pptx".into(), started_ms: crate::now_ms(), generation: 1, rx, reply: None });
         let mut harness = egui_kittest::Harness::builder()
             .with_context_setup(crate::framework::install_headless)
             .with_size(egui::vec2(1000.0, 700.0))

@@ -57,8 +57,6 @@ impl Remote {
             match TcpStream::connect_timeout(&sa, Duration::from_millis(800)) {
                 Ok(s) => {
                     s.set_nodelay(true).ok();
-                    // The app answers within 60 s (its own timeout); leave headroom.
-                    s.set_read_timeout(Some(Duration::from_secs(90))).ok();
                     let read = s.try_clone()?;
                     self.conn = Some((BufReader::new(read), s));
                     return Ok(());
@@ -89,10 +87,17 @@ impl Remote {
     }
 
     /// Read the reply to a request that was already sent.
-    fn receive(&mut self, id: u64) -> std::io::Result<Result<Value, String>> {
+    fn receive(&mut self, id: u64, method: &str) -> std::io::Result<Result<Value, String>> {
         let Some((reader, _)) = self.conn.as_mut() else {
             return Err(std::io::Error::new(std::io::ErrorKind::NotConnected, "not connected"));
         };
+        // The server still times out queued requests. An admitted file job can take longer
+        // than the ordinary reply deadline, and the server sends its result once it finishes.
+        let timeout = match method {
+            "app.open" | "app.save" | "app.export" => None,
+            _ => Some(Duration::from_secs(90)),
+        };
+        reader.get_ref().set_read_timeout(timeout)?;
         let mut reply = Vec::new();
         reader.take(MAX_REPLY_BYTES + 1).read_until(b'\n', &mut reply)?;
         if reply.len() as u64 > MAX_REPLY_BYTES {
@@ -145,7 +150,7 @@ impl Backend for Remote {
                 format!("Lantern Deck app at {} is not reachable: {e}", self.addr)
             })?;
         }
-        self.receive(id).map_err(|e| {
+        self.receive(id, method).map_err(|e| {
             self.conn = None;
             format!(
                 "lost the reply from the Lantern Deck app at {} ({e}); the command may or may not have run, check the document before retrying",

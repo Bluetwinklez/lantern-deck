@@ -97,10 +97,21 @@ impl MasterEntry {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct LayoutThumbKey {
+    document: (u64, u64), // (uid, revision)
+    master: usize,
+    layout: Option<usize>,
+    size: (u32, u32),
+}
+
 #[derive(Default)]
 pub struct Textures {
     canvas: Option<Entry>,
     master: Option<MasterEntry>,
+    layout_thumbs: HashMap<LayoutThumbKey, (TextureHandle, u64)>,
+    #[cfg(test)]
+    layout_thumb_renders: u64,
     canvas_owner: Option<(u64, lantern_deck_model::SlideId)>,
     revision: Option<(u64, u64)>,
     generation: u64,
@@ -627,6 +638,41 @@ impl Textures {
         Some((texture, region))
     }
 
+    /// A master or layout thumbnail shared by the master pane and the ribbon galleries.
+    pub(crate) fn layout_thumb(
+        &mut self,
+        ctx: &egui::Context,
+        doc: &Presentation,
+        document: (u64, u64),
+        master: usize,
+        layout: Option<usize>,
+        size: (u32, u32),
+    ) -> TextureHandle {
+        let size = fit_size(size, max_side(ctx));
+        let key = LayoutThumbKey { document, master, layout, size };
+        self.clock += 1;
+        if let Some((texture, stamp)) = self.layout_thumbs.get_mut(&key) {
+            *stamp = self.clock;
+            return texture.clone();
+        }
+        let opts = RenderOpts { scale: size.0 as f64 / doc.slide_size.width.max(1.0), edit: true, size: Some(size), ..Default::default() };
+        let image = to_color_image(&lantern_deck_render::render_layout(doc, master, layout, &opts), false);
+        #[cfg(test)]
+        {
+            self.layout_thumb_renders += 1;
+        }
+        let texture = upload_editor(ctx, format!("layout-thumb-{master}-{layout:?}"), image);
+        self.layout_thumbs.insert(key, (texture.clone(), self.clock));
+        if self.layout_thumbs.len() > 256 {
+            let mut by_age: Vec<_> = self.layout_thumbs.iter().map(|(&key, (_, stamp))| (key, *stamp)).collect();
+            by_age.sort_unstable_by_key(|&(_, stamp)| stamp);
+            for (key, _) in by_age.into_iter().take(64) {
+                self.layout_thumbs.remove(&key);
+            }
+        }
+        texture
+    }
+
     /// Cached thumbnails (bounded; soak tests check it).
     pub fn thumb_count(&self) -> usize {
         self.thumbs.len()
@@ -642,6 +688,7 @@ impl Textures {
     pub fn invalidate(&mut self) {
         self.canvas = None;
         self.master = None;
+        self.layout_thumbs.clear();
         self.canvas_owner = None;
         self.generation = self.generation.wrapping_add(1);
         self.estimate = None;
@@ -867,6 +914,39 @@ mod fit_tests {
 mod render_cache_tests {
     use super::*;
     use lantern_deck_engine::{Session, Target};
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn second_frame_renders_zero_layout_thumbnails() {
+        let session = Session::with_new();
+        let st = session.active().unwrap();
+        let layouts = st.doc.masters[0].layouts.len();
+        assert!(layouts > 0);
+        let ctx = egui::Context::default();
+        let mut textures = Textures::default();
+        let paint = |textures: &mut Textures, document, size| {
+            let before = textures.layout_thumb_renders;
+            let mut ids = Vec::new();
+            ctx.run_ui(egui::RawInput::default(), |ui| {
+                ids.clear();
+                for layout in std::iter::once(None).chain((0..layouts).map(Some)) {
+                    ids.push(textures.layout_thumb(ui.ctx(), &st.doc, document, 0, layout, size).id());
+                }
+            }).textures_delta.clear();
+            (ids, textures.layout_thumb_renders - before)
+        };
+
+        let document = (st.uid, st.revision);
+        let size = (192, 108);
+        let (ids, rendered) = paint(&mut textures, document, size);
+        assert_eq!(rendered, layouts as u64 + 1);
+        assert_eq!(paint(&mut textures, document, size), (ids, 0));
+        assert_eq!(paint(&mut textures, document, (256, 144)).1, rendered);
+        assert_eq!(paint(&mut textures, (st.uid, st.revision + 1), size).1, rendered);
+        assert_eq!(paint(&mut textures, (st.uid ^ 1, st.revision), size).1, rendered);
+        textures.invalidate();
+        assert_eq!(paint(&mut textures, document, size).1, rendered);
+    }
 
     #[test]
     fn master_cache_reuses_the_texture_and_invalidates_on_paint_inputs() {

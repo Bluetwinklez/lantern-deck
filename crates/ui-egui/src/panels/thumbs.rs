@@ -390,36 +390,25 @@ fn master_list(app: &mut SlideApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let Some(st) = app.session.active() else { return };
     let doc = st.doc.clone();
+    let revision = (st.uid, st.revision);
     let target = st.selection.target;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.add_space(8.0);
         let width = ui.available_width();
+        let ppp = ui.ctx().pixels_per_point();
         for (mi, m) in doc.masters.iter().enumerate() {
-            let items: Vec<Option<usize>> = std::iter::once(None).chain((0..m.layouts.len()).map(Some)).collect();
-            for li in items {
+            for li in std::iter::once(None).chain((0..m.layouts.len()).map(Some)) {
                 let indent = if li.is_some() { 30.0 } else { 14.0 };
                 let tw = (width - indent - 14.0).max(40.0) * if li.is_some() { 0.8 } else { 1.0 };
                 let th = tw * (doc.slide_size.height / doc.slide_size.width.max(1.0)) as f32;
                 let (row, resp) = ui.allocate_exact_size(vec2(width, th + 12.0), Sense::click());
-                let ppp = ui.ctx().pixels_per_point();
+                if !ui.clip_rect().intersects(row) {
+                    continue;
+                }
                 let img = crate::textures::device_pixel_rect(Rect::from_min_size(pos2(row.min.x + indent, row.min.y + 4.0), vec2(tw, th)), ppp);
                 let wpx = ((img.width() * ppp).round() as u32).max(1);
-                let px = crate::textures::fit_size(
-                    (wpx, (wpx as f64 * doc.slide_size.height / doc.slide_size.width.max(1.0)).clamp(1.0, 1e9) as u32),
-                    crate::textures::max_side(ui.ctx()),
-                );
-                let pic = lantern_deck_render::render_layout(
-                    &doc,
-                    mi,
-                    li,
-                    &lantern_deck_render::RenderOpts {
-                        scale: px.0 as f64 / doc.slide_size.width.max(1.0),
-                        edit: true,
-                        size: Some(px),
-                        ..Default::default()
-                    },
-                );
-                let tex = crate::textures::upload_editor(ui.ctx(), format!("ml-{mi}-{li:?}"), crate::textures::to_color_image(&pic, false));
+                let px = (wpx, (wpx as f64 * doc.slide_size.height / doc.slide_size.width.max(1.0)).clamp(1.0, 1e9) as u32);
+                let tex = app.textures.layout_thumb(ui.ctx(), &doc, revision, mi, li, px);
                 ui.painter().image(tex.id(), img, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 let selected = match (target, li) {
                     (Target::Master { master }, None) => master == mi,

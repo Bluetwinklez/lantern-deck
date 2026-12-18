@@ -32,7 +32,7 @@ pub struct Limits {
     pub idle_timeout: Duration,
     /// How long a reply write may block before the connection is closed.
     pub write_timeout: Duration,
-    /// How long a request waits for the UI's answer.
+    /// How long a request waits for the UI's answer or admission as a file job.
     pub reply_timeout: Duration,
 }
 
@@ -311,6 +311,10 @@ fn serve(stream: TcpStream, tx: &SyncSender<ControlRequest>, ctx: &egui::Context
                                 // it, its outcome is unknown rather than a definite failure.
                                 if ControlRequest::abandon(&state) {
                                     json!({"ok": false, "error": "timeout"})
+                                } else if ControlRequest::is_deferred(&state) {
+                                    rrx.recv().unwrap_or_else(|_| {
+                                        json!({"ok": false, "error": "the app closed the file request without a reply; its outcome is unknown"})
+                                    })
                                 } else {
                                     json!({"ok": false, "error": "timeout: the app had already started the request, so it may still run; its outcome is unknown"})
                                 }

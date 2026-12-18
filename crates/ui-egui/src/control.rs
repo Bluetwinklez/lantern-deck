@@ -30,8 +30,7 @@ pub struct ControlRequest {
     pub method: String,
     pub params: Value,
     pub reply: Sender<ControlResponse>,
-    /// Who has the request: [`PENDING`], [`TAKEN`] (the app runs it) or [`ABANDONED`] (the
-    /// sender gave up on it, so the app must not run it late: issue #719).
+    /// Who has the request: pending, taken, deferred, or abandoned (issue #719).
     pub state: std::sync::Arc<std::sync::atomic::AtomicU8>,
 }
 
@@ -41,6 +40,8 @@ pub const PENDING: u8 = 0;
 pub const TAKEN: u8 = 1;
 /// Its sender gave up waiting (the reply timeout expired): it is dropped unrun.
 pub const ABANDONED: u8 = 2;
+/// The app accepted a native file request and will reply when it finishes.
+const DEFERRED: u8 = 3;
 
 impl ControlRequest {
     pub fn new(method: impl Into<String>, params: Value) -> (Self, std::sync::mpsc::Receiver<ControlResponse>) {
@@ -51,7 +52,13 @@ impl ControlRequest {
     /// Claim the request for running; false when its sender already gave up on it.
     pub fn take(&self) -> bool {
         use std::sync::atomic::Ordering;
-        self.state.compare_exchange(PENDING, TAKEN, Ordering::SeqCst, Ordering::SeqCst).is_ok() || self.state.load(Ordering::SeqCst) == TAKEN
+        let taken = if cfg!(not(target_arch = "wasm32")) && matches!(self.method.as_str(), "app.open" | "app.save" | "app.export") {
+            DEFERRED
+        } else {
+            TAKEN
+        };
+        self.state.compare_exchange(PENDING, taken, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+            || self.state.load(Ordering::SeqCst) == taken
     }
 
     /// Give up on the request; false when the app has already started it (it will answer).
@@ -59,11 +66,17 @@ impl ControlRequest {
         use std::sync::atomic::Ordering;
         state.compare_exchange(PENDING, ABANDONED, Ordering::SeqCst, Ordering::SeqCst).is_ok() || state.load(Ordering::SeqCst) == ABANDONED
     }
+
+    /// Whether the app took a file request that can outlast the queue timeout.
+    pub fn is_deferred(state: &std::sync::atomic::AtomicU8) -> bool {
+        state.load(std::sync::atomic::Ordering::SeqCst) == DEFERRED
+    }
 }
 
 pub enum Outcome {
     Done(Value),
     Screenshot { path: Option<String> },
+    Deferred,
 }
 
 fn ok(v: Value) -> Outcome {
@@ -73,9 +86,13 @@ fn err(e: impl std::fmt::Display) -> Outcome {
     Outcome::Done(json!({"ok": false, "error": e.to_string()}))
 }
 fn wrap(r: Result<Value, String>) -> Outcome {
+    Outcome::Done(response(r))
+}
+
+pub(crate) fn response(r: Result<Value, String>) -> Value {
     match r {
-        Ok(v) => ok(v),
-        Err(e) => err(e),
+        Ok(v) => json!({"ok": true, "result": v}),
+        Err(e) => json!({"ok": false, "error": e}),
     }
 }
 
@@ -361,10 +378,25 @@ pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> 
         }
         "app.open" => {
             let Some(path) = s("path") else { return err("missing `path`") };
+            #[cfg(not(target_arch = "wasm32"))]
+            return match app.start_opening(path, Some(req.reply.clone())) {
+                Ok(()) => Outcome::Deferred,
+                Err(e) => err(e),
+            };
+            #[cfg(target_arch = "wasm32")]
             wrap(app.open_path(path).map(|_| Value::Null))
         }
-        "app.save" => wrap(app.run_immediate("file.save", p.clone())),
-        "app.export" => wrap(app.run_immediate("file.export", p.clone())),
+        "app.save" | "app.export" => {
+            let id = if req.method == "app.save" { "file.save" } else { "file.export" };
+            #[cfg(not(target_arch = "wasm32"))]
+            return match app.begin_control_write(id, p.clone(), req.reply.clone()) {
+                Ok(None) => Outcome::Deferred,
+                Ok(Some(result)) => ok(result),
+                Err(e) => err(e),
+            };
+            #[cfg(target_arch = "wasm32")]
+            wrap(app.run_immediate(id, p.clone()))
+        }
         "app.quit" => {
             // Automation quits without asking (`{"save": true}` saves first).
             if p.get("save").and_then(Value::as_bool) == Some(true) && !app.save_all() {
