@@ -8,7 +8,7 @@ use lantern_lantern_deck_format::{MAX_ENTRY, Package, chart_part_entry, is_chart
 use lantern_deck_model::chart::ChartPart;
 use lantern_deck_model::{Master, Presentation, Shape, ShapeKind};
 
-use crate::{FormatError, Result};
+use crate::{FormatError, Result, ZipMetadata, entry_limit};
 
 type Payload = (String, String, Vec<u8>);
 
@@ -28,6 +28,7 @@ pub(super) fn separate(p: &mut Presentation) -> Result<Vec<Payload>> {
 pub(super) fn restore(
     p: &mut Presentation,
     z: &mut Package<'_>,
+    zip: &mut ZipMetadata<'_>,
     left: &mut u64,
     mut items: usize,
     max_items: usize,
@@ -50,12 +51,10 @@ pub(super) fn restore(
                 damaged.push(format!("{entry}: missing chart part"));
                 return Ok(());
             }
-            if z.declared_size(&entry).is_some_and(|size| size > *left) {
-                return Err(FormatError::Damaged("embedded media and chart parts are larger than Lantern Deck can open".into()));
-            }
+            let limit = entry_limit(zip, &entry, (*left).min(MAX_ENTRY))?;
             // A CRC/decode error may already have inflated bytes. Stop on that first error
             // rather than letting later corrupt members reuse the unchanged byte budget.
-            let bytes = z.read_max(&entry, (*left).min(MAX_ENTRY))?;
+            let bytes = z.read_max(&entry, limit)?;
             *left -= bytes.len() as u64;
             part.bytes = bytes;
         } else {
@@ -63,7 +62,7 @@ pub(super) fn restore(
             // bounded manifest parser has read them, so resaving migrates them losslessly.
             let size = part.bytes.len() as u64;
             if size > (*left).min(MAX_ENTRY) {
-                return Err(FormatError::Damaged("inline chart part is larger than Lantern Deck can open".into()));
+                return Err(FormatError::Damaged("file too large: inline chart part".into()));
             }
             *left -= size;
         }

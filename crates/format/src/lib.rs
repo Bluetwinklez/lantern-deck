@@ -27,6 +27,11 @@ use zip::write::SimpleFileOptions;
 pub const EXTENSION: &str = "ldeck";
 pub const MIMETYPE: &str = "application/x-lantern-deck";
 const FORMAT: &str = "lantern-deck";
+const MAX_MANIFEST: u64 = 32 << 20;
+const MAX_EMBEDDED_BYTES: u64 = 512 << 20;
+const MAX_COMPRESSION_RATIO: u64 = 200;
+// Small repetitive members are common. Apply the ratio limit only above this size.
+const MIN_RATIO_CHECK_BYTES: u64 = 1 << 20;
 
 /// Whether a path uses a legacy native extension.
 pub fn has_legacy_extension(path: &str) -> bool {
@@ -105,7 +110,23 @@ pub fn load(bytes: &[u8]) -> Result<Presentation> {
 /// A chart member that is present but fails decoding, CRC or its entry limit refuses the file.
 /// Linked media saved without its bytes isn't damage.
 pub fn load_checked(bytes: &[u8]) -> Result<(Presentation, Vec<String>)> {
-    load_within(bytes, Budget::default())
+    load_within(bytes, Budget { manifest: MAX_MANIFEST, total: MAX_EMBEDDED_BYTES, ..Budget::default() })
+}
+
+type ZipMetadata<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
+
+/// Check ZIP metadata before inflation, then use the same limit on the actual read.
+fn entry_limit(zip: &mut ZipMetadata<'_>, name: &str, max: u64) -> Result<u64> {
+    let Ok(entry) = zip.by_name(name) else {
+        // Let the package reader handle missing or damaged members.
+        return Ok(max);
+    };
+    let ratio_limit = entry.compressed_size().saturating_mul(MAX_COMPRESSION_RATIO).max(MIN_RATIO_CHECK_BYTES);
+    let limit = max.min(ratio_limit);
+    if entry.size() > limit {
+        return Err(FormatError::Damaged(format!("file too large: {name}")));
+    }
+    Ok(limit)
 }
 
 fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String>)> {
@@ -113,7 +134,9 @@ fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String
     if !z.contains(MANIFEST_ENTRY) {
         return Err(FormatError::NotOurs(format!("no {MANIFEST_ENTRY}")));
     }
-    let m: Manifest<Presentation> = parse_manifest(&z.read_max(MANIFEST_ENTRY, budget.manifest)?)?;
+    let mut zip = ZipMetadata::new(Cursor::new(bytes)).map_err(|e| FormatError::Damaged(e.to_string()))?;
+    let manifest_limit = entry_limit(&mut zip, MANIFEST_ENTRY, budget.manifest)?;
+    let m: Manifest<Presentation> = parse_manifest(&z.read_max(MANIFEST_ENTRY, manifest_limit)?)?;
     if !matches!(m.format.as_str(), FORMAT | lantern_lantern_deck_format::FORMAT | "slidecraft") {
         return Err(FormatError::NotOurs(m.format));
     }
@@ -131,17 +154,21 @@ fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String
     for item in &mut p.media {
         let name = media_entry(item.id.0);
         let linked_only = item.link.is_some() && !z.contains(&name);
-        if z.declared_size(&name).is_some_and(|size| size > left) {
-            return Err(FormatError::Damaged("embedded media is larger than Lantern Deck can open".into()));
+        let limit = entry_limit(&mut zip, &name, left)?;
+        if z.declared_size(&name).is_some_and(|size| size > limit) {
+            return Err(FormatError::Damaged("file too large: embedded media".into()));
         }
         // A failed read is charged for what it inflated, so later members can't reuse that budget.
-        match z.read_charged(&name, &mut left) {
+        let mut entry_left = limit;
+        let result = z.read_charged(&name, &mut entry_left);
+        left -= limit - entry_left;
+        match result {
             Ok(data) => item.data = Arc::new(data),
             Err(_) if linked_only => {}
             Err(e) => damaged.push(e.to_string()),
         }
     }
-    chart_parts::restore(&mut p, &mut z, &mut left, items, budget.items, &mut damaged)?;
+    chart_parts::restore(&mut p, &mut z, &mut zip, &mut left, items, budget.items, &mut damaged)?;
     repair(&mut p);
     Ok((p, damaged))
 }

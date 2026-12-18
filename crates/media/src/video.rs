@@ -20,7 +20,7 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
-/// A picture from a codec, before colour conversion; `pts` in track ticks.
+/// A picture from a codec, converted to RGBA; `pts` in track ticks.
 struct Pic {
     pts: i64,
     width: u32,
@@ -30,7 +30,7 @@ struct Pic {
 
 trait Codec: Send {
     fn decode(&mut self, sample: &[u8], pts: i64) -> Result<Vec<Pic>>;
-    fn flush(&mut self) -> Vec<Pic>;
+    fn flush(&mut self) -> Result<Vec<Pic>>;
     fn reset(&mut self);
 }
 
@@ -50,7 +50,7 @@ impl H264 {
         let dec = lantern_video::h264::decode::Decoder::from_avcc(&avcc).map_err(dec_err)?;
         Ok(H264 { avcc, dec })
     }
-    fn convert(p: lantern_video::h264::decode::Picture) -> Pic {
+    fn convert(p: lantern_video::h264::decode::Picture) -> Result<Pic> {
         let (w, h) = (p.width as usize, p.height as usize);
         let planes = Planes {
             y: &p.y,
@@ -65,16 +65,16 @@ impl H264 {
             bits: 8,
             mono: p.chroma_width == 0,
         };
-        let rgba = yuv::to_rgba(&planes, Matrix::from_code(p.color.matrix, p.height), p.color.full_range);
-        Pic { pts: p.pts, width: p.width, height: p.height, rgba }
+        let rgba = yuv::to_rgba(&planes, Matrix::from_code(p.color.matrix, p.height), p.color.full_range)?;
+        Ok(Pic { pts: p.pts, width: p.width, height: p.height, rgba })
     }
 }
 
 impl Codec for H264 {
     fn decode(&mut self, sample: &[u8], pts: i64) -> Result<Vec<Pic>> {
-        Ok(self.dec.decode(sample, pts).map_err(dec_err)?.into_iter().map(H264::convert).collect())
+        self.dec.decode(sample, pts).map_err(dec_err)?.into_iter().map(H264::convert).collect()
     }
-    fn flush(&mut self) -> Vec<Pic> {
+    fn flush(&mut self) -> Result<Vec<Pic>> {
         self.dec.flush().into_iter().map(H264::convert).collect()
     }
     fn reset(&mut self) {
@@ -113,9 +113,9 @@ macro_rules! plane_pic {
                 $matrix,
                 $full,
             ),
-            _ => vec![0; w * h * 4],
-        };
-        Pic { pts: p.pts, width: p.width, height: p.height, rgba }
+            _ => yuv::rgba_len(w, h).map(|len| vec![0; len]),
+        }?;
+        Ok(Pic { pts: p.pts, width: p.width, height: p.height, rgba })
     }};
 }
 
@@ -129,7 +129,7 @@ impl Hevc {
         let dec = lantern_video::hevc::decode::Decoder::from_hvcc(&hvcc).map_err(dec_err)?;
         Ok(Hevc { hvcc, dec })
     }
-    fn convert(p: lantern_video::hevc::decode::Picture) -> Pic {
+    fn convert(p: lantern_video::hevc::decode::Picture) -> Result<Pic> {
         let sx = u32::from(p.chroma_width < p.width);
         let sy = u32::from(p.chroma_height < p.height);
         let m = Matrix::from_code(p.color.matrix, p.height);
@@ -139,9 +139,9 @@ impl Hevc {
 
 impl Codec for Hevc {
     fn decode(&mut self, sample: &[u8], pts: i64) -> Result<Vec<Pic>> {
-        Ok(self.dec.decode(sample, pts).map_err(dec_err)?.into_iter().map(Hevc::convert).collect())
+        self.dec.decode(sample, pts).map_err(dec_err)?.into_iter().map(Hevc::convert).collect()
     }
-    fn flush(&mut self) -> Vec<Pic> {
+    fn flush(&mut self) -> Result<Vec<Pic>> {
         self.dec.flush().into_iter().map(Hevc::convert).collect()
     }
     fn reset(&mut self) {
@@ -156,13 +156,13 @@ struct Vp9 {
 }
 
 impl Vp9 {
-    fn convert(p: lantern_video::vp9::decode::Picture) -> Pic {
+    fn convert(p: lantern_video::vp9::decode::Picture) -> Result<Pic> {
         let (w, h) = (p.width as usize, p.height as usize);
         if p.color.color_space == 7 {
             // RGB (4:4:4): the planes carry G, B, R.
             let shift = p.bit_depth.saturating_sub(8);
             let at = |pl: &lantern_video::vp9::decode::Plane, i: usize| if i < pl.len() { (pl.get(i) >> shift) as u8 } else { 0 };
-            let mut rgba = Vec::with_capacity(w * h * 4);
+            let mut rgba = Vec::with_capacity(yuv::rgba_len(w, h)?);
             for row in 0..h {
                 for col in 0..w {
                     let i = row * p.y_stride + col;
@@ -170,7 +170,7 @@ impl Vp9 {
                     rgba.extend_from_slice(&[at(&p.v, c), at(&p.y, i), at(&p.u, c), 255]);
                 }
             }
-            return Pic { pts: p.pts, width: p.width, height: p.height, rgba };
+            return Ok(Pic { pts: p.pts, width: p.width, height: p.height, rgba });
         }
         // color_space (VP9 §7.2.2): 1 BT.601, 2 BT.709, 3 SMPTE-170, 4 SMPTE-240, 5 BT.2020.
         let m = match p.color.color_space {
@@ -185,9 +185,9 @@ impl Vp9 {
 
 impl Codec for Vp9 {
     fn decode(&mut self, sample: &[u8], pts: i64) -> Result<Vec<Pic>> {
-        Ok(self.dec.decode(sample, pts).map_err(dec_err)?.into_iter().map(Vp9::convert).collect())
+        self.dec.decode(sample, pts).map_err(dec_err)?.into_iter().map(Vp9::convert).collect()
     }
-    fn flush(&mut self) -> Vec<Pic> {
+    fn flush(&mut self) -> Result<Vec<Pic>> {
         self.dec.flush().into_iter().map(Vp9::convert).collect()
     }
     fn reset(&mut self) {
@@ -202,8 +202,9 @@ struct Av1 {
 }
 
 impl Av1 {
-    fn convert(p: lantern_video::av1::decode::Picture) -> Pic {
+    fn convert(p: lantern_video::av1::decode::Picture) -> Result<Pic> {
         let (w, h) = (p.width as usize, p.height as usize);
+        yuv::rgba_len(w, h)?;
         let cw = p.plane_width(1) as usize;
         let rgba = yuv::to_rgba(
             &Planes {
@@ -221,8 +222,8 @@ impl Av1 {
             },
             Matrix::from_code(p.matrix_coefficients, p.height),
             p.full_range,
-        );
-        Pic { pts: p.pts, width: p.width, height: p.height, rgba }
+        )?;
+        Ok(Pic { pts: p.pts, width: p.width, height: p.height, rgba })
     }
 }
 
@@ -234,9 +235,9 @@ impl Codec for Av1 {
                 self.dec.decode(&self.config_obus).map_err(dec_err)?;
             }
         }
-        Ok(self.dec.decode_pts(sample, pts).map_err(dec_err)?.into_iter().map(Av1::convert).collect())
+        self.dec.decode_pts(sample, pts).map_err(dec_err)?.into_iter().map(Av1::convert).collect()
     }
-    fn flush(&mut self) -> Vec<Pic> {
+    fn flush(&mut self) -> Result<Vec<Pic>> {
         self.dec.flush().into_iter().map(Av1::convert).collect()
     }
     fn reset(&mut self) {
@@ -278,6 +279,8 @@ fn open_track(bytes: &[u8]) -> Result<(Demux, Track, Box<dyn Codec>)> {
             let ti = f.track_of_kind(lantern_media::isobmff::TrackKind::Video).ok_or(MediaError::Missing("video track"))?;
             let t = &f.tracks[ti];
             let entry = t.entries.first().ok_or(MediaError::Missing("video track"))?;
+            let (w, h) = entry.video.as_ref().map(|v| (v.width as u32, v.height as u32)).unwrap_or((t.width, t.height));
+            yuv::rgba_len(w as usize, h as usize)?;
             let codec: Box<dyn Codec> = match &entry.codec {
                 CodecConfig::Avc(a) => Box::new(H264::new(a.to_bytes())?),
                 CodecConfig::Hevc(c) => Box::new(Hevc::new(c.to_bytes())?),
@@ -287,7 +290,6 @@ fn open_track(bytes: &[u8]) -> Result<(Demux, Track, Box<dyn Codec>)> {
                 }
                 other => return Err(MediaError::Unsupported(format!("{} video", codec_name(other)))),
             };
-            let (w, h) = entry.video.as_ref().map(|v| (v.width as u32, v.height as u32)).unwrap_or((t.width, t.height));
             let samples = (0..t.samples.len()).map(|i| (t.presentation_pts(i).unwrap_or(0), t.samples[i].is_sync)).collect();
             let track = Track { samples, timebase: (1, t.timescale.max(1) as i64), width: w, height: h, codec: codec_name(&entry.codec) };
             Ok((Demux::Mp4(Box::new(f), ti), track, codec))
@@ -300,6 +302,8 @@ fn open_track(bytes: &[u8]) -> Result<(Demux, Track, Box<dyn Codec>)> {
                 .position(|t| t.kind == lantern_media::matroska::TrackKind::Video && !t.samples.is_empty())
                 .ok_or(MediaError::Missing("video track"))?;
             let t = &f.tracks[ti];
+            let (w, h) = t.video.as_ref().map(|v| (v.pixel_width, v.pixel_height)).unwrap_or((0, 0));
+            yuv::rgba_len(w as usize, h as usize)?;
             let codec: Box<dyn Codec> = match &t.codec {
                 MkvCodec::Avc { avcc } => Box::new(H264::new(avcc.clone())?),
                 MkvCodec::Hevc { hvcc } => Box::new(Hevc::new(hvcc.clone())?),
@@ -311,7 +315,6 @@ fn open_track(bytes: &[u8]) -> Result<(Demux, Track, Box<dyn Codec>)> {
                 }),
                 other => return Err(MediaError::Unsupported(format!("{} video", mkv_codec_name(other)))),
             };
-            let (w, h) = t.video.as_ref().map(|v| (v.pixel_width, v.pixel_height)).unwrap_or((0, 0));
             let samples = t.samples.iter().map(|s| (s.pts, s.keyframe)).collect();
             let track = Track {
                 samples,
@@ -418,7 +421,7 @@ impl VideoDecoder {
             }
             if self.next >= self.track.samples.len() {
                 self.eos = true;
-                let mut pics = self.codec.flush();
+                let mut pics = self.codec.flush()?;
                 pics.sort_by_key(|p| p.pts);
                 self.ready.extend(pics);
                 continue;
@@ -432,6 +435,7 @@ impl VideoDecoder {
                     pics.sort_by_key(|p| p.pts);
                     self.ready.extend(pics);
                 }
+                Err(e @ MediaError::FrameTooLarge) => return Err(e),
                 Err(e) => {
                     // A corrupt sample: carry on (the picture is lost), give up after many.
                     self.errors += 1;

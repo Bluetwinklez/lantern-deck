@@ -204,6 +204,14 @@ fn oversized_manifest_is_refused_before_inflating() {
 }
 
 #[test]
+fn bomb_ldeck_reports_file_too_large() {
+    // The fixture's manifest fits the byte budget and exceeds the permitted ratio.
+    let bytes = include_bytes!("../tests/fixtures/bomb.ldeck");
+    let err = load(bytes).unwrap_err();
+    assert!(err.to_string().contains("file too large: presentation.json"), "{err}");
+}
+
+#[test]
 fn many_slides_on_missing_layouts_are_repaired() {
     let mut p = Presentation::default();
     let template = p.slides[0].clone();

@@ -7,14 +7,11 @@ use crate::doc::rt;
 use crate::record::Rec;
 
 /// Largest picture inflated from a compressed metafile.
-const MAX_INFLATED: usize = 64 << 20;
-/// Most bytes all of a file's pictures may decode to together: 2 GiB, the total a `.pptx` package
-/// may inflate to (`MAX_TOTAL` in `lantern-deck-pptx`'s `opc`). Pictures are the only part of a `.ppt`
-/// that inflates, so a small hostile file can't make the import hold more than a `.pptx` could.
-/// It also fits a 32-bit `usize` (wasm32), where a 4 GiB constant wraps to 0.
-const MAX_TOTAL: usize = 2 << 30;
-// A zero or tiny budget would drop every picture without a word, and the shift above can wrap on
-// a 32-bit target (wasm32) without any error, so the build checks it on every target.
+const MAX_INFLATED: usize = 32 << 20;
+/// Most bytes all of a file's pictures may decode to together.
+const MAX_TOTAL: usize = 256 << 20;
+const MAX_COMPRESSION_RATIO: usize = 200;
+const MIN_RATIO_CHECK_BYTES: usize = 1 << 20;
 const _: () = assert!(MAX_TOTAL >= MAX_INFLATED);
 
 /// A decoded picture: file extension, content type and bytes as a file of that type.
@@ -93,7 +90,11 @@ pub fn decode(b: &Rec, limit: usize) -> Option<Picture> {
             let compressed = *h.get(32)? == 0;
             let body = b.data.get(uids + 34..)?;
             let data = if compressed {
-                miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(body, size.min(MAX_INFLATED).min(limit)).ok()?
+                let ratio_limit = body.len().saturating_mul(MAX_COMPRESSION_RATIO).max(MIN_RATIO_CHECK_BYTES);
+                if size > MAX_INFLATED.min(limit).min(ratio_limit) {
+                    return None;
+                }
+                miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(body, size).ok()?
             } else {
                 body.get(..size.min(body.len())).filter(|d| within(d, 0))?.to_vec()
             };
@@ -262,6 +263,17 @@ mod tests {
         let raw = atom(0xF01B, 0x216, &[&[0u8; 16][..], &header, &wmf].concat());
         assert!(decode(&Rec::at(&raw, 0).unwrap(), 3999).is_none());
         assert!(decode(&Rec::at(&raw, 0).unwrap(), 4000).is_some());
+    }
+
+    #[test]
+    fn a_metafile_over_the_compression_ratio_is_refused() {
+        let wmf = vec![0; MIN_RATIO_CHECK_BYTES + 1];
+        let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&wmf, 6);
+        let mut header = [0u8; 34];
+        header[..4].copy_from_slice(&(wmf.len() as u32).to_le_bytes());
+        header[28..32].copy_from_slice(&(compressed.len() as u32).to_le_bytes());
+        let blip = atom(0xF01B, 0x216, &[&[0u8; 16][..], &header, &compressed].concat());
+        assert!(decode_all(&Rec::at(&blip, 0).unwrap()).is_none());
     }
 
     /// An FBSE may hold its blip itself, after its name, instead of pointing into the Pictures

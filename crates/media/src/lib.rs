@@ -48,6 +48,8 @@ pub enum MediaError {
     Corrupt(String),
     #[error("the file has no {0}")]
     Missing(&'static str),
+    #[error("video frame is too large")]
+    FrameTooLarge,
 }
 
 pub type Result<T> = std::result::Result<T, MediaError>;
