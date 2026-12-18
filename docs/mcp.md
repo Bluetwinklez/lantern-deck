@@ -7,7 +7,7 @@ deck. Stdio request frames are limited to 16 MiB including the newline; oversize
 JSON-RPC error and are drained so the next request can still be handled. Invalid UTF-8 frames receive
 a parse error.
 
-For connected mode, set `LANTERN_DECK_CONTROL_TOKEN` in the MCP process's environment to the
+For connected mode, pass `--unconfined` and set `LANTERN_DECK_CONTROL_TOKEN` in the MCP process's environment to the
 same session token as the app. The connect address must resolve to loopback. See the
 [control protocol](control-protocol.md) for token setup.
 
@@ -26,12 +26,16 @@ lost-reply and reconnect tests.
 ```json
 {
   "mcpServers": {
-    "lantern-deck": { "command": "lantern-deck-cli", "args": ["mcp", "--connect", "7990"] }
+    "lantern-deck": { "command": "lantern-deck-cli", "args": ["mcp", "--unconfined", "--connect", "7990"] }
   }
 }
 ```
 
 ## Confining file access
+
+The in-process MCP server uses its working directory as both the read and write root by default.
+Use explicit root flags to grant access to other folders, or pass `--unconfined` (alias
+`--unrestricted`) to disable file confinement. The opt-out and root flags are mutually exclusive.
 
 ```sh
 lantern-deck-cli mcp --automation-read-root /work/project --automation-write-root /work/project/out
@@ -52,9 +56,8 @@ folders:
 - Every file a command writes must lie inside the **write root**: `save_presentation`, `export`
   (every format, and every slide of an image export), `file.save`, `file.saveAs`, `file.export`,
   and `render_slide` with a `path`, plus the `.saving` temporary file a save goes through.
-- Read and write access are separate. Give the same folder twice for both; a root left out grants
-  none of its access (with only `--automation-read-root`, nothing can be written to disk). Without
-  either flag nothing changes.
+- When specifying roots, give the same folder twice to allow both kinds of access. An omitted
+  root grants none of its access (with only `--automation-read-root`, nothing can be written to disk).
 - A path is made absolute against the server's working directory, then its links are followed: a
   file (or folder) link that leads out of a root is outside it. For a file that doesn't exist yet,
   its nearest existing folder's links are followed and the rest must be plain names, so `..` below a
@@ -68,10 +71,9 @@ folders:
 - The roots must be existing folders; a missing one stops the server with an error. Repeat either flag
   to allow access to another folder; both `--flag <dir>` and `--flag=<dir>` forms work.
 
-The flags confine the in-process server, so `--connect` together with them is an error: the server
-would otherwise talk to an app that isn't confined. Lantern Deck's desktop app has no equivalent flags
-yet, so a running app (`lantern-deck --control`) is not confined. `--sample` is the operator's own
-choice and is opened before the roots apply.
+Root flags apply only to the in-process server. `--connect` requires `--unconfined` because the
+running desktop app handles file access. `--sample` is the operator's own choice and is opened before
+the roots apply.
 
 What the roots do not cover: commands that take no path still read and change the open deck, and
 `inspect_document` and `inspect_slide` return it. The system font scan and the app's own recovery

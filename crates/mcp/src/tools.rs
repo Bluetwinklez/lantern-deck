@@ -61,7 +61,7 @@ fn tool(name: &str, title: &str, desc: &str, schema: Value, read_only: bool) -> 
     json!({"name": name, "title": title, "description": desc, "inputSchema": schema, "annotations": {"title": title, "readOnlyHint": read_only, "openWorldHint": false}})
 }
 
-const APP_ONLY: &str = " Desktop app only (`lantern-deck-cli mcp --connect PORT`).";
+const APP_ONLY: &str = " Desktop app only (`lantern-deck-cli mcp --unconfined --connect PORT`).";
 
 pub fn tool_definitions() -> Vec<Value> {
     vec![

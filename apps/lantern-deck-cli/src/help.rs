@@ -138,17 +138,18 @@ Set LANTERN_DECK_CONTROL_TOKEN in the client's environment to the app session to
     },
     Subcommand {
         name: "mcp",
-        usage: "mcp [--connect PORT] [--sample] [--automation-read-root DIR]... [--automation-write-root DIR]...",
+        usage: "mcp [--sample] [--automation-read-root DIR]... [--automation-write-root DIR]...\n       lantern-deck-cli mcp --unconfined [--connect PORT] [--sample]",
         summary: "serve the commands to an agent over MCP on stdio",
         details: "Runs a Model Context Protocol server on stdin and stdout. It works on its own presentation without a
 window, or with --connect PORT (or loopback host:port) on the Lantern Deck app started with --control PORT.
 Connected mode requires LANTERN_DECK_CONTROL_TOKEN in the client's environment.
 --sample opens the sample presentation.
 
---automation-read-root DIR and --automation-write-root DIR confine every file the agent's commands read
-(open, pictures, audio, video) and write (save, export, PDF) to those folders, links followed. Repeat either
-flag to grant access to more folders; a root left out grants none of its access. They run the in-process
-server, so they conflict with --connect (a running app is not confined by them).",
+The in-process server confines reads and writes to the working directory by default.
+--automation-read-root DIR and --automation-write-root DIR limit access to the specified folders,
+following links. Repeat either flag to grant access to more folders. When you specify any roots,
+an omitted root grants none of its access. --unconfined (alias --unrestricted) disables confinement
+and conflicts with root flags. --connect requires --unconfined because the desktop app handles file access.",
     },
     Subcommand {
         name: "bench",

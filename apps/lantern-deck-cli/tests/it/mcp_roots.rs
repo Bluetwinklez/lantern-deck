@@ -2,7 +2,7 @@
 //! `lantern-deck-cli mcp` with the automation root flags, run as the real binary.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
@@ -24,8 +24,10 @@ fn tmpdir(tag: &str) -> PathBuf {
 
 /// Send `calls` (tool name, arguments) to `lantern-deck-cli mcp <args>`; returns whether it exited
 /// cleanly, its stderr, and the stdout lines after `initialize`, one per call.
-fn mcp_session(args: &[&str], calls: &[(&str, Value)]) -> (bool, String, Vec<Value>) {
-    let mut child = bin().arg("mcp").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+fn mcp_session(cwd: &Path, args: &[&str], calls: &[(&str, Value)]) -> (bool, String, Vec<Value>) {
+    let mut command = bin();
+    command.current_dir(cwd).arg("mcp").args(args);
+    let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     {
         let stdin = child.stdin.as_mut().unwrap();
         writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18"}}}}"#).unwrap();
@@ -63,7 +65,7 @@ fn mcp_automation_roots_confine_the_server() {
         ("save_presentation", serde_json::json!({"path": work.join("saved.ldeck").to_str().unwrap()})),
         ("save_presentation", serde_json::json!({"path": elsewhere.join("saved.ldeck").to_str().unwrap()})),
     ];
-    let (success, stderr, replies) = mcp_session(&[&read_flag, "--automation-write-root", work_s], &calls);
+    let (success, stderr, replies) = mcp_session(&base, &[&read_flag, "--automation-write-root", work_s], &calls);
     assert!(success, "{stderr}");
     assert!(stderr.contains("files confined"), "{stderr}");
     assert_eq!(replies[0]["result"]["isError"], false, "{}", replies[0]);
@@ -77,14 +79,51 @@ fn mcp_automation_roots_confine_the_server() {
 
     // A root left out grants none of its access.
     let save = [("new_presentation", serde_json::json!({})), calls[2].clone()];
-    let (_, _, replies) = mcp_session(&[&read_flag], &save);
+    let (_, _, replies) = mcp_session(&base, &[&read_flag], &save);
     assert_eq!(replies[1]["result"]["isError"], true);
     assert!(text(&replies[1]).contains("write authority is absent"), "{}", text(&replies[1]));
 
-    // No flags: nothing is confined.
-    let (success, _, replies) = mcp_session(&[], &calls[1..2]);
+    let (success, _, replies) = mcp_session(&work, &["--unconfined"], &calls[1..2]);
     assert!(success);
     assert_eq!(replies[0]["result"]["isError"], false, "{}", replies[0]);
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn mcp_refuses_save_outside_cwd_by_default() {
+    let base = tmpdir("cwd-roots");
+    let work = base.join("work");
+    std::fs::create_dir(&work).unwrap();
+    std::fs::write(work.join("legacy.deckcraft"), include_bytes!("../../../../crates/format/tests/golden/deck.deckcraft")).unwrap();
+    let outside_input = base.join("outside.txt");
+    let outside_output = base.join("outside.ldeck");
+    std::fs::write(&outside_input, "Outside text").unwrap();
+    let calls = [
+        ("open_presentation", serde_json::json!({"path": "legacy.deckcraft"})),
+        ("open_presentation", serde_json::json!({"path": outside_input})),
+        ("save_presentation", serde_json::json!({"path": "inside.ldeck"})),
+        ("save_presentation", serde_json::json!({"path": outside_output})),
+    ];
+    let (success, stderr, replies) = mcp_session(&work, &[], &calls);
+    assert!(success, "{stderr}");
+    assert_eq!(replies[0]["result"]["isError"], false, "{}", replies[0]);
+    assert_eq!(replies[1]["result"]["isError"], true, "{}", replies[1]);
+    assert!(text(&replies[1]).contains("outside the read root"), "{}", replies[1]);
+    assert_eq!(replies[2]["result"]["isError"], false, "{}", replies[2]);
+    assert!(work.join("inside.ldeck").exists());
+    assert_eq!(replies[3]["result"]["isError"], true, "{}", replies[3]);
+    assert!(text(&replies[3]).contains("outside the write root"), "{}", replies[3]);
+    assert!(!outside_output.exists());
+
+    for flag in ["--unconfined", "--unrestricted"] {
+        let (success, stderr, replies) = mcp_session(&work, &[flag], &calls);
+        assert!(success, "{flag}: {stderr}");
+        for reply in &replies {
+            assert_eq!(reply["result"]["isError"], false, "{flag}: {reply}");
+        }
+        assert!(outside_output.is_file());
+        std::fs::remove_file(&outside_output).unwrap();
+    }
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -117,7 +156,7 @@ fn mcp_accepts_multiple_read_and_write_roots() {
         ("save_presentation", serde_json::json!({"path": output1})),
         ("save_presentation", serde_json::json!({"path": output2})),
     ];
-    let (success, stderr, replies) = mcp_session(&args, &calls);
+    let (success, stderr, replies) = mcp_session(&base, &args, &calls);
     assert!(success, "{stderr}");
     for reply in &replies {
         assert_eq!(reply["result"]["isError"], false, "{reply}");
@@ -143,6 +182,8 @@ fn mcp_automation_root_flags_are_checked_up_front() {
     // The flags confine the in-process server, so they cannot be combined with --connect.
     fails(&["--connect", "7979", "--automation-read-root", dir], "--connect");
     fails(&["--automation-write-root", dir, "--connect", "7979"], "--connect");
+    fails(&["--connect", "7979"], "requires --unconfined");
+    fails(&["--unconfined", "--automation-read-root", dir], "conflict");
     for flag in ["--automation-read-root", "--automation-write-root"] {
         let mut full = vec!["mcp", flag, dir, flag];
         full.push(dir);

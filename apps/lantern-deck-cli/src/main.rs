@@ -717,6 +717,7 @@ fn mcp(args: &[String]) -> Result<(), String> {
     use lantern_deck_mcp::{Backend, Headless, Remote, Server, control_addr};
     let mut connect: Option<String> = None;
     let mut sample = false;
+    let mut unconfined = false;
     let mut roots_args = automation_args::AutomationArgs::new(None, None);
     let mut it = args.iter().cloned();
     while let Some(a) = it.next() {
@@ -726,6 +727,7 @@ fn mcp(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--connect" => connect = Some(it.next().ok_or("--connect needs a port or host:port")?),
             "--sample" => sample = true,
+            "--unconfined" | "--unrestricted" => unconfined = true,
             "--help" | "-h" => {
                 outln!("{}", help_page("mcp"));
                 return Ok(());
@@ -733,12 +735,19 @@ fn mcp(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown mcp option `{other}`")),
         }
     }
-    let roots = AutomationRoots::new(&roots_args.read_roots, &roots_args.write_roots)?;
-    if roots.is_some() && connect.is_some() {
-        return Err("--automation-read-root and --automation-write-root confine the in-process server; a running app is not confined by them, \
-so drop --connect (or use --connect without the roots)"
-            .into());
+    let explicit_roots = !roots_args.read_roots.is_empty() || !roots_args.write_roots.is_empty();
+    if explicit_roots && (unconfined || connect.is_some()) {
+        return Err("--automation-read-root and --automation-write-root conflict with --connect, --unconfined and --unrestricted".into());
     }
+    if connect.is_some() && !unconfined {
+        return Err("--connect requires --unconfined because file access is handled by the desktop app".into());
+    }
+    if !explicit_roots && !unconfined {
+        let cwd = std::env::current_dir().map_err(|e| format!("cannot determine the working directory for MCP file access: {e}"))?;
+        roots_args.read_roots.push(cwd.clone());
+        roots_args.write_roots.push(cwd);
+    }
+    let roots = AutomationRoots::new(&roots_args.read_roots, &roots_args.write_roots)?;
     let backend: Box<dyn Backend> = match connect {
         Some(c) => {
             let token = std::env::var("LANTERN_DECK_CONTROL_TOKEN").map_err(|_| "set LANTERN_DECK_CONTROL_TOKEN to the app session token")?;
