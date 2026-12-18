@@ -5,8 +5,9 @@
 //! A PowerPoint Show (`.ppsx`) given last starts its slide show, as a double-click does in PowerPoint.
 //! `lantern-deck --help` prints the flags and exits. `lantern-deck --version` prints the version and exits.
 //!
-//! `--control <port>` (or `LANTERN_DECK_CONTROL_PORT`) starts a localhost JSON-lines control server:
-//! `{"id":1,"method":"ui.inspect","params":{}}` → `{"id":1,"ok":true,"result":…}`.
+//! `--control <port>` (or `LANTERN_DECK_CONTROL_PORT`) starts a localhost JSON-lines control server
+//! when `LANTERN_DECK_CONTROL_TOKEN` contains the session token. Send it in the first request's
+//! `token` field on every connection.
 //! See `lantern_deck_ui_egui::control` for the methods.
 //!
 //! `log` records go to standard error and `<settings dir>/logs/lantern-deck.log` (`RUST_LOG` sets the
@@ -184,7 +185,7 @@ fn show_displays(window: &winit::window::Window) -> Vec<lantern_deck_ui_egui::sh
 const USAGE: &str = "\
 Usage: lantern-deck [--control PORT] [--sample] [--show] [FILE...]
 
-  --control PORT  JSON control server on 127.0.0.1:PORT
+  --control PORT  JSON control server on 127.0.0.1:PORT (requires LANTERN_DECK_CONTROL_TOKEN)
   --sample        open the sample presentation
   --show          start the slide show
   --help, -h      print this help and exit

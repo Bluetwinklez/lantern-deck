@@ -131,6 +131,7 @@ calls it.
         details: "Sends one request to the Lantern Deck app started with `lantern-deck --control PORT` (port 7979 by default)
 and prints its answer as JSON. COMMAND [PARAMS] runs a command, as run --cmd does; --method METHOD
 [PARAMS] calls a control-channel method such as ui.screenshot. PARAMS is a JSON object.
+Set LANTERN_DECK_CONTROL_TOKEN in the client's environment to the app session token.
 
   lantern-deck-cli app shape.insert '{\"preset\":\"star5\",\"rect\":[100,100,200,200]}'
   lantern-deck-cli app --method ui.screenshot '{\"path\":\"/tmp/shot.png\"}'",
@@ -140,7 +141,8 @@ and prints its answer as JSON. COMMAND [PARAMS] runs a command, as run --cmd doe
         usage: "mcp [--connect PORT] [--sample] [--automation-read-root DIR]... [--automation-write-root DIR]...",
         summary: "serve the commands to an agent over MCP on stdio",
         details: "Runs a Model Context Protocol server on stdin and stdout. It works on its own presentation without a
-window, or with --connect PORT (or host:port) on the Lantern Deck app started with --control PORT.
+window, or with --connect PORT (or loopback host:port) on the Lantern Deck app started with --control PORT.
+Connected mode requires LANTERN_DECK_CONTROL_TOKEN in the client's environment.
 --sample opens the sample presentation.
 
 --automation-read-root DIR and --automation-write-root DIR confine every file the agent's commands read

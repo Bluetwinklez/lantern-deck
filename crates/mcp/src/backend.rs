@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-// Includes the newline, matching the control server's request budget. In particular a peer
-// must not be able to grow a reply indefinitely by withholding its newline.
+// Includes the newline so a peer cannot grow a reply indefinitely by withholding it.
 const MAX_REPLY_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Something that answers control-channel methods (`engine.execute`, `document.inspect`,
@@ -25,14 +24,19 @@ pub trait Backend {
 /// A running Lantern Deck app, reached through its loopback control port.
 pub struct Remote {
     addr: String,
+    token: String,
     conn: Option<(BufReader<TcpStream>, TcpStream)>,
+    first_request: bool,
     next_id: u64,
 }
 
 impl Remote {
     /// Connect to `addr` (`127.0.0.1:7979`), failing fast when nothing is listening.
-    pub fn connect(addr: &str) -> std::io::Result<Self> {
-        let mut r = Self { addr: addr.to_string(), conn: None, next_id: 1 };
+    pub fn connect(addr: &str, token: String) -> std::io::Result<Self> {
+        if token.len() != 64 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "LANTERN_DECK_CONTROL_TOKEN must contain 64 hexadecimal characters"));
+        }
+        let mut r = Self { addr: addr.to_string(), token, conn: None, first_request: true, next_id: 1 };
         r.reconnect()?;
         Ok(r)
     }
@@ -43,8 +47,13 @@ impl Remote {
 
     fn reconnect(&mut self) -> std::io::Result<()> {
         self.conn = None;
+        self.first_request = true;
         let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, format!("cannot resolve {}", self.addr));
         for sa in self.addr.to_socket_addrs()? {
+            if !sa.ip().is_loopback() {
+                last = std::io::Error::new(std::io::ErrorKind::InvalidInput, "the control address must resolve to loopback");
+                continue;
+            }
             match TcpStream::connect_timeout(&sa, Duration::from_millis(800)) {
                 Ok(s) => {
                     s.set_nodelay(true).ok();
@@ -62,15 +71,21 @@ impl Remote {
 
     /// Write one request line. A failure here means the app never got a complete line, so retrying is safe.
     /// A connection the app has already closed (it restarted since the last call) is replaced before writing.
-    fn send(&mut self, line: &str) -> std::io::Result<()> {
+    fn send(&mut self, id: u64, method: &str, params: &Value) -> std::io::Result<()> {
         if self.conn.as_ref().is_none_or(|(reader, writer)| !reader.buffer().is_empty() || is_closed(writer)) {
             self.reconnect()?;
         }
         let Some((_, writer)) = self.conn.as_mut() else {
             return Err(std::io::Error::new(std::io::ErrorKind::NotConnected, "not connected"));
         };
+        let mut line = json!({"id": id, "method": method, "params": params});
+        if self.first_request {
+            line["token"] = json!(self.token.as_str());
+        }
         writer.write_all(format!("{line}\n").as_bytes())?;
-        writer.flush()
+        writer.flush()?;
+        self.first_request = false;
+        Ok(())
     }
 
     /// Read the reply to a request that was already sent.
@@ -120,13 +135,12 @@ impl Backend for Remote {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
-        let line = json!({"id": id, "method": method, "params": params}).to_string();
         // One retry with a fresh connection (the app may have restarted), but only while the request
         // was not sent. Once it is out, a lost reply leaves the outcome unknown and a resend could
         // run an insert/delete/undo twice, so report that instead.
-        if self.send(&line).is_err() {
+        if self.send(id, method, &params).is_err() {
             self.conn = None;
-            self.send(&line).map_err(|e| {
+            self.send(id, method, &params).map_err(|e| {
                 self.conn = None;
                 format!("Lantern Deck app at {} is not reachable: {e}", self.addr)
             })?;
@@ -156,6 +170,8 @@ mod tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
     fn reply_once(reply: Vec<u8>) -> (Remote, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr").to_string();
@@ -165,11 +181,13 @@ mod tests {
             stream.set_write_timeout(Some(Duration::from_secs(5))).expect("write timeout");
             let mut line = String::new();
             BufReader::new(&stream).read_line(&mut line).expect("request");
-            assert_eq!(serde_json::from_str::<Value>(&line).expect("JSON")["id"], 1);
+            let request: Value = serde_json::from_str(&line).expect("JSON");
+            assert_eq!(request["id"], 1);
+            assert_eq!(request["token"], TOKEN);
             // An oversized reply may be rejected before the peer finishes writing it.
             let _ = stream.write_all(&reply);
         });
-        (Remote::connect(&addr).expect("connect"), peer)
+        (Remote::connect(&addr, TOKEN.into()).expect("connect"), peer)
     }
 
     #[test]
@@ -274,11 +292,12 @@ mod tests {
                 let (mut fresh, _) = listener.accept().expect("fresh connection");
                 fresh.set_read_timeout(Some(Duration::from_secs(5))).expect("timeout");
                 BufReader::new(&fresh).read_line(&mut line).expect("fresh request");
+                assert_eq!(serde_json::from_str::<Value>(&line).expect("JSON")["token"], TOKEN);
                 fresh.write_all(b"{\"id\":2,\"ok\":false,\"error\":\"rejected\"}\n").expect("actual reply");
             }
             sent_on_stale
         });
-        let mut remote = Remote::connect(&addr).expect("connect");
+        let mut remote = Remote::connect(&addr, TOKEN.into()).expect("connect");
         assert_eq!(remote.call("document.inspect", json!({})), Ok(json!("first")));
         // Force the stale frame into BufReader, where a socket-only peek cannot see it.
         assert!(!remote.conn.as_mut().expect("connection").0.fill_buf().expect("buffer").is_empty());
@@ -309,7 +328,7 @@ mod tests {
                 // The first request is executed, then the connection drops without a reply.
             }
         });
-        let mut remote = Remote::connect(&addr).expect("connect");
+        let mut remote = Remote::connect(&addr, TOKEN.into()).expect("connect");
         let err = remote.call("engine.execute", json!({})).expect_err("lost reply must be an error");
         assert!(err.contains("may or may not have run"), "{err}");
         assert_eq!(executed.load(Ordering::SeqCst), 1, "the command must not be replayed");
@@ -345,7 +364,7 @@ mod tests {
                 let _ = w.write_all(b"{\"id\":1,\"ok\":true,\"result\":null}\n");
             }
         });
-        let mut remote = Remote::connect(&addr).expect("connect");
+        let mut remote = Remote::connect(&addr, TOKEN.into()).expect("connect");
         closed_rx.recv().expect("server closed the first connection");
         std::thread::sleep(Duration::from_millis(200));
         assert!(remote.call("engine.execute", json!({})).is_ok(), "a request that never left must be sent on a fresh connection");

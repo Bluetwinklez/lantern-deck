@@ -695,8 +695,9 @@ fn app(args: &[String]) -> Result<(), String> {
             other => rest.push(other.to_string()),
         }
     }
-    let mut r = Remote::connect(&control_addr(&port))
-        .map_err(|e| format!("no Lantern Deck app on port {port} ({e}); start it with `lantern-deck --control {port}`"))?;
+    let token = std::env::var("LANTERN_DECK_CONTROL_TOKEN").map_err(|_| "set LANTERN_DECK_CONTROL_TOKEN to the app session token")?;
+    let mut r = Remote::connect(&control_addr(&port), token)
+        .map_err(|e| format!("can't connect to the Lantern Deck app on port {port}: {e}; start it with `lantern-deck --control {port}`"))?;
     let parse = |s: Option<&String>| -> Result<Value, String> {
         s.map(|j| serde_json::from_str(j).map_err(|e| format!("bad JSON: {e}"))).transpose().map(|v| v.unwrap_or(json!({})))
     };
@@ -739,7 +740,10 @@ so drop --connect (or use --connect without the roots)"
             .into());
     }
     let backend: Box<dyn Backend> = match connect {
-        Some(c) => Box::new(Remote::connect(&control_addr(&c)).map_err(|e| format!("can't reach the app at {c}: {e}"))?),
+        Some(c) => {
+            let token = std::env::var("LANTERN_DECK_CONTROL_TOKEN").map_err(|_| "set LANTERN_DECK_CONTROL_TOKEN to the app session token")?;
+            Box::new(Remote::connect(&control_addr(&c), token).map_err(|e| format!("can't connect to the app at {c}: {e}"))?)
+        }
         None => {
             let mut h = Headless::new();
             // `--sample` is the operator's own choice, made before the roots come into force.

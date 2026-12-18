@@ -7,6 +7,10 @@ deck. Stdio request frames are limited to 16 MiB including the newline; oversize
 JSON-RPC error and are drained so the next request can still be handled. Invalid UTF-8 frames receive
 a parse error.
 
+For connected mode, set `LANTERN_DECK_CONTROL_TOKEN` in the MCP process's environment to the
+same session token as the app. The connect address must resolve to loopback. See the
+[control protocol](control-protocol.md) for token setup.
+
 Connected mode accepts only newline-terminated replies of at most 16 MiB (including the newline),
 with the current request's numeric `id`, a boolean `ok`, and either `result` on success or a string
 `error` on failure. CRLF is accepted. Invalid replies close the connection and report that the

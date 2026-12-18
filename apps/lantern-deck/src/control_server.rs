@@ -1,5 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Loopback JSON-lines control server: one request per line, one reply per line.
+//! Each connection supplies the session token in its first request.
 //! This is the transport the MCP server (`lantern-deck-cli mcp --connect`) wraps.
 //!
 //! The server only reads requests: a line that is not a JSON object with a string `method` (an
@@ -39,8 +40,7 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_clients: 16,
-            // Picture and media inserts carry base64 payloads: room for files of about 190 MB.
-            max_line: 256 * 1024 * 1024,
+            max_line: 16 * 1024 * 1024,
             queue: 64,
             idle_timeout: Duration::from_secs(600),
             write_timeout: Duration::from_secs(30),
@@ -50,10 +50,17 @@ impl Default for Limits {
 }
 
 pub fn start(port: u16, ctx: egui::Context) -> Receiver<ControlRequest> {
+    let Some(token) = std::env::var("LANTERN_DECK_CONTROL_TOKEN")
+        .ok()
+        .filter(|token| token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit()))
+    else {
+        log::error!("control server disabled: LANTERN_DECK_CONTROL_TOKEN must contain 64 hexadecimal characters");
+        return sync_channel::<ControlRequest>(0).1;
+    };
     match TcpListener::bind(("127.0.0.1", port)) {
         Ok(l) => {
             log::info!("control server listening on 127.0.0.1:{port}");
-            serve_listener(l, Limits::default(), ctx)
+            serve_listener(l, Limits::default(), ctx, token.into())
         }
         Err(e) => {
             log::error!("control server failed to bind 127.0.0.1:{port}: {e}");
@@ -80,7 +87,7 @@ fn accepted<T>(incoming: impl Iterator<Item = std::io::Result<T>>, mut wait: imp
 }
 
 /// Accept connections on `listener` under `limits`; requests arrive on the returned receiver.
-fn serve_listener(listener: TcpListener, limits: Limits, ctx: egui::Context) -> Receiver<ControlRequest> {
+fn serve_listener(listener: TcpListener, limits: Limits, ctx: egui::Context, token: Arc<str>) -> Receiver<ControlRequest> {
     let (tx, rx) = sync_channel::<ControlRequest>(limits.queue.max(1));
     let active = Arc::new(AtomicUsize::new(0));
     let refusing = Arc::new(AtomicUsize::new(0));
@@ -96,9 +103,10 @@ fn serve_listener(listener: TcpListener, limits: Limits, ctx: egui::Context) -> 
             let slot = Slot(Arc::clone(&active));
             let tx = tx.clone();
             let ctx = ctx.clone();
+            let token = Arc::clone(&token);
             let spawned = std::thread::Builder::new().name("control-client".into()).spawn(move || {
                 let _slot = slot;
-                serve(stream, &tx, &ctx, limits);
+                serve(stream, &tx, &ctx, limits, &token);
             });
             if spawned.is_err() {
                 log::warn!("control server could not start a client thread");
@@ -172,31 +180,45 @@ enum Parsed {
         params: Value,
     },
     Blank,
-    /// Not a request: reply with this error and close the connection.
-    Reject(String),
+    /// Refuse this line and close the connection.
+    Reject { error: String, id: Option<Value> },
 }
 
-fn parse(bytes: &[u8]) -> Parsed {
+const AUTH_REQUIRED: &str = "missing or invalid control token on the first line; closing the connection";
+
+fn reject(error: impl Into<String>) -> Parsed {
+    Parsed::Reject { error: error.into(), id: None }
+}
+
+fn parse(bytes: &[u8], required_token: Option<&str>) -> Parsed {
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return Parsed::Reject("not a control request (invalid UTF-8); closing the connection".into());
+        return reject("not a control request (invalid UTF-8); closing the connection");
     };
     let text = text.trim();
     if text.is_empty() {
-        return Parsed::Blank;
+        return if required_token.is_some() { reject(AUTH_REQUIRED) } else { Parsed::Blank };
     }
     if is_http_request_line(text) {
-        return Parsed::Reject("HTTP is not served here: this port takes JSON lines; closing the connection".into());
+        return reject("HTTP is not served here: this port takes JSON lines; closing the connection");
     }
     let msg = match serde_json::from_str::<Value>(text) {
         Ok(v) => v,
-        Err(e) => return Parsed::Reject(format!("bad JSON ({e}); expected one JSON request object per line; closing the connection")),
+        Err(e) => return reject(format!("bad JSON ({e}); expected one JSON request object per line; closing the connection")),
     };
     let Some(obj) = msg.as_object() else {
-        return Parsed::Reject("not a control request (expected a JSON object); closing the connection".into());
+        return reject("not a control request (expected a JSON object); closing the connection");
     };
     let Some(method) = obj.get("method").and_then(Value::as_str) else {
-        return Parsed::Reject("not a control request (missing string `method`); closing the connection".into());
+        return reject("not a control request (missing string `method`); closing the connection");
     };
+    if let Some(expected) = required_token {
+        let provided = obj.get("token").and_then(Value::as_str).unwrap_or_default();
+        if provided.len() != expected.len()
+            || provided.bytes().zip(expected.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) != 0
+        {
+            return Parsed::Reject { error: AUTH_REQUIRED.into(), id: obj.get("id").cloned() };
+        }
+    }
     Parsed::Request {
         id: obj.get("id").cloned().unwrap_or(Value::Null),
         method: method.to_string(),
@@ -242,13 +264,14 @@ fn close_politely(out: &TcpStream, reader: &mut BufReader<TcpStream>, grace: Dur
     }
 }
 
-fn serve(stream: TcpStream, tx: &SyncSender<ControlRequest>, ctx: &egui::Context, limits: Limits) {
+fn serve(stream: TcpStream, tx: &SyncSender<ControlRequest>, ctx: &egui::Context, limits: Limits, token: &str) {
     if stream.set_read_timeout(Some(limits.idle_timeout)).is_err() || stream.set_write_timeout(Some(limits.write_timeout)).is_err() {
         return;
     }
     let Ok(read) = stream.try_clone() else { return };
     let mut out = stream;
     let mut reader = BufReader::new(read);
+    let mut required_token = Some(token);
     loop {
         let line = match read_line(&mut reader, limits.max_line) {
             Line::Text(t) => t,
@@ -259,17 +282,22 @@ fn serve(stream: TcpStream, tx: &SyncSender<ControlRequest>, ctx: &egui::Context
             }
             Line::Closed => break,
         };
-        let reply = match parse(&line) {
+        let reply = match parse(&line, required_token) {
             Parsed::Blank => continue,
-            Parsed::Reject(e) => {
+            Parsed::Reject { error, id } => {
                 // The connection closes either way, but the peer is told why first: see
                 // `close_politely`, without which a peer that had pipelined another line had this
                 // reply reset away and saw nothing.
-                let _ = writeln!(out, "{}", json!({"ok": false, "error": e}));
+                let mut reply = json!({"ok": false, "error": error});
+                if let Some(id) = id {
+                    reply["id"] = id;
+                }
+                let _ = writeln!(out, "{reply}");
                 close_politely(&out, &mut reader, limits.write_timeout);
                 break;
             }
             Parsed::Request { id, method, params } => {
+                required_token = None;
                 let (req, rrx) = ControlRequest::new(method, params);
                 let state = Arc::clone(&req.state);
                 let mut r = match tx.try_send(req) {

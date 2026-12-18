@@ -15,6 +15,9 @@ fn a_failed_accept_waits_before_the_next() {
 use std::net::SocketAddr;
 use std::time::Instant;
 
+// Short synthetic token so authenticated requests fit the 64-byte test limit.
+const TOKEN: &str = "test-token";
+
 fn small() -> Limits {
     Limits {
         max_clients: 2,
@@ -29,7 +32,7 @@ fn small() -> Limits {
 fn server(limits: Limits) -> (SocketAddr, Receiver<ControlRequest>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap();
-    (addr, serve_listener(l, limits, egui::Context::default()))
+    (addr, serve_listener(l, limits, egui::Context::default(), Arc::from(TOKEN)))
 }
 
 fn client(addr: SocketAddr) -> (BufReader<TcpStream>, TcpStream) {
@@ -46,6 +49,10 @@ fn reply(r: &mut BufReader<TcpStream>) -> Option<Value> {
     }
 }
 
+fn first_request(w: &mut TcpStream, id: u64, method: &str, params: Value) {
+    writeln!(w, "{}", json!({"id": id, "method": method, "params": params, "token": TOKEN})).unwrap();
+}
+
 /// Answer every request with its method name until the server goes away.
 fn ui(rx: Receiver<ControlRequest>) {
     std::thread::spawn(move || {
@@ -57,13 +64,15 @@ fn ui(rx: Receiver<ControlRequest>) {
 
 #[test]
 fn request_round_trip() {
-    let (addr, rx) = server(small());
+    let (addr, rx) = server(Limits { max_line: 128, ..small() });
     ui(rx);
     let (mut r, mut w) = client(addr);
-    writeln!(w, r#"{{"id":7,"method":"ui.inspect"}}"#).unwrap();
+    first_request(&mut w, 7, "ui.inspect", json!({}));
     let v = reply(&mut r).unwrap();
     assert_eq!(v["id"], 7);
     assert_eq!(v["result"], "ui.inspect");
+    writeln!(w, r#"{{"id":8,"method":"ui.inspect"}}"#).unwrap();
+    assert_eq!(reply(&mut r).unwrap()["id"], 8);
 }
 
 /// Every reply line until the server closes the connection.
@@ -138,7 +147,7 @@ fn a_pipelined_peer_refused_as_busy_still_reads_why() {
     ui(rx);
     // Take the only slot, and make sure it is being served.
     let (mut hr, mut hw) = client(addr);
-    writeln!(hw, r#"{{"id":1,"method":"m"}}"#).unwrap();
+    first_request(&mut hw, 1, "m", json!({}));
     assert!(reply(&mut hr).is_some());
     for _ in 0..50 {
         let (mut r, mut w) = client(addr);
@@ -157,7 +166,7 @@ fn silent_refused_peers_do_not_delay_the_next_refusal() {
     let (addr, rx) = server(Limits { max_clients: 1, idle_timeout: Duration::from_secs(30), ..small() });
     ui(rx);
     let (mut hr, mut hw) = client(addr);
-    writeln!(hw, r#"{{"id":1,"method":"m"}}"#).unwrap();
+    first_request(&mut hw, 1, "m", json!({}));
     assert!(reply(&mut hr).is_some());
     // Twenty drains of 250 ms each, one after another, would take five seconds.
     let silent: Vec<_> = (0..MAX_REFUSING + 4).map(|_| client(addr)).collect();
@@ -182,7 +191,7 @@ fn a_rejected_peer_that_stays_connected_frees_its_slot_at_the_deadline() {
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
         let (mut dr, mut dw) = client(addr);
-        writeln!(dw, r#"{{"id":2,"method":"m"}}"#).unwrap();
+        let _ = writeln!(dw, "{}", json!({"id": 2, "method": "m", "token": TOKEN}));
         if reply(&mut dr).is_some_and(|v| v["ok"] == true) {
             break;
         }
@@ -194,13 +203,36 @@ fn a_rejected_peer_that_stays_connected_frees_its_slot_at_the_deadline() {
 
 #[test]
 fn oversized_line_closes_connection() {
+    assert_eq!(Limits::default().max_line, 16 * 1024 * 1024);
     let (addr, rx) = server(small());
     ui(rx);
     let (mut r, mut w) = client(addr);
+    first_request(&mut w, 1, "m", json!({}));
+    assert_eq!(reply(&mut r).unwrap()["ok"], true);
     w.write_all(&[b'x'; 200]).unwrap();
     let v = reply(&mut r).unwrap();
     assert!(v["error"].as_str().unwrap().contains("longer than 64"));
-    assert!(reply(&mut r).is_none());
+    assert_eq!(r.read_line(&mut String::new()).unwrap(), 0);
+}
+
+#[test]
+fn missing_token_is_refused_before_dispatch() {
+    let (addr, rx) = server(Limits { max_clients: 3, ..small() });
+    for (first, id) in [
+        ("{\"id\":1,\"method\":\"m\"}", json!(1)),
+        ("{\"id\":1,\"method\":\"m\",\"token\":\"fake-token\"}", json!(1)),
+        ("", Value::Null),
+    ] {
+        let (mut r, mut w) = client(addr);
+        let next = json!({"id": 2, "method": "m", "token": TOKEN});
+        w.write_all(format!("{first}\n{next}\n").as_bytes()).unwrap();
+        let refused = reply(&mut r).unwrap();
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["error"], AUTH_REQUIRED);
+        assert_eq!(refused["id"], id);
+        assert_eq!(r.read_line(&mut String::new()).unwrap(), 0);
+    }
+    assert!(rx.try_recv().is_err(), "unauthenticated connection dispatched a request");
 }
 
 #[test]
@@ -223,7 +255,7 @@ fn connection_limit_refuses_then_frees_slot() {
     let a = client(addr);
     let (mut br, mut bw) = client(addr);
     // Make sure both are being served before the third arrives.
-    writeln!(bw, r#"{{"id":1,"method":"m"}}"#).unwrap();
+    first_request(&mut bw, 1, "m", json!({}));
     assert!(reply(&mut br).is_some());
     let (mut cr, _cw) = client(addr);
     let v = reply(&mut cr).unwrap();
@@ -233,7 +265,7 @@ fn connection_limit_refuses_then_frees_slot() {
     let deadline = Instant::now() + Duration::from_secs(4);
     loop {
         let (mut dr, mut dw) = client(addr);
-        writeln!(dw, r#"{{"id":2,"method":"m"}}"#).unwrap();
+        let _ = writeln!(dw, "{}", json!({"id": 2, "method": "m", "token": TOKEN}));
         if reply(&mut dr).is_some_and(|v| v["ok"] == true) {
             break;
         }
@@ -249,8 +281,8 @@ fn blocked_ui_times_out_and_full_queue_is_busy() {
     // other finds it full. Each connection has its own thread, so either request can be first.
     let (mut ar, mut aw) = client(addr);
     let (mut br, mut bw) = client(addr);
-    writeln!(aw, r#"{{"id":1,"method":"m"}}"#).unwrap();
-    writeln!(bw, r#"{{"id":2,"method":"m"}}"#).unwrap();
+    first_request(&mut aw, 1, "m", json!({}));
+    first_request(&mut bw, 2, "m", json!({}));
     let a = reply(&mut ar).unwrap();
     let b = reply(&mut br).unwrap();
     assert_eq!((&a["id"], &b["id"]), (&json!(1), &json!(2)));
@@ -265,7 +297,7 @@ fn blocked_ui_times_out_and_full_queue_is_busy() {
 fn timed_out_request_does_not_run_when_the_window_resumes() {
     let (addr, rx) = server(Limits { max_line: 512, ..small() });
     let (mut r, mut w) = client(addr);
-    writeln!(w, r#"{{"id":1,"method":"engine.execute","params":{{"command":"slide.new"}}}}"#).unwrap();
+    first_request(&mut w, 1, "engine.execute", json!({"command": "slide.new"}));
     let t = reply(&mut r).unwrap();
     assert_eq!(t["error"], "timeout");
     // The window resumes and drains the queue, exactly as `SlideApp::drain_control` does.
@@ -293,7 +325,7 @@ fn a_request_already_started_when_the_reply_times_out_reports_an_unknown_outcome
         let _ = req.reply.send(json!({"ok": true, "result": "ran"}));
     });
     let (mut r, mut w) = client(addr);
-    writeln!(w, r#"{{"id":1,"method":"m"}}"#).unwrap();
+    first_request(&mut w, 1, "m", json!({}));
     let v = reply(&mut r).unwrap();
     assert!(v["error"].as_str().unwrap().contains("outcome is unknown"), "{v}");
     ui.join().unwrap();
