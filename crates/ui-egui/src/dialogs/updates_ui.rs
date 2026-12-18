@@ -137,6 +137,8 @@ fn answer(rt: &mut Runtime, ctx: &egui::Context, result: DialogResult<CheckChoic
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex, mpsc};
+
     use super::*;
 
     /// A fresh install makes no network request by itself: the check at start needs the user's
@@ -185,15 +187,22 @@ mod tests {
     }
 
     /// An app whose updater keeps its outcome records under `root`, reads no launcher choice and
-    /// asks no server, with the check at start turned on.
-    fn app_with_records(root: &std::path::Path) -> SlideApp {
+    /// asks no server, with the check at start turned on. Keep the release check pending until
+    /// the tests have exercised the previous installation's report.
+    fn app_with_records(root: &std::path::Path, paths: lantern_update::Paths) -> (SlideApp, mpsc::Sender<()>) {
+        let (keep_check_pending, check) = mpsc::channel::<()>();
+        let check = Mutex::new(check);
         let mut app = SlideApp::new(lantern_deck_engine::Session::new(), crate::Services::default());
         app.updates_rt.updater = Updater::new(&crate::UPDATE_APP, VERSION)
-            .with_paths(lantern_update::Paths::under(root))
+            .with_paths(paths)
             .with_pins_path(root.join("pins.json"))
-            .with_source(std::sync::Arc::new(|| Ok(None)));
-        app.updates_rt.enabled = true;
-        app
+            .with_source(Arc::new(move || {
+                let _ = check.lock().unwrap().recv();
+                Ok(None)
+            }));
+        app.enable_update_checks();
+        app.session.prefs.update_check_at_start = true;
+        (app, keep_check_pending)
     }
 
     /// Nightly is updated by Lantern: the stable feed, its cache and its records (all
@@ -229,25 +238,57 @@ mod tests {
         dir
     }
 
-    /// The first start after an update reports it; OK dismisses the report.
-    #[test]
-    fn the_start_after_an_update_reports_it_until_dismissed() {
-        let root = records_dir("installed");
-        std::fs::create_dir_all(root.join("data")).unwrap();
-        std::fs::write(root.join("data").join("self-update-done.txt"), VERSION).unwrap();
-        let mut app = app_with_records(&root);
-        let ctx = egui::Context::default();
-        crate::framework::install_headless(&ctx);
+    fn write_update_record(path: &std::path::Path, contents: &str) {
+        use std::time::{Duration, SystemTime};
+
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+        // The updater discards records older than the running executable.
+        let executable_modified = std::fs::metadata(std::env::current_exe().unwrap()).unwrap().modified().unwrap();
+        let fresh = executable_modified.max(SystemTime::now()) + Duration::from_secs(2);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(fresh).unwrap();
+    }
+
+    fn frame(app: &mut SlideApp, ctx: &egui::Context) {
         ctx.run_ui(egui::RawInput::default(), |ui| {
-            tick(&mut app, ui.ctx());
-            show(&mut app, ui.ctx());
+            tick(app, ui.ctx());
+            show(app, ui.ctx());
             app.framework_dialogs.run(ui);
         })
         .textures_delta
         .clear();
+    }
+
+    fn wait_for_update_report(app: &mut SlideApp, ctx: &egui::Context) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            frame(app, ctx);
+            if matches!(app.updates_rt.updater.status(), Status::Updated(_) | Status::InstallFailed(_)) {
+                assert!(app.framework_dialogs.is_open::<UpdateCheckDialog>());
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "no update report: {:?}", app.updates_rt.updater.status());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// The first start after an update reports it; OK dismisses the report.
+    #[test]
+    fn the_start_after_an_update_reports_it_until_dismissed() {
+        let root = records_dir("installed");
+        let paths = lantern_update::Paths::under(&root);
+        write_update_record(&paths.data.join("self-update-done.txt"), VERSION);
+        let (mut app, _keep_check_pending) = app_with_records(&root, paths);
+        let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
+        wait_for_update_report(&mut app, &ctx);
         assert!(matches!(app.updates_rt.updater.status(), Status::Updated(_)), "{:?}", app.updates_rt.updater.status());
+        frame(&mut app, &ctx);
+        assert!(app.framework_dialogs.is_open::<UpdateCheckDialog>());
         answer(&mut app.updates_rt, &ctx, DialogResult::Ok(CheckChoice::Close), true);
         assert_eq!(app.updates_rt.updater.status(), &Status::Idle);
+        frame(&mut app, &ctx);
+        assert!(!app.framework_dialogs.is_open::<UpdateCheckDialog>());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -255,18 +296,12 @@ mod tests {
     #[test]
     fn the_start_after_a_failed_update_reports_why_and_offers_a_new_check() {
         let root = records_dir("failed");
-        std::fs::create_dir_all(root.join("data").join("logs")).unwrap();
-        std::fs::write(root.join("data").join("logs").join("self-update-error.txt"), "the disk is full").unwrap();
-        let mut app = app_with_records(&root);
+        let paths = lantern_update::Paths::under(&root);
+        write_update_record(&paths.logs().join("self-update-error.txt"), "the disk is full");
+        let (mut app, _keep_check_pending) = app_with_records(&root, paths);
         let ctx = egui::Context::default();
         crate::framework::install_headless(&ctx);
-        ctx.run_ui(egui::RawInput::default(), |ui| {
-            tick(&mut app, ui.ctx());
-            show(&mut app, ui.ctx());
-            app.framework_dialogs.run(ui);
-        })
-        .textures_delta
-        .clear();
+        wait_for_update_report(&mut app, &ctx);
         assert_eq!(app.updates_rt.updater.status(), &Status::InstallFailed("the disk is full".into()));
         answer(&mut app.updates_rt, &ctx, DialogResult::Ok(CheckChoice::CheckAgain), true);
         assert!(app.updates_rt.check_requested);

@@ -192,8 +192,11 @@ fn one_root_grants_only_its_own_access() {
     let (mut write_only, base) = confined("write-only", false, true);
     refused(&mut write_only, "open_presentation", json!({"path": s(&base.join("in/a.txt"))}), "read authority is absent");
     refused(&mut write_only, "insert_picture", json!({"path": s(&base.join("in/pic.png"))}), "read authority is absent");
-    ok(&mut write_only, "save_presentation", json!({"path": s(&base.join("out/x.deckcraft"))}));
-    assert!(base.join("out/x.ldeck").exists());
+    let dest = base.join("out").join("x.deckcraft");
+    let reply = ok(&mut write_only, "save_presentation", json!({"path": s(&dest)}));
+    assert_eq!(serde_json::from_str::<Value>(&reply).unwrap()["path"], s(&dest));
+    assert!(dest.is_file(), "the save did not write {dest:?}: {reply}");
+    assert!(!dest.with_extension("ldeck").exists());
     let _ = std::fs::remove_dir_all(base);
 }
 
@@ -220,7 +223,15 @@ fn without_roots_nothing_is_confined() {
     std::fs::write(base.join("a.txt"), "Anywhere").unwrap();
     let mut server = Server::new(Box::new(Headless::with_document().with_automation_roots(AutomationRoots::new(&[], &[]).unwrap())));
     ok(&mut server, "open_presentation", json!({"path": s(&base.join("a.txt"))}));
-    ok(&mut server, "save_presentation", json!({"path": s(&base.join("b.deckcraft"))}));
-    assert!(base.join("b.ldeck").exists());
+    // An explicit destination is used as given, even with a legacy extension.
+    for name in ["b.deckcraft", "native.ldeck"] {
+        let dest = base.join(name);
+        let reply = ok(&mut server, "save_presentation", json!({"path": s(&dest)}));
+        assert_eq!(serde_json::from_str::<Value>(&reply).unwrap()["path"], s(&dest));
+        assert!(dest.is_file(), "the save did not write {dest:?}: {reply}");
+        ok(&mut server, "open_presentation", json!({"path": s(&dest)}));
+        assert!(deck_text(&mut server).contains("Anywhere"));
+    }
+    assert!(!base.join("b.ldeck").exists());
     let _ = std::fs::remove_dir_all(base);
 }
