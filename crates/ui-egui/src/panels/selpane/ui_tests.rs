@@ -3,6 +3,7 @@
 //! the padlock, renaming and the keyboard.
 
 use lantern_deck_engine::Session;
+use egui::accesskit::Role;
 use egui::{Modifiers, Pos2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -55,7 +56,7 @@ fn selected(h: &Harness<'_, SlideApp>) -> Vec<String> {
 }
 
 fn row(h: &Harness<'_, SlideApp>, name: &str) -> egui::Rect {
-    h.get_by_label(name).rect()
+    h.get_by_role_and_label(Role::Button, name).rect()
 }
 
 fn shape<'a>(h: &'a Harness<'_, SlideApp>, name: &str) -> &'a lantern_deck_model::Shape {
@@ -87,25 +88,25 @@ fn lists_front_most_first_with_groups_expanded() {
 #[test]
 fn click_ctrl_click_and_shift_click_select() {
     let (mut h, _) = harness();
-    h.get_by_label("A").click();
+    h.get_by_role_and_label(Role::Button, "A").click();
     h.run_steps(2);
     assert_eq!(selected(&h), ["A"]);
-    h.get_by_label("C").click_modifiers(Modifiers::COMMAND);
+    h.get_by_role_and_label(Role::Button, "C").click_modifiers(Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(selected(&h), ["A", "C"]);
-    h.get_by_label("A").click_modifiers(Modifiers::COMMAND);
+    h.get_by_role_and_label(Role::Button, "A").click_modifiers(Modifiers::COMMAND);
     h.run_steps(2);
     assert_eq!(selected(&h), ["C"]);
     // Shift+click: the run from the last click (C) down to A.
-    h.get_by_label("C").click();
+    h.get_by_role_and_label(Role::Button, "C").click();
     h.run_steps(2);
-    h.get_by_label("A").click_modifiers(Modifiers::SHIFT);
+    h.get_by_role_and_label(Role::Button, "A").click_modifiers(Modifiers::SHIFT);
     h.run_steps(2);
     let mut sel = selected(&h);
     sel.sort();
     assert_eq!(sel, ["A", "B", "C"]);
     // A child of the group.
-    h.get_by_label("D").click();
+    h.get_by_role_and_label(Role::Button, "D").click();
     h.run_steps(2);
     assert_eq!(selected(&h), ["D"]);
 }
@@ -181,12 +182,12 @@ fn drag_and_drop_restacks_among_siblings() {
 #[test]
 fn bring_forward_and_send_backward_buttons() {
     let (mut h, _) = harness();
-    h.get_by_label("A").click();
+    h.get_by_role_and_label(Role::Button, "A").click();
     h.run_steps(2);
     h.get_by_label("Bring Forward").click();
     h.run_steps(2);
     assert_eq!(names(&h), "B A C G[D E]");
-    h.get_by_label("D").click();
+    h.get_by_role_and_label(Role::Button, "D").click();
     h.run_steps(2);
     h.get_by_label("Bring Forward").click();
     h.run_steps(2);
@@ -220,7 +221,7 @@ fn double_click_renames_in_place() {
     assert_eq!(shape(&h, "Bravo").id, shape(&h, "Bravo").id);
     assert!(h.state().selpane.renaming.is_none());
     // Escape cancels.
-    h.get_by_label("Bravo").click();
+    h.get_by_role_and_label(Role::Button, "Bravo").click();
     h.run_steps(2);
     h.key_press(egui::Key::F2);
     h.run_steps(3);
@@ -229,14 +230,14 @@ fn double_click_renames_in_place() {
     h.run_steps(1);
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    assert!(h.query_by_label("Bravo").is_some());
-    assert!(h.query_by_label("Nope").is_none());
+    assert!(h.query_by_role_and_label(Role::Button, "Bravo").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "Nope").is_none());
 }
 
 #[test]
 fn arrow_keys_move_through_the_list_and_collapse_hides_children() {
     let (mut h, _) = harness();
-    h.get_by_label("G").click();
+    h.get_by_role_and_label(Role::Button, "G").click();
     h.run_steps(2);
     h.key_press(egui::Key::ArrowDown);
     h.run_steps(2);
@@ -253,8 +254,8 @@ fn arrow_keys_move_through_the_list_and_collapse_hides_children() {
     assert_eq!(selected(&h), ["D"]);
     h.get_by_label("Collapse G").click();
     h.run_steps(2);
-    assert!(h.query_by_label("D").is_none() && h.query_by_label("Expand G").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "D").is_none() && h.query_by_label("Expand G").is_some());
     h.get_by_label("Expand G").click();
     h.run_steps(2);
-    assert!(h.query_by_label("D").is_some());
+    assert!(h.query_by_role_and_label(Role::Button, "D").is_some());
 }

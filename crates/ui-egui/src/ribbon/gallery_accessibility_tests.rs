@@ -14,7 +14,10 @@ use crate::{Services, SlideApp};
 
 fn harness(session: Session, draw: fn(&mut SlideApp, &mut egui::Ui)) -> Harness<'static, SlideApp> {
     let mut h = Harness::builder()
-        .with_context_setup(crate::framework::install_headless)
+        .with_context_setup(|ctx| {
+            crate::framework::install_headless(ctx);
+            crate::theme::install_fonts(ctx);
+        })
         .with_size(egui::vec2(2000.0, 1200.0))
         .build_ui_state(move |ui, app| draw(app, ui), SlideApp::new(session, Services::default()));
     h.run_steps(3);

@@ -94,7 +94,7 @@ fn slide_content_accesskit_tree_snapshot() {
         [
             "Group Some(\"Slide 1\") None None None",
             "  Group Some(\"Caption\") None None Some(true)",
-            "    MultilineTextInput None Some(\"Café\\nSky\") None None",
+            "    MultilineTextInput Some(\"Text\") Some(\"Café\\nSky\") None None",
             "      TextRun None Some(\"Café\\n\") None None",
             "      TextRun None Some(\"Sky\") None None",
             "  Group Some(\"Artwork\") None None Some(false)",

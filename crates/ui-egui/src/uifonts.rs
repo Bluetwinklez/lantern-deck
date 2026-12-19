@@ -350,7 +350,7 @@ mod tests {
         }
         let mut fonts = UiFonts::default();
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             let ctx = ui.ctx();
             let st = session.doc().unwrap();
             fonts.note_doc(ctx, st);
@@ -375,5 +375,6 @@ mod tests {
             fonts.note_doc(ctx, session.doc().unwrap());
             assert_eq!(fonts.slides_scanned, 5);
         });
+        output.textures_delta.clear();
     }
 }

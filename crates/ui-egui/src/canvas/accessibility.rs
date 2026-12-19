@@ -168,7 +168,12 @@ fn report_text(ctx: &Context, parent: Id, id: Id, body: &TextBody, editing: Opti
     };
     ctx.register_accesskit_parent(id, parent);
     ctx.accesskit_node_builder(id, |node| {
-        node.set_role(if editing.is_some() { Role::MultilineTextInput } else { Role::Label });
+        if editing.is_some() {
+            node.set_role(Role::MultilineTextInput);
+            node.set_label(tr(Message::Text));
+        } else {
+            node.set_role(Role::Label);
+        }
         node.set_value(body.text());
         set_bounds(node, bounds);
         if let Some(text) = editing

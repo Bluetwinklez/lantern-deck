@@ -129,15 +129,22 @@ pub(crate) fn write_animations(slide: SlideId, animations: &[Animation], targets
         return;
     }
     out.push_str("<anim:par presentation:node-type=\"timing-root\"><anim:seq presentation:node-type=\"main-sequence\">");
+    let mut previous_was_triggered = false;
+    let mut previous_main = None;
     for (index, a) in animations.enumerate() {
         let trigger = a.trigger.filter(|id| targets.contains(id));
-        let new_group = index == 0 || a.start == AnimStart::OnClick || trigger.is_some();
+        // A group's shape-click trigger applies to all its children. Resume the main
+        // sequence in a separate group after a shape-triggered effect.
+        let new_group = index == 0 || a.start == AnimStart::OnClick || trigger.is_some() || previous_was_triggered;
+        let event = if a.start == AnimStart::WithPrevious { "begin" } else { "end" };
         if new_group {
             if index > 0 {
                 out.push_str("</anim:par>");
             }
             if let Some(trigger) = trigger {
                 let _ = write!(out, "<anim:par smil:begin=\"Shape{}.click\">", trigger.0);
+            } else if a.start != AnimStart::OnClick && let Some(previous) = previous_main {
+                let _ = write!(out, "<anim:par smil:begin=\"Effect{}_{previous}.{event}\">", slide.0);
             } else {
                 out.push_str("<anim:par smil:begin=\"next\">");
             }
@@ -157,8 +164,11 @@ pub(crate) fn write_animations(slide: SlideId, animations: &[Animation], targets
         let _ = write!(out, "<anim:par xml:id=\"Effect{}_{}\" presentation:node-type=\"{node}\" presentation:preset-class=\"{class}\"",
             slide.0, index);
         if !new_group {
-            let event = if a.start == AnimStart::WithPrevious { "begin" } else { "end" };
             let _ = write!(out, " smil:begin=\"Effect{}_{}.{event}\"", slide.0, index - 1);
+        }
+        previous_was_triggered = trigger.is_some();
+        if trigger.is_none() {
+            previous_main = Some(index);
         }
         out.push_str(" lantern:effect=\"");
         push_escaped(&a.effect, out);

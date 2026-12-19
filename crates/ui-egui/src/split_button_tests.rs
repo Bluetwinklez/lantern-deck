@@ -43,21 +43,21 @@ fn click(h: &mut Harness<'static, SlideApp>, name: &str) {
 
 /// Click each named half, see the same menu, toggle it closed from that same half, then repeat on
 /// the other half. The old callers wired only one half, so one full click produced no menu.
-fn both_halves_open_same_menu(tab: &str, name: &str, item: &str) {
+fn both_halves_open_same_menu(tab: &str, name: &str, has_item: impl Fn(&Harness<'static, SlideApp>) -> bool) {
     let (mut h, _) = harness(tab);
     for half in [name.to_string(), format!("{name} options")] {
-        assert!(h.query_by_label(item).is_none(), "{tab}: the {half} menu starts closed");
+        assert!(!has_item(&h), "{tab}: the {half} menu starts closed");
         click(&mut h, &half);
-        assert!(h.query_by_label(item).is_some(), "{tab}: clicking {half} opens the shared menu");
+        assert!(has_item(&h), "{tab}: clicking {half} opens the shared menu");
         click(&mut h, &half);
-        assert!(h.query_by_label(item).is_none(), "{tab}: clicking {half} again closes the same menu");
+        assert!(!has_item(&h), "{tab}: clicking {half} again closes the same menu");
     }
 }
 
 /// Both the Home Layout label and chevron open and toggle the same layout menu.
 #[test]
 fn home_layout_opens_the_layout_menu_from_its_label_and_arrow() {
-    both_halves_open_same_menu("Home", "Layout", "Title Slide");
+    both_halves_open_same_menu("Home", "Layout", |h| h.query_by_role_and_label(Role::Button, "Title Slide").is_some());
 }
 
 /// Keyboard entry must recognize either named half as the menu's origin. In particular, Up
@@ -98,14 +98,14 @@ fn home_section_menu_enters_wraps_and_closes_from_either_keyboard_trigger() {
 /// Format.
 #[test]
 fn shape_effects_opens_the_effects_menu_from_its_label_and_arrow_on_both_tabs() {
-    both_halves_open_same_menu("Home", "Shape Effects", "Format Shape…");
-    both_halves_open_same_menu("Shape Format", "Shape Effects", "Format Shape…");
+    both_halves_open_same_menu("Home", "Shape Effects", |h| h.query_by_label("Format Shape…").is_some());
+    both_halves_open_same_menu("Shape Format", "Shape Effects", |h| h.query_by_label("Format Shape…").is_some());
 }
 
 /// Text Fill's label and chevron both open its colour menu.
 #[test]
 fn shape_format_text_fill_opens_its_colour_menu_from_its_label_and_arrow() {
-    both_halves_open_same_menu("Shape Format", "Text Fill", "More Colors… #");
+    both_halves_open_same_menu("Shape Format", "Text Fill", |h| h.query_by_label("More Colors… #").is_some());
 }
 
 /// The Group main area executes grouping while only its chevron opens the group menu.
