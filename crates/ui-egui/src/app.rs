@@ -306,6 +306,13 @@ impl SlideApp {
         self.ui.interface_language.resolve(self.system_language)
     }
 
+    /// The native main window title, using the same document name as the editor.
+    pub fn window_title(&self, app_name: &str) -> String {
+        let Some(doc) = self.session.active() else { return app_name.to_owned() };
+        let _language = crate::i18n::LanguageScope::enter(self.language());
+        crate::i18n::tr_format(crate::i18n::Message::WindowTitleWithDocument, &[&doc.title(), &app_name])
+    }
+
     /// Lay out the whole window.
     ///
     /// Every return route, including fonts/layout discards, show mode, modal/Backstage and the

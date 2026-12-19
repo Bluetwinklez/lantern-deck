@@ -1493,6 +1493,7 @@ pub(super) fn get(message: Message) -> Option<&'static str> {
         Message::WidthLabel => "Ширина:",
         Message::WidthPrefix => "Ширина: ",
         Message::WindowTitleBar => "Рядок заголовка вікна",
+        Message::WindowTitleWithDocument => "{0} — {1}",
         Message::WithPrevious => "З попереднім",
         Message::WrapTextInShape => "Переносити текст у фігурі",
         Message::XRotation => "Обертання навколо X",

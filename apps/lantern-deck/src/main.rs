@@ -41,39 +41,56 @@ mod system_accessibility;
 use lantern_deck_engine::Session;
 use lantern_deck_ui_egui::{FileDialogFilter, Services, SlideApp};
 
-struct App(
-    SlideApp,
+struct App {
+    slides: SlideApp,
+    last_window_title: String,
     /// Files opened from Finder and quit requests (see `apple_events`).
     #[cfg(target_os = "macos")]
-    fmv_macos_events::Inbox,
-);
+    apple_events: fmv_macos_events::Inbox,
+}
+
+impl App {
+    fn sync_window_title(&mut self, ctx: &egui::Context) {
+        if ctx.viewport_id() != egui::ViewportId::ROOT {
+            return;
+        }
+        let app_name = lantern_deck_ui_egui::os_window::name_for(lantern_deck_ui_egui::os_window::identity());
+        let title = self.slides.window_title(app_name);
+        if title != self.last_window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.last_window_title = title;
+        }
+    }
+}
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
-        apple_events::poll(&self.1, &mut self.0, ctx);
-        self.0.logic(ctx);
-        self.0.close_path(ctx);
+        apple_events::poll(&self.apple_events, &mut self.slides, ctx);
+        self.slides.logic(ctx);
+        self.sync_window_title(ctx);
+        self.slides.close_path(ctx);
     }
     /// Forward native raw input to the wrapped application once per frame, then hand the framework
     /// runtime this frame's root values.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        self.0.raw_input_hook(ctx, raw);
-        self.0.before_input(ctx);
+        self.slides.raw_input_hook(ctx, raw);
+        self.slides.before_input(ctx);
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         lantern_deck_ui_egui::framework::before_ui(ui.ctx(), &*frame);
-        self.0.ui(ui);
+        self.slides.ui(ui);
+        self.sync_window_title(ui.ctx());
     }
     fn on_exit(&mut self) {
         // The one exit path macOS has: run the hook exactly once (the Nightly session record).
-        if let Some(hook) = self.0.services.at_exit.take() {
+        if let Some(hook) = self.slides.services.at_exit.take() {
             hook();
         }
-        save_prefs(&self.0);
+        save_prefs(&self.slides);
         // The window is closing for good: a ready update's helper starts now and installs it once
         // the process has exited.
-        self.0.start_pending_update();
+        self.slides.start_pending_update();
         // macOS (#279): end the process here, before eframe tears the window down. AccessKit's
         // macOS adapter subclasses the window's content view and restores its class on teardown;
         // AppKit's Touch Bar support observes that view (KVO), so in the next display cycle
@@ -83,7 +100,7 @@ impl eframe::App for App {
         // nothing after it is needed: the preferences are saved and the log file is unbuffered.
         // `on_exit` only runs once the app exists, never on a failed start. Same as Lantern Grid #117.
         #[cfg(target_os = "macos")]
-        self.0.cleanup_print_previews();
+        self.slides.cleanup_print_previews();
         #[cfg(target_os = "macos")]
         std::process::exit(0);
     }
@@ -377,9 +394,10 @@ fn main() -> eframe::Result {
             }
         }
     }
+    let app_name = lantern_deck_ui_egui::os_window::name_for(lantern_deck_ui_egui::os_window::identity());
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(lantern_deck_ui_egui::os_window::name_for(lantern_deck_ui_egui::os_window::identity()))
+            .with_title(app_name)
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([900.0, 560.0])
             .with_drag_and_drop(true)
@@ -433,7 +451,7 @@ fn main() -> eframe::Result {
         nightly_session::finish_once(&exit_session, exit_notice.load(std::sync::atomic::Ordering::Relaxed));
     }));
     let result = eframe::run_native(
-        lantern_deck_ui_egui::os_window::name_for(lantern_deck_ui_egui::os_window::identity()),
+        app_name,
         options,
         Box::new(move |cc| {
             lantern_deck_ui_egui::framework::install(&cc.egui_ctx, x11)?;
@@ -469,11 +487,12 @@ fn main() -> eframe::Result {
                 app = app.with_control(rx);
             }
             app.queue_native_startup(files, sample, show);
-            Ok(Box::new(App(
-                app,
+            Ok(Box::new(App {
+                slides: app,
+                last_window_title: app_name.to_owned(),
                 #[cfg(target_os = "macos")]
-                apple_events.connect(&cc.egui_ctx),
-            )))
+                apple_events: apple_events.connect(&cc.egui_ctx),
+            }))
         }),
     );
     // The exit hook normally finished it already; this covers a start that never created a window.
@@ -485,16 +504,60 @@ fn main() -> eframe::Result {
 mod tests {
     use super::*;
 
+    #[test]
+    fn window_title_follows_the_active_document() -> lantern_deck_engine::Result<()> {
+        let app_name = lantern_deck_ui_egui::os_window::name_for(lantern_deck_ui_egui::os_window::identity());
+        let mut app = App {
+            slides: SlideApp::new(Session::new(), Services::default()),
+            last_window_title: app_name.to_owned(),
+            #[cfg(target_os = "macos")]
+            apple_events: fmv_macos_events::Inbox::default(),
+        };
+        let ctx = egui::Context::default();
+        let titles = |app: &mut App| -> Vec<String> {
+            ctx.run_logic(&egui::RawInput::default(), |ctx| app.sync_window_title(ctx))
+                .viewport_commands
+                .values()
+                .flatten()
+                .filter_map(|command| match command {
+                    egui::ViewportCommand::Title(title) => Some(title.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert!(titles(&mut app).is_empty());
+
+        let params = serde_json::Value::Null;
+        app.slides.session.execute("file.new", &params)?;
+        assert_eq!(titles(&mut app), [format!("Presentation1 — {app_name}")]);
+        app.slides.session.doc_mut()?.path = Some("examples/Sample {1}.deckcraft".into());
+        assert_eq!(titles(&mut app), [format!("Sample {{1}} — {app_name}")]);
+        assert!(titles(&mut app).is_empty());
+
+        app.slides.session.execute("file.new", &params)?;
+        app.slides.session.doc_mut()?.path = Some("other/Quarterly review.ldeck".into());
+        app.slides.ui.interface_language = lantern_deck_ui_egui::LanguagePreference::Ukrainian;
+        assert_eq!(titles(&mut app), [format!("Quarterly review — {app_name}")]);
+        app.slides.session.set_active(0);
+        assert_eq!(titles(&mut app), [format!("Sample {{1}} — {app_name}")]);
+
+        app.slides.session.execute("file.close", &params)?;
+        app.slides.session.execute("file.close", &params)?;
+        assert_eq!(titles(&mut app), [app_name.to_owned()]);
+        Ok(())
+    }
+
     /// #279: on macOS the process ends inside `on_exit`, before eframe would tear the window down.
     /// The check runs in a child (this test binary again), since on macOS it ends the process.
     #[test]
     fn on_exit_ends_the_process_on_macos() {
         if std::env::var_os("LANTERN_DECK_TEST_ON_EXIT").is_some() {
-            let mut app = App(
-                SlideApp::new(Session::new(), Services::default()),
+            let mut app = App {
+                slides: SlideApp::new(Session::new(), Services::default()),
+                last_window_title: String::new(),
                 #[cfg(target_os = "macos")]
-                fmv_macos_events::Inbox::default(),
-            );
+                apple_events: fmv_macos_events::Inbox::default(),
+            };
             println!("calling on_exit");
             eframe::App::on_exit(&mut app);
             println!("on_exit returned");
@@ -576,7 +639,7 @@ mod tests {
             let runs = std::rc::Rc::new(std::cell::Cell::new(0));
             let counted = runs.clone();
             let services = Services { at_exit: Some(Box::new(move || counted.set(counted.get() + 1))), ..Default::default() };
-            let mut app = App(SlideApp::new(Session::new(), services));
+            let mut app = App { slides: SlideApp::new(Session::new(), services), last_window_title: String::new() };
             eframe::App::on_exit(&mut app);
             assert_eq!(runs.get(), 1);
             eframe::App::on_exit(&mut app);
