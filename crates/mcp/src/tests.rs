@@ -63,6 +63,35 @@ fn handshake_and_tool_list() {
     assert!(s.handle_line("{}").is_some());
 }
 
+#[test]
+fn agent_facing_copy_uses_neutral_names() {
+    fn check(text: &str) {
+        for word in text.split(|c: char| !c.is_ascii_alphabetic()) {
+            assert!(!["powerpoint", "office"].iter().any(|banned| word.eq_ignore_ascii_case(banned)), "{text}");
+        }
+    }
+
+    let mut server = Server::new(Box::new(Headless::new()));
+    let reply = call(&mut server, 1, "initialize", json!({}));
+    check(reply["result"]["instructions"].as_str().unwrap());
+
+    for spec in lantern_deck_engine::command_specs() {
+        check(spec.label);
+        check(spec.params);
+    }
+
+    let mut session = lantern_deck_engine::Session::with_new();
+    for (command, params) in [
+        ("picture.compress", json!({"ppi": 1})),
+        ("design.browseTheme", json!({"data": "YQ=="})),
+    ] {
+        let error = session.execute(command, &params).unwrap_err();
+        check(&error.to_string());
+    }
+    let gallery = session.execute("design.themes", &json!({})).unwrap();
+    check(&gallery["fontSchemes"].to_string());
+}
+
 /// #1151: `insert_chart` takes x, y, w and h like `insert_picture` and `insert_table`.
 #[test]
 fn insert_chart_takes_a_box() {

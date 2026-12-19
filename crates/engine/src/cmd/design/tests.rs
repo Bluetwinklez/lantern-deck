@@ -21,6 +21,16 @@ fn undo_len(s: &Session) -> usize {
     s.doc().unwrap().history.undo.len()
 }
 
+#[test]
+fn old_font_preset_name_still_selects_carlito() {
+    let mut session = Session::with_new();
+    session.execute("design.fonts", &json!({"name": "office compatible"})).unwrap();
+    let scheme = font_scheme(&session);
+    assert_eq!(scheme.name, "Carlito");
+    assert_eq!(scheme.major.latin, "Carlito");
+    assert_eq!(scheme.minor.latin, "Carlito");
+}
+
 fn png() -> String {
     let mut img = image::RgbaImage::new(2, 2);
     img.put_pixel(0, 0, image::Rgba([10, 20, 30, 255]));

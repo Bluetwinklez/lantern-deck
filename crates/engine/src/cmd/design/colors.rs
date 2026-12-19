@@ -200,6 +200,8 @@ fn next_font_scheme(
 ) -> Result<lantern_deck_model::theme::FontScheme> {
     let mut next = current.clone();
     if let Some(name) = given {
+        // Older command scripts can still select this preset by its former name.
+        let name = if name.eq_ignore_ascii_case("Office Compatible") { "Carlito" } else { name };
         let replaced = if let Some(builtin) = builtin_font_schemes().into_iter().find(|f| f.name.eq_ignore_ascii_case(name)) {
             next = builtin;
             true

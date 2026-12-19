@@ -68,7 +68,7 @@
     </dict>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>PowerPoint Presentation</string>
+      <string>Open XML Presentation</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -84,7 +84,7 @@
     </dict>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>PowerPoint Template</string>
+      <string>Open XML Presentation Template</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -100,7 +100,7 @@
     </dict>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>PowerPoint Slide Show</string>
+      <string>Open XML Slide Show</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -117,7 +117,7 @@
     <!-- PowerPoint 97-2003: opened (imported), never written back. -->
     <dict>
       <key>CFBundleTypeName</key>
-      <string>PowerPoint 97-2003 Presentation</string>
+      <string>Legacy Binary Presentation</string>
       <key>CFBundleTypeRole</key>
       <string>Viewer</string>
       <key>LSHandlerRank</key>
@@ -171,7 +171,7 @@
       <key>UTTypeIdentifier</key>
       <string>com.microsoft.powerpoint.ppt</string>
       <key>UTTypeDescription</key>
-      <string>PowerPoint 97-2003 Presentation</string>
+      <string>Legacy Binary Presentation</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>
@@ -189,7 +189,7 @@
       <key>UTTypeIdentifier</key>
       <string>com.microsoft.powerpoint.pot</string>
       <key>UTTypeDescription</key>
-      <string>PowerPoint 97-2003 Template</string>
+      <string>Legacy Binary Presentation Template</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>
@@ -207,7 +207,7 @@
       <key>UTTypeIdentifier</key>
       <string>com.microsoft.powerpoint.pps</string>
       <key>UTTypeDescription</key>
-      <string>PowerPoint 97-2003 Slide Show</string>
+      <string>Legacy Binary Slide Show</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>

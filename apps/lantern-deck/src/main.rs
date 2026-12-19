@@ -2,7 +2,7 @@
 //! Lantern Deck desktop app.
 //!
 //! Usage: `lantern-deck [--control <port>] [--sample] [--show] [files…]`
-//! A PowerPoint Show (`.ppsx`) given last starts its slide show, as a double-click does in PowerPoint.
+//! If the last file is an Open XML slide show (`.ppsx`), it starts automatically.
 //! `lantern-deck --help` prints the flags and exits. `lantern-deck --version` prints the version and exits.
 //!
 //! `--control <port>` (or `LANTERN_DECK_CONTROL_PORT`) starts a localhost JSON-lines control server
@@ -214,7 +214,7 @@ Usage: lantern-deck [--control PORT] [--sample] [--show] [FILE...]
   --help, -h      print this help and exit
   --version, -V   print the version and exit
 
-A PowerPoint Show (.ppsx) given last starts its slide show.
+If the last file is an Open XML slide show (.ppsx), it starts automatically.
 ";
 
 enum Startup {
@@ -593,6 +593,14 @@ mod tests {
         assert!(s.clipboard_html.is_none() && s.clipboard_set_html.is_none() && s.clipboard_image.is_none());
         let s = services(false);
         assert!(s.clipboard_html.is_some() && s.clipboard_set_html.is_some() && s.clipboard_image.is_some());
+    }
+
+    #[test]
+    fn help_uses_neutral_format_names() {
+        for word in USAGE.split(|c: char| !c.is_ascii_alphabetic()) {
+            assert!(!["powerpoint", "office"].iter().any(|banned| word.eq_ignore_ascii_case(banned)), "{USAGE}");
+        }
+        assert!(USAGE.contains("Open XML slide show (.ppsx)"));
     }
 
     #[test]

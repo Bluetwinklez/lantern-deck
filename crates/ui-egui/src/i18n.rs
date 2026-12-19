@@ -239,6 +239,7 @@ mod tests {
             assert_eq!(tr_format(Message::CloseSavePrompt, &[&path]), "Зберегти зміни в «Deck {1}.ldeck»?");
         }
         assert_eq!(tr(Message::RemoveFromRecent), "Remove from Recent");
+        assert_eq!(tr(Message::ExportOpenXml), "Open XML Presentation (.pptx)");
         assert_eq!(tr_format(Message::CloseSavePrompt, &[&path]), "Do you want to save the changes you made to “Deck {1}.ldeck”?");
     }
 }

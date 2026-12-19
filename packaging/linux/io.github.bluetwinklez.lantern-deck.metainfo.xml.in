@@ -13,7 +13,7 @@
   <description>
     <p>
       Lantern Deck builds presentations and slide shows: themes, layouts, shapes, pictures,
-      tables, charts, transitions and animations. It opens and saves PowerPoint (.pptx) files
+      tables, charts, transitions and animations. It opens and saves Open XML presentations (.pptx)
       and presents them full screen with a presenter view.
     </p>
     <p>

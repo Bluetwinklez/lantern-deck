@@ -17,10 +17,10 @@ vendor: Bluetwinklez
 homepage: https://github.com/Bluetwinklez/lantern-deck
 license: MIT OR Apache-2.0
 description: |-
-  Open-source, native presentation app that works the way PowerPoint users
-  expect. Themes, layouts, shapes, pictures, tables, charts, transitions and
-  animations; opens and saves PowerPoint (.pptx) files; full-screen slide show
-  with presenter view; GPU rendering (wgpu).
+  Open-source, native presentation app with themes, layouts, shapes, pictures,
+  tables, charts, transitions and animations. Opens and saves Open XML
+  presentations (.pptx) and presents full screen with a presenter view.
+  Uses GPU rendering (wgpu).
   Includes lantern-deck-cli, a headless renderer and command runner.
 
 # The binaries link only glibc and libgcc_s directly. Windowing (X11/Wayland, xkbcommon) and the

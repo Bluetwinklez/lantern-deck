@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             crate::i18n::undo_labels::Label::PictureTransparentColor.english(),
             ["Picture Format", "Adjust", "Color"],
             None,
-            "{color: #RRGGBB | at: [x, y] | none: true, ids?} (pixels of that colour become transparent; `at` takes the colour of the picture's own pixel under that slide point, as a click does in PowerPoint)",
+            "{color: #RRGGBB | at: [x, y] | none: true, ids?} (pixels of that colour become transparent; `at` samples the picture's own pixel at that slide point)",
             has_selection,
             transparent_color
         ),
