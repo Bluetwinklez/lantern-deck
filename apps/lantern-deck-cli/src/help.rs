@@ -54,6 +54,7 @@ OUT-t0.250.png and so on. Prints each image's path, size, transition and time.
         details: "Opens IN (.ldeck, .deckcraft, .slidecraft, .pptx or .odp) and writes it to OUT, in the format OUT's extension names:
 .ldeck, .pptx, .odp, .pdf, .txt or .md for the outline, .png or .jpg for the first slide, .gif for an
 animated GIF with one frame per slide. Other extensions are refused. Prints OUT.
+ODP saves list possible losses on stderr.
 
 PDF export reports slide progress on stderr. To cancel, create the file named by
 --pdf-cancel-file before or during rendering. A cancelled PDF export leaves OUT untouched.

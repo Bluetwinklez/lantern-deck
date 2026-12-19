@@ -497,7 +497,11 @@ fn output_format(path: &str) -> Result<&'static str, String> {
 /// moves to the file), Export for everything else (lossy, so the document's path and unsaved
 /// state stay as they were).
 fn write_output(s: &mut Session, path: &str, format: &str, cancel_file: Option<&str>) -> lantern_deck_engine::Result<Value> {
-    if matches!(format, "ldeck" | "pptx" | "potx" | "ppsx") {
+    if format == "odp" {
+        use lantern_deck_engine::cmd::file::ODP_SAVE_LOSSES;
+        eprintln!("ODP may simplify or omit the features below.\n- {}", ODP_SAVE_LOSSES.join("\n- "));
+        s.execute("file.saveAs", &json!({"path": path, "allowLossy": true}))
+    } else if matches!(format, "ldeck" | "pptx" | "potx" | "ppsx") {
         s.execute("file.saveAs", &json!({"path": path}))
     } else {
         export_with_progress(s, &json!({"path": path}), cancel_file)

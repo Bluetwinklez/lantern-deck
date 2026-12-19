@@ -4,8 +4,10 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod chart;
 mod export;
 mod import;
+mod timing;
 mod xml;
 
 use std::io::{Cursor, Read};
@@ -37,6 +39,16 @@ fn presentation_class(kind: PhType) -> &'static str {
 
 /// Standard ODF Presentation MIME type.
 pub const MIMETYPE: &str = "application/vnd.oasis.opendocument.presentation";
+
+/// Features that may be simplified or omitted by an ODP save.
+pub const SAVE_LOSSES: &[&str] = &[
+    "Audio, video, ink, 3D models, connectors, equations and embedded objects",
+    "Groups, custom geometry, rotations, image cropping, complex fills, effects and theme data",
+    "Advanced text, table and chart formatting, and specialized chart types and data",
+    "Comments, custom shows, slide actions and other presentation settings",
+    "Animation sounds, advanced effect settings and animations targeting omitted shapes",
+    "Sections and some animation and transition effects may look different or be unavailable in other apps",
+];
 
 pub(crate) const MAX_XML_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const MAX_MEDIA_BYTES: u64 = 32 * 1024 * 1024;
@@ -319,5 +331,84 @@ mod tests {
         assert!(matches!(sl.shapes[1].kind, ShapeKind::Table(_)));
         assert!(matches!(sl.shapes[2].kind, ShapeKind::Picture { .. }));
         assert_eq!(back.media.len(), 1);
+    }
+
+    #[test]
+    fn round_trips_odp_chart_five_animations_and_three_sections() -> Result<(), Box<dyn std::error::Error>> {
+        use lantern_deck_model::anim::TextBuild;
+        use lantern_deck_model::chart::{Chart, ChartType, Series};
+        use lantern_deck_model::{AnimClass, AnimStart, Animation, Section};
+
+        let mut p = Presentation::default();
+        let layout = defaults::layout_of_kind(&p, LayoutType::Blank).ok_or("blank layout")?;
+        p.slides.clear();
+        let transitions = ["morph", "cover", "uncover", "cut"];
+        for (kind, option) in transitions.into_iter().zip(["words", "r", "u", ""]) {
+            let mut slide = defaults::new_slide(&mut p, layout).ok_or("slide id")?;
+            slide.transition = Some(Transition {
+                kind: kind.into(),
+                option: option.into(),
+                duration_ms: if kind == "cut" { 0 } else { 1475 },
+                advance_on_click: false,
+                advance_after_ms: Some(2401),
+                ..Default::default()
+            });
+            p.slides.push(Arc::new(slide));
+        }
+        let chart_id = ShapeId(p.alloc_id().ok_or("chart id")?);
+        let trigger = ShapeId(p.alloc_id().ok_or("trigger id")?);
+        let chart = Chart {
+            kind: ChartType::Bar,
+            title: Some("Revenue & expenses".into()),
+            categories: vec!["North".into(), "<South>".into(), "".into()],
+            series: vec![
+                Series { name: "Actual".into(), values: vec![Some(2.5), None, Some(-8.0)], ..Default::default() },
+                Series { name: "Plan".into(), values: vec![Some(4.0)], ..Default::default() },
+            ],
+            ..Default::default()
+        };
+        let slide = Arc::make_mut(&mut p.slides[0]);
+        slide.shapes = vec![
+            Shape { id: chart_id, name: "Chart".into(), kind: ShapeKind::Chart(Box::new(chart.clone())), ..Default::default() },
+            Shape { id: trigger, name: "Start".into(), ..Default::default() },
+        ];
+        slide.animations = vec![
+            Animation { shape: chart_id, effect: "appear".into(), duration_ms: 0, ..Default::default() },
+            Animation { shape: chart_id, class: AnimClass::Emphasis, effect: "spin".into(), amount: Some(90.0),
+                start: AnimStart::WithPrevious, delay_ms: 321, repeat: 2, auto_reverse: true, ..Default::default() },
+            Animation { shape: chart_id, class: AnimClass::Path, effect: "lines".into(), path: Some("M 0 0 L 0.25 0 E".into()),
+                trigger: Some(trigger), delay_ms: 80, rewind: true, ..Default::default() },
+            Animation { shape: trigger, text_build: TextBuild::ByParagraph, paragraph: Some(0),
+                start: AnimStart::AfterPrevious, ..Default::default() },
+            Animation { shape: chart_id, class: AnimClass::Exit, effect: "fadeOut".into(), ..Default::default() },
+        ];
+        p.sections = vec![
+            Section { name: "Opening & context".into(), slides: vec![p.slides[0].id, p.slides[1].id] },
+            Section { name: "Results".into(), slides: vec![p.slides[2].id, p.slides[3].id] },
+            Section { name: "Appendix".into(), slides: vec![] },
+        ];
+
+        let bytes = export(&p)?;
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes))?;
+        assert!(zip.by_name("Object1/content.xml").is_ok());
+        let back = import(&bytes)?;
+        assert_eq!(back.slides.len(), 4);
+        let slide = &back.slides[0];
+        assert_eq!(slide.shapes.len(), 2);
+        assert!(matches!(&slide.shapes[0].kind, ShapeKind::Chart(actual) if **actual == chart));
+        let mut expected = p.slides[0].animations.clone();
+        for a in &mut expected {
+            a.shape = if a.shape == trigger { slide.shapes[1].id } else { slide.shapes[0].id };
+            a.trigger = a.trigger.map(|_| slide.shapes[1].id);
+        }
+        assert_eq!(slide.animations, expected);
+        let mut sections = p.sections.clone();
+        sections[0].slides = vec![back.slides[0].id, back.slides[1].id];
+        sections[1].slides = vec![back.slides[2].id, back.slides[3].id];
+        assert_eq!(back.sections, sections);
+        for (written, reopened) in p.slides.iter().zip(&back.slides) {
+            assert_eq!(reopened.transition, written.transition);
+        }
+        Ok(())
     }
 }

@@ -74,6 +74,14 @@ fn purpose_of(purpose: &str) -> FilePurpose {
     }
 }
 
+pub(super) fn save_picker_extension(format: &str) -> &'static str {
+    match format {
+        "pptx" => "pptx",
+        "odp" => "odp",
+        _ => "ldeck",
+    }
+}
+
 fn is_presentation_name(lower: &str) -> bool {
     lower.ends_with(".ldeck")
         || lower.ends_with(".deckcraft")
@@ -490,29 +498,110 @@ impl SlideApp {
 
     fn save_as_now(&mut self, format: &str) {
         let name = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Presentation".into());
-        let ext = if format == "pptx" { "pptx" } else { "ldeck" };
+        let ext = save_picker_extension(format);
         let suggested = format!("{name}.{ext}");
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
-                match self.session.execute("file.saveAs", &json!({"path": path})) {
-                    Ok(result) => {
-                        let saved = result.get("path").and_then(Value::as_str).unwrap_or(&path);
-                        self.set_status(format!("Saved {saved}"));
-                        self.ui.recent.retain(|p| p.as_str() != saved);
-                        self.ui.recent.insert(0, saved.to_owned());
-                    }
-                    Err(e) => self.set_status(e.to_string()),
+                let mut params = json!({"path": path});
+                if ext == "odp" {
+                    params["format"] = json!(ext);
+                }
+                if !self.confirm_odp_save("file.saveAs", &params, super::background::AfterSave::Stay) {
+                    self.save_as_path_now(params);
                 }
             }
-        } else if self.services.host_save.is_some() {
-            let _ = self.save_to_host(Some(ext));
+        } else if !self.confirm_odp_save("serviceSaveAs", &json!({"format": ext}), super::background::AfterSave::Stay) {
+            self.save_as_to_service(ext, false);
+        }
+    }
+
+    fn save_as_path_now(&mut self, params: Value) {
+        match self.run_immediate("file.saveAs", params) {
+            Ok(result) => {
+                if let Some(saved) = result.get("path").and_then(Value::as_str) {
+                    self.set_status(format!("Saved {saved}"));
+                    self.ui.recent.retain(|p| p.as_str() != saved);
+                    self.ui.recent.insert(0, saved.to_owned());
+                }
+            }
+            Err(e) => self.set_status(e),
+        }
+    }
+
+    fn save_as_to_service(&mut self, ext: &str, allow_lossy: bool) {
+        if self.services.host_save.is_some() {
+            let _ = self.save_to_host(Some(ext), allow_lossy);
         } else if let Some(dl) = self.services.download.as_mut()
             && let Some(d) = self.session.active()
         {
-            match lantern_deck_engine::cmd::file::save_bytes(&d.doc, ext) {
-                Ok(bytes) => dl(&suggested, &bytes),
+            match lantern_deck_engine::cmd::file::confirmed_save_bytes(&d.doc, ext, allow_lossy) {
+                Ok(bytes) => dl(&format!("{}.{ext}", d.title()), &bytes),
                 Err(e) => self.set_status(e.to_string()),
             }
+        }
+    }
+
+    pub(super) fn confirm_odp_save(&mut self, id: &str, params: &Value, after: super::background::AfterSave) -> bool {
+        let Some(doc) = self.session.active() else { return false };
+        let path = params.get("path").and_then(Value::as_str)
+            .or_else(|| if id == "file.save" { doc.path.as_deref() } else { None }).unwrap_or("");
+        let format = params.get("format").and_then(Value::as_str);
+        if params.get("allowLossy").and_then(Value::as_bool) == Some(true)
+            || !matches!(lantern_deck_engine::cmd::file::save_format_for(path, format), Ok("odp"))
+        {
+            return false;
+        }
+        let mut dialog = dialogs::Dialog::new("odpSave");
+        dialog.params = json!({"id": id, "uid": doc.uid, "originalPath": doc.path, "save": params});
+        dialog.fields.insert("after".into(), after.name().into());
+        self.dialog = Some(dialog);
+        true
+    }
+
+    pub(crate) fn continue_odp_save(&mut self, dialog: &dialogs::Dialog, ctx: &egui::Context) {
+        use super::background::AfterSave;
+        let uid = dialog.params.get("uid").and_then(Value::as_u64);
+        let path = dialog.params.get("originalPath").and_then(Value::as_str);
+        if !self.session.active().is_some_and(|doc| Some(doc.uid) == uid && doc.path.as_deref() == path) {
+            return;
+        }
+        let id = dialog.params.get("id").and_then(Value::as_str).unwrap_or_default();
+        let after = AfterSave::from_name(dialog.fields.get("after").map(String::as_str).unwrap_or_default());
+        let mut params = dialog.params.get("save").cloned().unwrap_or_default();
+        params["allowLossy"] = json!(true);
+        match id {
+            "serviceSaveAs" => self.save_as_to_service("odp", true),
+            "file.save" | "file.saveAs" if self.background_enabled() => {
+                let _ = self.begin_file_write(id, params, after, None);
+            }
+            "file.saveAs" => self.save_as_path_now(params),
+            "file.save" => {
+                if let Ok(result) = self.run_immediate(id, params) {
+                    match after {
+                        AfterSave::Stay => {
+                            if let Some(path) = result.get("path").and_then(Value::as_str) {
+                                self.set_status(format!("Saved {path}"));
+                            }
+                        }
+                        AfterSave::Close => { let _ = self.run_immediate("file.close", json!({})); }
+                        AfterSave::Quit => {
+                            if self.save_all() {
+                                self.quit_confirmed = true;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            } else {
+                                self.set_odp_save_after(AfterSave::Quit);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn set_odp_save_after(&mut self, after: super::background::AfterSave) {
+        if let Some(dialog) = self.dialog.as_mut().filter(|d| d.id == "odpSave") {
+            dialog.fields.insert("after".into(), after.name().into());
         }
     }
 
@@ -571,8 +660,12 @@ impl SlideApp {
     }
 
     fn save_now_with(&mut self, overwrite: bool) {
+        let params = json!({"overwrite": overwrite});
+        if self.confirm_odp_save("file.save", &params, super::background::AfterSave::Stay) {
+            return;
+        }
         if self.services.host_save.is_some() {
-            let _ = self.save_to_host(None);
+            let _ = self.save_to_host(None, false);
             return;
         }
         if !overwrite && let Some(target) = self.legacy_save_conflict() {
@@ -580,7 +673,7 @@ impl SlideApp {
             return;
         }
         if let Some(path) = self.session.active().and_then(|d| d.path.clone()) {
-            match self.session.execute("file.save", &json!({"overwrite": overwrite})) {
+            match self.session.execute("file.save", &params) {
                 Ok(result) => {
                     if let Some(saved) = result.get("path").and_then(Value::as_str).filter(|saved| *saved != path.as_str()) {
                         // A legacy file saved under its new name: the new entry takes the old one's place.
@@ -604,12 +697,12 @@ impl SlideApp {
     /// Saves to the page that keeps the files ([`Services::host_save`](crate::Services::host_save)).
     /// Save (`ext` `None`) writes the presentation's own file (the one the page sent, or the
     /// last one saved there) in that file's format. A presentation with a legacy name or no file
-    /// of its own is sent as a new `.ldeck` file. Save As (`pptx`, `ldeck`) sends a new file
+    /// of its own is sent as a new `.ldeck` file. Save As (`pptx`, `ldeck`, `odp`) sends a new file
     /// named after the presentation. Once the page has the
     /// bytes, the presentation is saved and that name is its file. Returns the name, or why it
     /// wasn't saved (also shown in the status bar).
-    pub(super) fn save_to_host(&mut self, ext: Option<&str>) -> Result<String, String> {
-        use lantern_deck_engine::cmd::file::{mark_saved, migrated_native_path, save_bytes, save_format_for};
+    pub(super) fn save_to_host(&mut self, ext: Option<&str>, allow_lossy: bool) -> Result<String, String> {
+        use lantern_deck_engine::cmd::file::{confirmed_save_bytes, mark_saved, migrated_native_path, save_format_for};
         let Some(d) = self.session.active() else { return Err("no presentation is open".into()) };
         let own = d.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
         let (name, save_as) = match (ext, own) {
@@ -619,7 +712,7 @@ impl SlideApp {
             },
             (ext, _) => (format!("{}.{}", d.title(), ext.unwrap_or("ldeck")), true),
         };
-        let saved = save_format_for(&name, None).and_then(|format| save_bytes(&d.doc, format)).map_err(|e| e.to_string()).and_then(|bytes| {
+        let saved = save_format_for(&name, None).and_then(|format| confirmed_save_bytes(&d.doc, format, allow_lossy)).map_err(|e| e.to_string()).and_then(|bytes| {
             let host = self.services.host_save.as_mut().ok_or("no page to save to")?;
             host(&name, &bytes, save_as).map_err(|e| format!("Couldn't save {name}: {e}"))?;
             mark_saved(&mut self.session, Some(name.clone())).map_err(|e| e.to_string())

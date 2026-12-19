@@ -74,6 +74,7 @@ fn title(id: &str) -> &'static str {
         "action" => "Action Settings",
         "quit" => "Lantern Deck",
         "saveConflict" => "Replace File?",
+        "odpSave" => crate::i18n::tr(crate::i18n::Message::SaveOdp),
         "themeColors" => "Create New Theme Colors",
         "themeFonts" => "Create New Theme Fonts",
         _ => "Lantern Deck",

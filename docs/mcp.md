@@ -56,6 +56,8 @@ folders:
 - Every file a command writes must lie inside the **write root**: `save_presentation`, `export`
   (every format, and every slide of an image export), `file.save`, `file.saveAs`, `file.export`,
   and `render_slide` with a `path`, plus the `.saving` temporary file a save goes through.
+- Saving to `.odp` requires `allowLossy: true`. The first attempt without that option returns the
+  list of possible losses without writing the file. A successful ODP save returns `possibleLosses`.
 - When specifying roots, give the same folder twice to allow both kinds of access. An omitted
   root grants none of its access (with only `--automation-read-root`, nothing can be written to disk).
 - A path is made absolute against the server's working directory, then its links are followed: a

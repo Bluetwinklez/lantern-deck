@@ -34,8 +34,8 @@ pub fn specs() -> Vec<CommandSpec> {
             adopt
         ),
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),
-        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: ldeck|pptx|potx|ppsx, overwrite?: bool}", has_doc, save),
-        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?: ldeck|pptx|potx|ppsx}", has_doc, save_as),
+        cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: ldeck|pptx|potx|ppsx|odp, overwrite?: bool, allowLossy?: bool}", has_doc, save),
+        cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?: ldeck|pptx|potx|ppsx|odp, allowLossy?: bool}", has_doc, save_as),
         cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: ldeck|pptx} → {data: base64}", has_doc, save_bytes_cmd),
         cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|ldeck|outline|rtf|pdf|gif|mp4|mov (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif, mp4, mov), secondsPerSlide?: 0.1-600 (gif, mp4, mov fallback; 5), loop?: bool (gif; true: forever), animateTransitions?: bool (gif, mp4, mov), useSlideTimings?: bool (gif, mp4, mov)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
@@ -269,7 +269,7 @@ fn add_opened_with_fonts(s: &mut Session, name: &str, path: Option<String>, p: P
 pub struct LoadedFile {
     pub path: String,
     pub doc: Presentation,
-    /// A native or PPTX file (saving goes back to it); an outline import has no file to save to.
+    /// An editable presentation file (saving goes back to it); an outline import has no file to save to.
     pub native: bool,
     /// What the file had lost or damaged.
     pub damaged: Damage,
@@ -287,7 +287,8 @@ pub fn read_presentation_file(path: &str) -> Result<LoadedFile> {
 /// that name like a file opened on the desktop.
 pub fn loaded_file(path: &str, bytes: &[u8]) -> Result<LoadedFile> {
     let (doc, damaged) = open_checked(path, bytes)?;
-    let native = lantern_deck_format::sniff(bytes) || lantern_deck_pptx::sniff(bytes);
+    let native = lantern_deck_format::sniff(bytes) || lantern_deck_pptx::sniff(bytes)
+        || (writable_format_for_path(path) == Some("odp") && lantern_deck_odp::sniff(bytes));
     Ok(LoadedFile { path: path.to_string(), doc, native, damaged })
 }
 
@@ -629,9 +630,9 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(result)
 }
 
-/// The format `file.save` / `file.saveAs` write to `path`: only the presentation formats
-/// (native, pptx, potx, ppsx). Anything else (odp, pdf, markdown, rtf, gif, images) is lossy and
-/// goes through `file.export`, which leaves the document's path and unsaved state alone. An unknown
+/// The presentation format `file.save` / `file.saveAs` write to `path`.
+/// PDF, markdown, RTF, GIF and images go through `file.export`, which leaves the document's
+/// path and unsaved state alone. An unknown
 /// `format`, or one that disagrees with the extension, is an error rather than bytes under a wrong name.
 pub fn save_format_for(path: &str, format: Option<&str>) -> Result<&'static str> {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
@@ -639,12 +640,13 @@ pub fn save_format_for(path: &str, format: Option<&str>) -> Result<&'static str>
         "pptx" => Some("pptx"),
         "potx" => Some("potx"),
         "ppsx" => Some("ppsx"),
+        "odp" => Some("odp"),
         "ldeck" | "deckcraft" | "slidecraft" => Some("ldeck"),
         "" => None,
         other => {
             return Err(bad(
                 "file.save",
-                format!("Save writes .ldeck, .pptx, .potx or .ppsx files, not .{other}. Use Export to write other formats."),
+                format!("Use Export to write .{other} files. Save supports .ldeck, .pptx, .potx, .ppsx and .odp."),
             ));
         }
     };
@@ -654,8 +656,9 @@ pub fn save_format_for(path: &str, format: Option<&str>) -> Result<&'static str>
         Some("pptx") => Some("pptx"),
         Some("potx") => Some("potx"),
         Some("ppsx") => Some("ppsx"),
+        Some("odp") => Some("odp"),
         Some(other) => {
-            return Err(bad("file.save", format!("unknown save format `{other}` (ldeck, pptx, potx or ppsx); use file.export for other formats")));
+            return Err(bad("file.save", format!("unknown save format `{other}` (ldeck, pptx, potx, ppsx or odp). Use file.export for other formats.")));
         }
     };
     match (from_path, from_format) {
@@ -665,15 +668,32 @@ pub fn save_format_for(path: &str, format: Option<&str>) -> Result<&'static str>
     }
 }
 
+pub use lantern_deck_odp::SAVE_LOSSES as ODP_SAVE_LOSSES;
+
+/// Check and encode a presentation save, including saves handled by a document host.
+pub fn confirmed_save_bytes(doc: &Presentation, format: &str, allow_lossy: bool) -> Result<Vec<u8>> {
+    if format == "odp" && !allow_lossy {
+        return Err(bad("file.save", format!(
+            "ODP may simplify or omit the features below. Confirm with allowLossy: true.\n- {}",
+            ODP_SAVE_LOSSES.join("\n- ")
+        )));
+    }
+    save_bytes(doc, format)
+}
+
 /// Encode and write a captured presentation using the same writer as `file.save`.
 pub fn save_snapshot(doc: &Presentation, path: &str, p: &Value) -> Result<Value> {
     let format = save_format_for(path, str_param(p, "format"))?;
-    let bytes = save_bytes(doc, format)?;
+    let bytes = confirmed_save_bytes(doc, format, bool_or(p, "allowLossy", false))?;
     if native_output_format(format) {
         return write_native_file(path, &bytes, str_param(p, "path").is_none(), bool_or(p, "overwrite", false));
     }
     write_file(path, &bytes)?;
-    Ok(json!({"path": path, "bytes": bytes.len()}))
+    let mut result = json!({"path": path, "bytes": bytes.len()});
+    if format == "odp" {
+        result["possibleLosses"] = json!(ODP_SAVE_LOSSES);
+    }
+    Ok(result)
 }
 
 fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
@@ -1165,5 +1185,30 @@ mod snapshot_save_tests {
         let (reopened, damage) = open_checked("deck.odp", &bytes).unwrap();
         assert!(damage.is_empty());
         assert_eq!(reopened.slides.len(), 1);
+    }
+
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn odp_save_as_reports_losses_and_reopens_at_the_saved_path() {
+        let dir = std::env::temp_dir().join(format!("lantern-deck-save-odp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("presentation.ODP");
+        let name = path.to_str().unwrap();
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({})).unwrap();
+        let refusal = session.execute("file.saveAs", &json!({"path": name})).unwrap_err().to_string();
+        assert!(ODP_SAVE_LOSSES.iter().all(|loss| refusal.contains(*loss)));
+        assert!(!path.exists());
+        assert!(session.doc().unwrap().is_dirty());
+        let result = session.execute("file.saveAs", &json!({"path": name, "allowLossy": true})).unwrap();
+        assert_eq!(result["possibleLosses"], json!(ODP_SAVE_LOSSES));
+        assert!(!session.doc().unwrap().is_dirty());
+        assert_eq!(session.doc().unwrap().path.as_deref(), Some(name));
+        let mut reopened = Session::new();
+        reopened.execute("file.open", &json!({"path": name})).unwrap();
+        assert_eq!(reopened.doc().unwrap().path.as_deref(), Some(name));
+        assert_eq!(reopened.doc().unwrap().doc.slides.len(), 2);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 }

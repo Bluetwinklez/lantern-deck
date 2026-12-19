@@ -10,10 +10,10 @@ use lantern_deck_model::anim::Transition;
 use lantern_deck_model::style::PictureFill;
 use lantern_deck_model::table::{Cell, Row, Table};
 use lantern_deck_model::text::{Action, Align, Bullet, Hyperlink, ParaProps, Paragraph, Run, RunKind, RunProps, TextBody};
-use lantern_deck_model::{Background, ColorRef, Fill, Geom, Layout, LayoutId, LayoutType, Line, Master, MasterId, MediaId, PhType, Placeholder, Presentation, Shape, ShapeId, ShapeKind, Slide, SlideId, defaults};
+use lantern_deck_model::{Background, ColorRef, Fill, Geom, Layout, LayoutId, LayoutType, Line, Master, MasterId, MediaId, PhType, Placeholder, Presentation, Section, Shape, ShapeId, ShapeKind, Slide, SlideId, defaults};
 
 use crate::xml::{XmlElem, XmlNode, parse_xml};
-use crate::{MAX_MEDIA_BYTES, MAX_SHAPES, MAX_SLIDES, MAX_TOTAL_BYTES, MAX_XML_BYTES, OdpError, confine_href};
+use crate::{MAX_MEDIA_BYTES, MAX_SHAPES, MAX_SLIDES, MAX_TOTAL_BYTES, MAX_XML_BYTES, OdpError, chart, confine_href, timing};
 
 #[derive(Clone, Default)]
 struct StyleMap {
@@ -73,6 +73,7 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
     }
     let mut slides = Vec::new();
     if let Some(body) = content.child("office:body").and_then(|b| b.child("office:presentation")) {
+        let mut slide_ids = HashMap::new();
         for page in body.elems().filter(|e| e.name == "draw:page").take(MAX_SLIDES) {
             let master = page.attr("draw:master-page-name").and_then(|name| masters.get(name)).copied().unwrap_or(0);
             let layout = page.attr("presentation:presentation-page-layout-name")
@@ -80,7 +81,17 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
                 .map(|(name, def)| *layouts.entry((master, name)).or_insert_with(|| import_layout(&mut pres, master, def, &styles)))
                 .unwrap_or_else(|| blank_layout(&mut pres, master));
             let slide = parse_page(page, layout, &styles, &mut z, &mut budget, &mut media_cache, &mut pres);
+            if let Some(id) = page.attr("xml:id") {
+                slide_ids.insert(id, slide.id);
+            }
             slides.push(Arc::new(slide));
+        }
+        if let Some(sections) = body.child("lantern:sections") {
+            pres.sections = sections.elems().filter(|e| e.name == "lantern:section").map(|section| Section {
+                name: section.attr("lantern:name").unwrap_or_default().into(),
+                slides: section.elems().filter(|e| e.name == "lantern:slide")
+                    .filter_map(|e| slide_ids.get(e.attr("lantern:ref")?).copied()).collect(),
+            }).collect();
         }
     }
     if slides.is_empty() {
@@ -238,7 +249,7 @@ fn collect_styles(root: &XmlElem, out: &mut StyleMap) {
             if let Some(dp) = st.child("style:drawing-page-properties") {
                 out.page.insert(name.to_string(), PageStyle {
                     background: parse_graphic_fill(dp).map(|fill| Background::Fill { fill }),
-                    transition: parse_transition(dp),
+                    transition: timing::read_transition(dp),
                     show_master_shapes: dp.attr("presentation:background-objects-visible") != Some("false"),
                 });
             }
@@ -338,27 +349,6 @@ fn parse_placeholder(el: &XmlElem, class_attr: &str) -> Option<Placeholder> {
     })
 }
 
-fn parse_transition(el: &XmlElem) -> Option<Transition> {
-    let raw = el.attr("smil:type").or_else(|| el.attr("presentation:transition-style"))?;
-    let kind = match raw {
-        "fade" | "fade-from-left" | "fade-from-top" => "fade",
-        "pushWipe" => "push",
-        "barWipe" => "wipe",
-        "barnDoorWipe" => "split",
-        "dissolve" => "dissolve",
-        "clockWipe" => "clock",
-        "checkerBoardWipe" => "checker",
-        "blindsWipe" => "blinds",
-        "none" => "none",
-        _ => "fade",
-    };
-    if kind == "none" {
-        return None;
-    }
-    let duration_ms = el.attr("smil:dur").and_then(parse_dur_ms).unwrap_or(700);
-    Some(Transition { kind: kind.to_string(), duration_ms, ..Default::default() })
-}
-
 fn parse_page(
     page: &XmlElem,
     layout: LayoutId,
@@ -372,6 +362,7 @@ fn parse_page(
     let name = page.attr("draw:name").unwrap_or("").to_string();
     let style = page.attr("draw:style-name").and_then(|n| styles.page.get(n));
     let mut shapes = Vec::new();
+    let mut shape_ids = HashMap::new();
     let mut notes = TextBody::default();
     let mut has_notes_slide = false;
 
@@ -393,12 +384,17 @@ fn parse_page(
             break;
         }
         if let Some(sh) = parse_shape_elem(el, styles, z, budget, media_cache, pres) {
+            if let Some(id) = el.attr("xml:id").or_else(|| el.attr("draw:id")) {
+                shape_ids.insert(id, sh.id);
+            }
             shapes.push(sh);
         }
     }
 
     Slide {
         id, layout, name, shapes, notes, has_notes_slide,
+        hidden: page.attr("presentation:visibility") == Some("hidden"),
+        animations: timing::read_animations(page, &shape_ids),
         background: style.and_then(|s| s.background.clone()),
         transition: style.and_then(|s| s.transition.clone()),
         show_master_shapes: style.is_none_or(|s| s.show_master_shapes),
@@ -423,6 +419,14 @@ fn parse_shape_elem(
 
     match el.name.as_str() {
         "draw:frame" => {
+            if let Some(object) = el.child("draw:object")
+                && let Some(path) = object.attr("xlink:href").and_then(confine_href)
+                && let Ok(bytes) = read_zip_limited(z, &format!("{path}/content.xml"), MAX_XML_BYTES, budget)
+                && let Some(chart) = chart::read_chart(&bytes)
+            {
+                let id = ShapeId(pres.alloc_id()?);
+                return Some(Shape { id, name, xfrm: Some(xfrm), ph, fill, line, kind: ShapeKind::Chart(Box::new(chart)), ..Default::default() });
+            }
             if let Some(img) = el.child("draw:image") {
                 let href = img.attr("xlink:href")?;
                 let confined = confine_href(href)?;
@@ -693,13 +697,3 @@ fn parse_hex_color(raw: &str) -> Option<Rgba> {
     Some(Rgba { r, g, b, a: 255 })
 }
 
-fn parse_dur_ms(raw: &str) -> Option<u32> {
-    let s = raw.trim();
-    if let Some(ms) = s.strip_suffix("ms") {
-        ms.trim().parse::<f64>().ok().map(|v| v.clamp(0.0, 60_000.0) as u32)
-    } else if let Some(sec) = s.strip_suffix('s') {
-        sec.trim().parse::<f64>().ok().map(|v| (v * 1000.0).clamp(0.0, 60_000.0) as u32)
-    } else {
-        None
-    }
-}

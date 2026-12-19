@@ -37,6 +37,7 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "quit" => dlg_quit(app, ui, d),
         "close" => dlg_close(app, ui, d),
         "saveConflict" => dlg_save_conflict(app, ui, d),
+        "odpSave" => dlg_odp_save(app, ui, d),
         "zoom" => zoom_dialog(app, ui, d),
         "comment" => dlg_comment(app, ui, d),
         "bullets" => dlg_bullets(app, ui, d),
@@ -345,6 +346,8 @@ fn dlg_quit(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
                 } else if app.save_all() {
                     app.quit_confirmed = true;
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                } else {
+                    app.set_odp_save_after(crate::app::background::AfterSave::Quit);
                 }
                 done = true;
             }
@@ -381,6 +384,7 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                     return;
                 }
                 app.save();
+                app.set_odp_save_after(crate::app::background::AfterSave::Close);
                 // In the browser a save is a download: the presentation stays "unsaved". A page
                 // that keeps the files saves it for real, so a failed save keeps it open.
                 let web = app.services.pick_save.is_none() && app.services.download.is_some() && app.services.host_save.is_none();
@@ -395,6 +399,28 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         });
     });
     done
+}
+
+fn dlg_odp_save(app: &mut SlideApp, ui: &mut Ui, d: &Dialog) -> bool {
+    ui.set_max_width(460.0);
+    ui.label(tr(Message::OdpLossWarning));
+    for loss in crate::i18n::odp_save_losses() {
+        ui.label(format!("• {loss}"));
+    }
+    ui.add_space(8.0);
+    // A Save click or Enter from the previous dialog must not also confirm this warning.
+    let mut close = false;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let t = Tokens::get(ui.ctx());
+        if ui.add(egui::Button::new(egui::RichText::new(tr(Message::SaveOdp)).color(t.accent_text)).fill(t.accent)).clicked() {
+            app.continue_odp_save(d, ui.ctx());
+            close = true;
+        }
+        if ui.button(tr(Message::OdpCancel)).clicked() {
+            close = true;
+        }
+    });
+    close
 }
 
 /// Save of a presentation with a legacy file name, whose `.ldeck` sibling already exists: replace

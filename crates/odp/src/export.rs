@@ -1,6 +1,6 @@
 //! OpenDocument Presentation (`.odp`) 1.2/1.3 exporter.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
@@ -8,12 +8,12 @@ use lantern_deck_model::resolve::{self, Ctx};
 use lantern_deck_model::style::ColorBase;
 use lantern_deck_model::table::Table;
 use lantern_deck_model::text::{Action, Align, Paragraph, RunKind, RunProps, TextBody};
-use lantern_deck_model::{ColorRef, Fill, Geom, MediaId, Placeholder, Presentation, Rgba, Shape, ShapeKind, Slide, Theme, Transition, Xfrm};
+use lantern_deck_model::{ColorRef, Fill, Geom, MediaId, Placeholder, Presentation, Rgba, Shape, ShapeId, ShapeKind, Slide, Theme, Transition, Xfrm};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
 use crate::xml::push_escaped;
-use crate::{MIMETYPE, OdpError, presentation_class};
+use crate::{MIMETYPE, OdpError, chart, presentation_class, timing};
 
 /// Export a [`Presentation`] as an ODF 1.2/1.3 `.odp` archive.
 pub fn export(p: &Presentation) -> Result<Vec<u8>, OdpError> {
@@ -37,10 +37,16 @@ pub fn export(p: &Presentation) -> Result<Vec<u8>, OdpError> {
         media_paths.insert(item.id, (path, item.content_type.clone()));
     }
 
-    let styles_xml = build_styles_xml(p, &media_paths);
+    let mut charts = Vec::new();
+    let styles_xml = build_styles_xml(p, &media_paths, &mut charts);
     let meta_xml = build_meta_xml(p);
-    let content_xml = build_content_xml(p, &media_paths);
-    let manifest_xml = build_manifest_xml(&media_paths);
+    let content_xml = build_content_xml(p, &media_paths, &mut charts);
+    let manifest_xml = build_manifest_xml(&media_paths, charts.len());
+    for (index, body) in charts.into_iter().enumerate() {
+        let body = body?;
+        z.start_file(format!("Object{}/content.xml", index + 1), deflated).map_err(|e| OdpError::Zip(e.to_string()))?;
+        z.write_all(body.as_bytes()).map_err(|e| OdpError::Io(e.to_string()))?;
+    }
 
     for (name, body) in [
         ("styles.xml", styles_xml),
@@ -71,7 +77,7 @@ fn ext_for_media(name: &str, ct: &str) -> &'static str {
     }
 }
 
-fn build_manifest_xml(media_paths: &HashMap<MediaId, (String, String)>) -> String {
+fn build_manifest_xml(media_paths: &HashMap<MediaId, (String, String)>, chart_count: usize) -> String {
     let mut xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
          <manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">\
@@ -86,6 +92,12 @@ fn build_manifest_xml(media_paths: &HashMap<MediaId, (String, String)>) -> Strin
         xml.push_str("\" manifest:media-type=\"");
         push_escaped(ct, &mut xml);
         xml.push_str("\"/>");
+    }
+    for index in 1..=chart_count {
+        let _ = write!(xml,
+            "<manifest:file-entry manifest:full-path=\"Object{index}/\" manifest:media-type=\"{}\"/>\
+             <manifest:file-entry manifest:full-path=\"Object{index}/content.xml\" manifest:media-type=\"text/xml\"/>",
+            chart::MIMETYPE);
     }
     xml.push_str("</manifest:manifest>");
     xml
@@ -116,10 +128,10 @@ fn build_meta_xml(p: &Presentation) -> String {
     xml
 }
 
-fn build_styles_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, String)>) -> String {
+fn build_styles_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, String)>, charts: &mut Vec<Result<String, OdpError>>) -> String {
     let w = p.slide_size.width;
     let h = p.slide_size.height;
-    let mut styles = ExportStyles::new("Master");
+    let mut styles = ExportStyles::new("Master", charts);
     let mut masters = String::new();
     let mut layouts = String::new();
     for master in &p.masters {
@@ -188,15 +200,17 @@ fn build_styles_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, St
     xml
 }
 
-struct ExportStyles {
+struct ExportStyles<'a> {
     entries: Vec<String>,
     counter: usize,
     prefix: &'static str,
+    charts: &'a mut Vec<Result<String, OdpError>>,
+    shape_ids: HashSet<ShapeId>,
 }
 
-impl ExportStyles {
-    fn new(prefix: &'static str) -> Self {
-        Self { entries: Vec::new(), counter: 0, prefix }
+impl<'a> ExportStyles<'a> {
+    fn new(prefix: &'static str, charts: &'a mut Vec<Result<String, OdpError>>) -> Self {
+        Self { entries: Vec::new(), counter: 0, prefix, charts, shape_ids: HashSet::new() }
     }
 
     fn next_name(&mut self, prefix: &str) -> String {
@@ -279,20 +293,8 @@ impl ExportStyles {
 
     fn add_page_style(&mut self, transition: Option<&Transition>, background: Option<(&Ctx<'_>, Option<&Slide>)>, show_master: bool) -> Option<String> {
         let mut attrs = String::new();
-        if let Some(t) = transition.filter(|t| !matches!(t.kind.as_str(), "none" | "")) {
-            let smil = match t.kind.as_str() {
-                "fade" => "fade",
-                "push" => "pushWipe",
-                "wipe" => "barWipe",
-                "split" => "barnDoorWipe",
-                "dissolve" => "dissolve",
-                "clock" => "clockWipe",
-                "checker" => "checkerBoardWipe",
-                "blinds" => "blindsWipe",
-                _ => "fade",
-            };
-            let dur_s = (t.duration_ms as f64 / 1000.0).max(0.1);
-            let _ = write!(attrs, " smil:type=\"{smil}\" smil:dur=\"{dur_s:.2}s\"");
+        if let Some(t) = transition {
+            timing::write_transition(t, &mut attrs);
         }
         if let Some((ctx, slide)) = background {
             let (fill, substitute) = resolve::background(ctx, slide);
@@ -318,8 +320,8 @@ impl ExportStyles {
     }
 }
 
-fn build_content_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, String)>) -> String {
-    let mut styles = ExportStyles::new("");
+fn build_content_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, String)>, charts: &mut Vec<Result<String, OdpError>>) -> String {
+    let mut styles = ExportStyles::new("", charts);
     let mut body = String::new();
     for (idx, slide) in p.slides.iter().enumerate() {
         write_slide(p, slide, idx, media_paths, &mut styles, &mut body);
@@ -337,6 +339,7 @@ fn build_content_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, S
          xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" \
          xmlns:presentation=\"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0\" \
          xmlns:smil=\"urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0\" \
+         xmlns:anim=\"urn:oasis:names:tc:opendocument:xmlns:animation:1.0\" \
          xmlns:lantern=\"urn:lantern:deck:odp:1.0\" \
          office:version=\"1.2\"><office:automatic-styles>",
     );
@@ -345,6 +348,20 @@ fn build_content_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, S
     }
     xml.push_str("</office:automatic-styles><office:body><office:presentation>");
     xml.push_str(&body);
+    if !p.sections.is_empty() {
+        // ODF has no presentation sections. Keep their names and slide references in an extension.
+        xml.push_str("<lantern:sections>");
+        for section in &p.sections {
+            xml.push_str("<lantern:section lantern:name=\"");
+            push_escaped(&section.name, &mut xml);
+            xml.push_str("\">");
+            for id in &section.slides {
+                let _ = write!(xml, "<lantern:slide lantern:ref=\"Slide{}\"/>", id.0);
+            }
+            xml.push_str("</lantern:section>");
+        }
+        xml.push_str("</lantern:sections>");
+    }
     xml.push_str("</office:presentation></office:body></office:document-content>");
     xml
 }
@@ -354,7 +371,7 @@ fn write_slide(
     slide: &Slide,
     idx: usize,
     media_paths: &HashMap<MediaId, (String, String)>,
-    styles: &mut ExportStyles,
+    styles: &mut ExportStyles<'_>,
     out: &mut String,
 ) {
     let name = if slide.name.is_empty() { format!("Slide {}", idx + 1) } else { slide.name.clone() };
@@ -366,7 +383,10 @@ fn write_slide(
     let dp_style = styles.add_page_style(slide.transition.as_ref(), background, show_master);
     out.push_str("<draw:page draw:name=\"");
     push_escaped(&name, out);
-    out.push('"');
+    let _ = write!(out, "\" xml:id=\"Slide{}\"", slide.id.0);
+    if slide.hidden {
+        out.push_str(" presentation:visibility=\"hidden\"");
+    }
     if let Some((master, layout)) = pres.master_for(slide) {
         let _ = write!(out, " draw:master-page-name=\"Master{}\"", master.id.0);
         if let Some(layout) = layout {
@@ -381,9 +401,11 @@ fn write_slide(
         out.push('"');
     }
     out.push('>');
+    styles.shape_ids.clear();
     for sh in &slide.shapes {
         write_shape(sh, ctx.as_ref(), media_paths, styles, out);
     }
+    timing::write_animations(slide.id, &slide.animations, &styles.shape_ids, out);
     if slide.has_notes_slide || !slide.notes.paragraphs.is_empty() {
         out.push_str("<presentation:notes><draw:frame svg:x=\"36pt\" svg:y=\"360pt\" svg:width=\"540pt\" svg:height=\"240pt\"><draw:text-box>");
         write_text_body(&slide.notes, styles, out);
@@ -423,7 +445,7 @@ fn write_shape(
     sh: &Shape,
     ctx: Option<&Ctx<'_>>,
     media_paths: &HashMap<MediaId, (String, String)>,
-    styles: &mut ExportStyles,
+    styles: &mut ExportStyles<'_>,
     out: &mut String,
 ) {
     if let ShapeKind::Group { children, .. } = &sh.kind {
@@ -432,7 +454,14 @@ fn write_shape(
         }
         return;
     }
-    let mut attrs = String::new();
+    match &sh.kind {
+        ShapeKind::Picture { fill } if !media_paths.contains_key(&fill.media) => return,
+        ShapeKind::Shape | ShapeKind::Picture { .. } | ShapeKind::Table(_) | ShapeKind::Chart(_) => {}
+        _ if sh.text.is_none() => return,
+        _ => {}
+    }
+    styles.shape_ids.insert(sh.id);
+    let mut attrs = format!(" xml:id=\"Shape{}\"", sh.id.0);
     let xfrm = ctx.map_or_else(|| sh.xfrm.unwrap_or_default(), |ctx| resolve::xfrm(ctx, sh));
     write_geometry(xfrm, &mut attrs);
     let name = styles.add_graphic_style(sh, ctx);
@@ -469,6 +498,11 @@ fn write_shape(
             out.push('>');
             write_table(tbl, styles, out);
             out.push_str("</draw:frame>");
+        }
+        ShapeKind::Chart(chart) => {
+            styles.charts.push(crate::chart::write_chart(chart, xfrm.w.max(1.0), xfrm.h.max(1.0)));
+            let index = styles.charts.len();
+            let _ = write!(out, "<draw:frame{attrs}><draw:object xlink:href=\"./Object{index}\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>");
         }
         ShapeKind::Shape => {
             if sh.text_box || sh.ph.is_some() {
@@ -508,7 +542,7 @@ fn write_shape(
     }
 }
 
-fn write_table(tbl: &Table, styles: &mut ExportStyles, out: &mut String) {
+fn write_table(tbl: &Table, styles: &mut ExportStyles<'_>, out: &mut String) {
     out.push_str("<table:table>");
     for _ in &tbl.cols {
         out.push_str("<table:table-column/>");
@@ -536,7 +570,7 @@ fn write_table(tbl: &Table, styles: &mut ExportStyles, out: &mut String) {
     out.push_str("</table:table>");
 }
 
-fn write_text_body(tb: &TextBody, styles: &mut ExportStyles, out: &mut String) {
+fn write_text_body(tb: &TextBody, styles: &mut ExportStyles<'_>, out: &mut String) {
     for para in &tb.paragraphs {
         let is_list = para.props.bullet.is_some();
         if is_list {
@@ -549,7 +583,7 @@ fn write_text_body(tb: &TextBody, styles: &mut ExportStyles, out: &mut String) {
     }
 }
 
-fn write_paragraph(para: &Paragraph, styles: &mut ExportStyles, out: &mut String) {
+fn write_paragraph(para: &Paragraph, styles: &mut ExportStyles<'_>, out: &mut String) {
     let p_style = styles.add_para_style(para.props.align);
     out.push_str("<text:p");
     if let Some(st) = p_style {

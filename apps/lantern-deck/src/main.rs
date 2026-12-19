@@ -129,7 +129,7 @@ fn services(native_wayland: bool) -> Services {
                 "video" => d.add_filter("Video", &["mp4", "m4v", "mov", "webm", "mkv", "wmv"]),
                 "theme" => d.add_filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).add_filter("Theme files", &["thmx"]),
                 _ => d
-                    .add_filter("Presentations", &["ldeck", "deckcraft", "slidecraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps"])
+                    .add_filter("Presentations", &["ldeck", "deckcraft", "slidecraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps", "odp"])
                     .add_filter("Lantern Deck", &["ldeck", "deckcraft", "slidecraft"])
                     .add_filter("Open XML presentations", &["pptx", "potx", "ppsx"])
                     .add_filter("Binary presentations", &["ppt", "pot", "pps"])
@@ -141,10 +141,15 @@ fn services(native_wayland: bool) -> Services {
             let dialog = rfd::FileDialog::new().set_file_name(name);
             let ext = std::path::Path::new(name).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
             // Save As writes presentation files only; the other formats are under Export.
-            let presentation = matches!(ext.as_str(), "ldeck" | "pptx" | "potx" | "ppsx");
+            let presentation = matches!(ext.as_str(), "ldeck" | "pptx" | "potx" | "ppsx" | "odp");
             let dialog = match ext.as_str() {
                 "ldeck" => dialog.add_filter("Lantern Deck", &["ldeck"]),
                 "pptx" | "potx" | "ppsx" => dialog.add_filter("Open XML presentations", &["pptx", "potx", "ppsx"]),
+                "odp" => {
+                    let label = lantern_deck_ui_egui::backstage::SAVE_TYPES.iter()
+                        .find(|(id, _, _)| *id == "odp").map_or(".odp", |entry| entry.1);
+                    dialog.add_filter(label, &["odp"])
+                }
                 _ => dialog,
             };
             dialog.save_file().map(|mut path| {

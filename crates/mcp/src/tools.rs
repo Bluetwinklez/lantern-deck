@@ -102,15 +102,18 @@ pub fn tool_definitions() -> Vec<Value> {
         tool(
             "open_presentation",
             "Open presentation",
-            "Open a .ldeck or .pptx file by path. Legacy .deckcraft and .slidecraft files also open.",
+            "Open a .ldeck, .pptx or .odp file by path. Legacy .deckcraft and .slidecraft files also open.",
             obj(json!({"path": string("File path")}), &["path"]),
             false,
         ),
         tool(
             "save_presentation",
             "Save presentation",
-            "Save the active presentation as .ldeck, .pptx, .potx or .ppsx (by extension). Other formats (odp, pdf, md, rtf, gif) are refused: use export.",
-            obj(json!({"path": string("File path (optional when it was opened from a file)")}), &[]),
+            "Save the active presentation as .ldeck, .pptx, .potx, .ppsx or .odp (by extension). ODP requires allowLossy after reviewing the list of possible losses. Use export for PDF, Markdown, RTF and GIF.",
+            obj(json!({
+                "path": string("File path (optional when it was opened from a file)"),
+                "allowLossy": boolean("Acknowledge the possible losses of an ODP save")
+            }), &[]),
             false,
         ),
         tool(

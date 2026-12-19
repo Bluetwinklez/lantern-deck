@@ -1,12 +1,13 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::files::task;
 use super::{Backstage, Icon, Outcome, Page, RichText, Sense, SlideApp, Tokens, Ui, Value, dim, heading, json, theme, vec2};
+use crate::i18n::{Message, tr};
 
 /// Save As and Change File Type: (id for [`SlideApp::export_as`], label, detail).
 pub const SAVE_TYPES: [(&str, &str, &str); 10] = [
     ("pptx", "Open XML Presentation (*.pptx)", "Opens in other apps that support PPTX"),
     ("ldeck", "Lantern Deck Presentation (*.ldeck)", "Lantern Deck's own format: everything is kept"),
-    ("odp", "OpenDocument Presentation (*.odp)", "Standard OpenDocument presentation format"),
+    ("odp", tr(Message::ExportOdp), tr(Message::OdpSaveDetail)),
     ("pdf", "PDF (*.pdf)", "A fixed copy that keeps its layout on any device"),
     ("outline", "Outline (*.txt)", "The slide titles and bullet text as plain text"),
     ("rtf", "Outline/RTF (*.rtf)", "The slide titles and bullet text for word processors"),
@@ -149,7 +150,7 @@ pub fn format_bytes(b: u64) -> String {
 }
 
 /// Save As: the file type, then the system Save dialog (desktop) or a download (web). A
-/// presentation saved as .pptx or .ldeck takes the new file; the other types are copies.
+/// presentation saved as .pptx, .ldeck or .odp takes the new file; the other types are copies.
 pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mut Outcome) {
     let t = Tokens::get(ui.ctx());
     let (title, path) = app.session.active().map(|d| (d.title(), d.path.clone())).unwrap_or_default();
@@ -187,13 +188,13 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: 
             .clicked()
         {
             let fmt = bs.file_type;
-            let done = if matches!(fmt, "pptx" | "ldeck") {
+            let done = if matches!(fmt, "pptx" | "ldeck" | "odp") {
                 // A save bumps the revision, also one under the same name that leaves the path
                 // and the dirty flag as they were; a cancelled dialog or a failed save doesn't.
                 let snapshot = |app: &SlideApp| app.session.active().map(|d| (d.path.clone(), d.is_dirty(), d.revision));
                 let before = snapshot(app);
                 app.save_as_dialog(fmt);
-                web || snapshot(app) != before
+                web || app.dialog.as_ref().is_some_and(|d| d.id == "odpSave") || snapshot(app) != before
             } else {
                 app.export_as(fmt, json!({}))
             };

@@ -84,6 +84,31 @@ fn host_saves_go_back_to_the_opened_file() {
 }
 
 #[test]
+fn host_odp_save_waits_for_confirmation() {
+    let (mut app, got) = host_app(false);
+    edit(&mut app);
+    assert!(path(&app).is_none());
+    app.save_as_dialog("odp");
+    let warning = app.dialog.take().unwrap();
+    assert_eq!(warning.id, "odpSave");
+    assert!(calls(&got).is_empty());
+    assert!(app.session.active().unwrap().is_dirty());
+
+    let ctx = egui::Context::default();
+    app.continue_odp_save(&warning, &ctx);
+    let name = path(&app).unwrap();
+    assert!(name.ends_with(".odp"));
+    assert!(!app.session.active().unwrap().is_dirty());
+    edit(&mut app);
+    app.save();
+    assert_eq!(calls(&got), [(name.clone(), true)]);
+    let warning = app.dialog.take().unwrap();
+    app.continue_odp_save(&warning, &ctx);
+    assert_eq!(calls(&got), [(name.clone(), true), (name, false)]);
+    assert!(!app.session.active().unwrap().is_dirty());
+}
+
+#[test]
 fn host_save_migrates_the_legacy_name_once() {
     let (mut app, got) = host_app(false);
     let bytes = include_bytes!("../../format/tests/golden/deck.deckcraft");

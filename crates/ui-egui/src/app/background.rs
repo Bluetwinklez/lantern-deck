@@ -185,6 +185,9 @@ impl SlideApp {
     }
 
     pub(super) fn begin_file_write(&mut self, id: &str, params: Value, after: AfterSave, preview: Option<PathBuf>) -> Result<Value, String> {
+        if matches!(id, "file.save" | "file.saveAs") && self.confirm_odp_save(id, &params, after) {
+            return Ok(json!({"pending": true}));
+        }
         // A legacy-named file whose `.ldeck` sibling exists: ask before replacing it.
         if id == "file.save"
             && params.get("path").is_none()
@@ -284,14 +287,18 @@ impl SlideApp {
 
     fn pick_save_path(&mut self, format: &str) -> Option<String> {
         let st = self.session.active()?;
-        let ext = if format == "pptx" { "pptx" } else { "ldeck" };
+        let ext = super::files::save_picker_extension(format);
         let name = format!("{}.{ext}", st.title());
         self.services.pick_save.as_mut().and_then(|pick| pick(&name))
     }
 
     pub(super) fn choose_save_path(&mut self, format: &str, after: AfterSave) {
         if let Some(path) = self.pick_save_path(format) {
-            let _ = self.begin_file_write("file.saveAs", json!({"path": path}), after, None);
+            let mut params = json!({"path": path});
+            if format == "odp" {
+                params["format"] = json!("odp");
+            }
+            let _ = self.begin_file_write("file.saveAs", params, after, None);
         }
     }
 

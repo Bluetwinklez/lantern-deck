@@ -35,6 +35,11 @@ impl SlideApp {
             }
             return self.begin_file_write(id, params, super::background::AfterSave::Stay, None);
         }
+        if matches!(id, "file.save" | "file.saveAs")
+            && self.confirm_odp_save(id, &params, super::background::AfterSave::Stay)
+        {
+            return Ok(json!({"pending": true}));
+        }
         self.run_immediate(id, params)
     }
 
@@ -48,7 +53,8 @@ impl SlideApp {
             // A page that keeps the files (`?host=parent`): Save by id (the command palette) goes
             // to the page like Ctrl+S. The engine would write to the presentation's path, which a
             // browser can't.
-            self.save_to_host(None).map(|name| json!({"path": name}))
+            self.save_to_host(None, params.get("allowLossy").and_then(Value::as_bool) == Some(true))
+                .map(|name| json!({"path": name}))
         } else {
             self.session.execute(id, &params).map_err(|e| e.to_string())
         };

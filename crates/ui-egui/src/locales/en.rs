@@ -20,6 +20,10 @@ pub(crate) enum Message {
     ChartPasteHint,
     ChartApplyPaste,
     ExportOdp,
+    SaveOdp,
+    OdpSaveDetail,
+    OdpLossWarning,
+    OdpCancel,
     ExportMotion,
     ExportMovieUnavailable,
     ExportGifOptions,
@@ -66,6 +70,10 @@ pub(crate) const fn get(message: Message) -> &'static str {
         Message::ChartPasteHint => "Paste TSV or CSV rows here…",
         Message::ChartApplyPaste => "Apply Pasted Data",
         Message::ExportOdp => "OpenDocument Presentation (.odp)",
+        Message::SaveOdp => "Save as ODP",
+        Message::OdpSaveDetail => "Some presentation features may be simplified or omitted",
+        Message::OdpLossWarning => "Saving as ODP may simplify or omit the features below.",
+        Message::OdpCancel => "Cancel",
         Message::ExportMotion => "Video and Animated GIF",
         Message::ExportMovieUnavailable => "MP4 and MOV export is available in the desktop app. Animated GIF can export slide transitions without audio.",
         Message::ExportGifOptions => "Animated GIF Options",
@@ -89,4 +97,8 @@ pub(crate) const fn get(message: Message) -> &'static str {
         Message::NarrationPickerUnavailable => "This window has no audio file picker.",
         Message::CloseNarrationSetup => "Close",
     }
+}
+
+pub(crate) fn odp_save_losses() -> &'static [&'static str] {
+    lantern_deck_engine::cmd::file::ODP_SAVE_LOSSES
 }
