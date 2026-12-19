@@ -33,6 +33,33 @@ fn convert_reads_legacy_deck_and_writes_lantern_deck() {
 }
 
 #[test]
+fn pdf_cli_reports_progress_and_honours_cancel_file() {
+    let dir = temp_dir("pdf-cancel");
+    let target = dir.join("out.pdf");
+    let result = Command::new(crate::lantern_deck_cli())
+        .args(["run", "--export-params", r#"{"dpi":48}"#, "--export"])
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(result.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("0/1 slides rendered") && stderr.contains("1/1 slides rendered"), "{stderr}");
+    let original = std::fs::read(&target).unwrap();
+    assert!(original.starts_with(b"%PDF-"));
+
+    let input = dir.join("talk.deckcraft");
+    std::fs::write(&input, include_bytes!("../../../../crates/format/tests/golden/deck.deckcraft")).unwrap();
+    let flag = dir.join("cancel");
+    std::fs::write(&flag, b"").unwrap();
+    let result = cli(&[Path::new("convert"), &input, &target, Path::new("--pdf-cancel-file"), &flag]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("PDF export cancelled"));
+    assert_eq!(std::fs::read(&target).unwrap(), original);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn convert_rejects_output_formats_it_cannot_write() {
     let dir = temp_dir("convert-unsupported");
     let input = dir.join("in.pptx");

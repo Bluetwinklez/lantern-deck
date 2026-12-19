@@ -2627,6 +2627,69 @@ fn slide_ranges_parse_like_powerpoints_print_box() {
     assert_eq!(opts.slides, Some(vec![0, 1]), "indices past the end are dropped");
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn parallel_pdf_matches_serial_for_sample() {
+    use crate::pdf::{ExportControl, PdfOptions, export_with_control};
+
+    let mut s = Session::new();
+    sample::open_sample(&mut s).unwrap();
+    let doc = &s.doc().unwrap().doc;
+    let opts = PdfOptions { dpi: 48.0, ..Default::default() };
+    let serial = export_with_control(
+        doc,
+        &opts,
+        &mut ExportControl { is_cancelled: &|| false, progress: &mut |_, _| {}, max_workers: 1 },
+    )
+    .unwrap();
+    let mut progress = Vec::new();
+    let parallel = export_with_control(
+        doc,
+        &opts,
+        &mut ExportControl { is_cancelled: &|| false, progress: &mut |done, total| progress.push((done, total)), max_workers: 2 },
+    )
+    .unwrap();
+    assert!(serial == parallel, "serial and parallel PDFs differ");
+    let total = doc.slides.len();
+    assert_eq!(progress, (0..=total).map(|done| (done, total)).collect::<Vec<_>>());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn pdf_cancel_flag_stops_early_and_preserves_destination() {
+    use crate::pdf::ExportControl;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let mut s = Session::new();
+    sample::open_sample(&mut s).unwrap();
+    let total = s.doc().unwrap().doc.slides.len();
+    let dir = std::env::temp_dir().join(format!("lantern-deck-pdf-cancel-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("existing.pdf");
+    std::fs::write(&path, b"previous contents").unwrap();
+    let cancelled = AtomicBool::new(false);
+    let mut progress = Vec::new();
+    let err = s
+        .execute_export(
+            &json!({"path": path, "dpi": 48}),
+            &mut ExportControl {
+                is_cancelled: &|| cancelled.load(Ordering::Relaxed),
+                progress: &mut |done, total| {
+                    progress.push((done, total));
+                    if done == 1 {
+                        cancelled.store(true, Ordering::Relaxed);
+                    }
+                },
+                max_workers: 2,
+            },
+        )
+        .unwrap_err();
+    assert_eq!(err.to_string(), crate::pdf::PdfError::Cancelled.to_string());
+    assert_eq!(progress, [(0, total), (1, total)]);
+    assert_eq!(std::fs::read(&path).unwrap().as_slice(), b"previous contents");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn outline_rtf_exports_and_opens_back() {
     let mut s = session();

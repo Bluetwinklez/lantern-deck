@@ -670,12 +670,17 @@ impl Session {
     /// Run command `id`. A panic inside it becomes [`EngineError::Internal`] and leaves the
     /// presentation as it was.
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
-        self.guarded(id, |s| s.execute_unguarded(id, params))
+        self.guarded(id, |s| s.execute_unguarded(id, params, None))
+    }
+
+    /// Run `file.export` with host callbacks when the requested format is PDF.
+    pub fn execute_export(&mut self, params: &Value, control: &mut pdf::ExportControl<'_>) -> Result<Value> {
+        self.guarded("file.export", |s| s.execute_unguarded("file.export", params, Some(control)))
     }
 
     /// Resolve and run a command, settling composition first, checking eligibility, rolling back a
     /// failed outer command, and committing the resulting undo entry or journal record.
-    fn execute_unguarded(&mut self, id: &str, params: &Value) -> Result<Value> {
+    fn execute_unguarded(&mut self, id: &str, params: &Value, pdf_control: Option<&mut pdf::ExportControl<'_>>) -> Result<Value> {
         let spec = find_command(id).ok_or_else(|| EngineError::UnknownCommand(id.into()))?;
         // Any other edit (or a click, a key, undo) settles an input method's composition first.
         if self.depth == 0 && (spec.journal || spec.undoable) && !matches!(id, "text.compose" | "text.commit") {
@@ -693,7 +698,10 @@ impl Session {
         let vertex_kind = self.tool.vertex_kind.clone();
         let outer = self.depth == 0;
         self.depth += 1;
-        let r = (spec.run)(self, params);
+        let r = match pdf_control {
+            Some(control) => cmd::file::export_controlled(self, params, Some(control)),
+            None => (spec.run)(self, params),
+        };
         self.depth -= 1;
         let r = match r {
             Ok(r) => r,

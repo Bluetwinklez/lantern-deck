@@ -755,12 +755,25 @@ fn color_at(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn export(s: &mut Session, p: &Value) -> Result<Value> {
+    export_controlled(s, p, None)
+}
+
+pub(crate) fn export_controlled(s: &mut Session, p: &Value, control: Option<&mut lantern_deck_pdf::ExportControl<'_>>) -> Result<Value> {
     let st = s.doc()?;
-    export_snapshot(&st.doc, st.selection.slide, p)
+    export_snapshot_inner(&st.doc, st.selection.slide, p, control)
 }
 
 /// Export a captured presentation, including the slide selected when export was requested.
 pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<Value> {
+    export_snapshot_inner(doc, current, p, None)
+}
+
+fn export_snapshot_inner(
+    doc: &Presentation,
+    current: usize,
+    p: &Value,
+    control: Option<&mut lantern_deck_pdf::ExportControl<'_>>,
+) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("file.export", "missing `path`"))?.to_string();
     let format = str_param(p, "format").or_else(|| movie_format_for_path(&path)).unwrap_or_else(|| format_for_path(&path));
     let scale = finite_scale(f64_or(p, "scale", 2.0));
@@ -804,7 +817,17 @@ pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<
             Ok(json!({"files": written}))
         }
         "pdf" => {
-            let bytes = pdf_bytes(doc, p)?;
+            let bytes = match control {
+                Some(control) => {
+                    let opts = pdf_options(p, doc.slides.len())?;
+                    let bytes = lantern_deck_pdf::export_with_control(doc, &opts, control).map_err(|e| EngineError::Other(e.to_string()))?;
+                    if (control.is_cancelled)() {
+                        return Err(EngineError::Other(lantern_deck_pdf::PdfError::Cancelled.to_string()));
+                    }
+                    bytes
+                }
+                None => pdf_bytes(doc, p)?,
+            };
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }

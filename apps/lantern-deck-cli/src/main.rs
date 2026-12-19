@@ -462,6 +462,12 @@ fn convert(args: &[String]) -> Result<(), String> {
         return Ok(());
     }
     let (Some(input), Some(out)) = (args.first(), args.get(1)) else { return Err("convert needs IN and OUT".into()) };
+    let cancel_file = match &args[2..] {
+        [] => None,
+        [flag, path] if flag == "--pdf-cancel-file" => Some(path.as_str()),
+        [flag] if flag == "--pdf-cancel-file" => return Err("--pdf-cancel-file needs a path".into()),
+        [flag, ..] => return Err(format!("unknown option `{flag}`")),
+    };
     let fmt = output_format(out)?;
     let mut s = Session::new();
     open(&mut s, Some(input), false)?;
@@ -470,7 +476,7 @@ fn convert(args: &[String]) -> Result<(), String> {
     } else if fmt == "gif" {
         s.execute("file.export", &json!({"path": out}))
     } else {
-        write_output(&mut s, out, fmt)
+        write_output(&mut s, out, fmt, cancel_file)
     };
     r.map_err(|e| e.to_string())?;
     outln!("{out}");
@@ -490,12 +496,28 @@ fn output_format(path: &str) -> Result<&'static str, String> {
 /// Write the open presentation to `path`: Save for the presentation formats (the document's path
 /// moves to the file), Export for everything else (lossy, so the document's path and unsaved
 /// state stay as they were).
-fn write_output(s: &mut Session, path: &str, format: &str) -> lantern_deck_engine::Result<Value> {
+fn write_output(s: &mut Session, path: &str, format: &str, cancel_file: Option<&str>) -> lantern_deck_engine::Result<Value> {
     if matches!(format, "ldeck" | "pptx" | "potx" | "ppsx") {
         s.execute("file.saveAs", &json!({"path": path}))
     } else {
-        s.execute("file.export", &json!({"path": path}))
+        export_with_progress(s, &json!({"path": path}), cancel_file)
     }
+}
+
+fn export_with_progress(s: &mut Session, params: &Value, cancel_file: Option<&str>) -> lantern_deck_engine::Result<Value> {
+    use lantern_deck_engine::pdf::ExportControl;
+    use std::io::Write as _;
+
+    s.execute_export(
+        params,
+        &mut ExportControl {
+            is_cancelled: &|| cancel_file.is_some_and(|path| std::path::Path::new(path).exists()),
+            progress: &mut |done, total| {
+                let _ = writeln!(std::io::stderr().lock(), "PDF export: {done}/{total} slides rendered");
+            },
+            max_workers: ExportControl::available_workers(),
+        },
+    )
 }
 
 enum CommandSource {
@@ -526,19 +548,19 @@ fn read_command_file_line(reader: &mut impl std::io::BufRead, line: &mut Vec<u8>
 }
 
 /// The same command syntax and execution path for --cmd and each command-file line.
-fn run_command(s: &mut Session, command: &str, print: bool) -> Result<(), String> {
+fn run_command(s: &mut Session, command: &str, print: bool, cancel_file: Option<&str>) -> Result<(), String> {
     let (id, params) = match command.split_once('=') {
         Some((id, j)) => (id, serde_json::from_str::<Value>(j).map_err(|e| format!("{id}: bad JSON: {e}"))?),
         None => (command, json!({})),
     };
-    let r = s.execute(id, &params).map_err(|e| e.to_string())?;
+    let r = if id == "file.export" { export_with_progress(s, &params, cancel_file) } else { s.execute(id, &params) }.map_err(|e| e.to_string())?;
     if print {
         outln!("{id} → {r}");
     }
     Ok(())
 }
 
-fn run_command_file(s: &mut Session, path: &str, print: bool) -> Result<(), String> {
+fn run_command_file(s: &mut Session, path: &str, print: bool, cancel_file: Option<&str>) -> Result<(), String> {
     use std::io::BufReader;
 
     let file = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
@@ -556,7 +578,7 @@ fn run_command_file(s: &mut Session, path: &str, print: bool) -> Result<(), Stri
         if command.is_empty() || command.starts_with('#') {
             continue;
         }
-        run_command(s, command, print).map_err(|e| format!("{path}:{line_number}: {e}"))?;
+        run_command(s, command, print, cancel_file).map_err(|e| format!("{path}:{line_number}: {e}"))?;
     }
     Ok(())
 }
@@ -569,6 +591,7 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut export = None;
     let mut export_params = json!({});
     let mut print = false;
+    let mut cancel_file = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -578,6 +601,7 @@ fn run(args: &[String]) -> Result<(), String> {
             "--cmd-file" => cmds.push(CommandSource::File(it.next().cloned().ok_or("--cmd-file needs a file")?)),
             "--save" => save = Some(it.next().cloned().ok_or("--save needs a path")?),
             "--export" => export = Some(it.next().cloned().ok_or("--export needs a path")?),
+            "--pdf-cancel-file" => cancel_file = Some(it.next().map(String::as_str).ok_or("--pdf-cancel-file needs a path")?),
             "--export-params" => {
                 let j = it.next().ok_or("--export-params needs a JSON object")?;
                 export_params = serde_json::from_str::<Value>(j).map_err(|e| format!("--export-params: bad JSON: {e}"))?;
@@ -600,16 +624,16 @@ fn run(args: &[String]) -> Result<(), String> {
     open(&mut s, input.as_deref(), sample)?;
     for source in cmds {
         match source {
-            CommandSource::Inline(command) => run_command(&mut s, &command, print)?,
-            CommandSource::File(path) => run_command_file(&mut s, &path, print)?,
+            CommandSource::Inline(command) => run_command(&mut s, &command, print, cancel_file)?,
+            CommandSource::File(path) => run_command_file(&mut s, &path, print, cancel_file)?,
         }
     }
     if let Some(p) = save {
-        write_output(&mut s, &p, output_format(&p)?).map_err(|e| e.to_string())?;
+        write_output(&mut s, &p, output_format(&p)?, cancel_file).map_err(|e| e.to_string())?;
     }
     if let Some(p) = export {
         export_params["path"] = json!(p);
-        s.execute("file.export", &export_params).map_err(|e| e.to_string())?;
+        export_with_progress(&mut s, &export_params, cancel_file).map_err(|e| e.to_string())?;
     } else if export_params != json!({}) {
         return Err("--export-params needs --export OUT".into());
     }

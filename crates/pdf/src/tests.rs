@@ -62,6 +62,37 @@ fn empty_range_is_an_error() {
     assert!(matches!(export(&p, &o), Err(PdfError::NoPages)));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn cancelling_parallel_render_leaves_later_jobs_unstarted() {
+    use super::{RenderedSlide, check_cancelled, render_in_parallel};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    let total = 20;
+    let workers = 2;
+    let pages = (0..total).map(|i| vec![(i, Rect::ZERO)]).collect::<Vec<_>>();
+    let cancelled = AtomicBool::new(false);
+    let started = AtomicUsize::new(0);
+    let is_cancelled = || cancelled.load(Ordering::Relaxed);
+    let result = render_in_parallel(
+        &pages,
+        total,
+        workers,
+        &|_| {
+            check_cancelled(&is_cancelled)?;
+            started.fetch_add(1, Ordering::Relaxed);
+            Ok(RenderedSlide { back: Default::default(), front: None, texts: Vec::new(), links: Vec::new() })
+        },
+        &mut |slides| {
+            slides.next().unwrap()?;
+            cancelled.store(true, Ordering::Relaxed);
+            Err(PdfError::Cancelled)
+        },
+    );
+    assert!(matches!(result, Err(PdfError::Cancelled)));
+    assert!((1..=workers + 1).contains(&started.load(Ordering::Relaxed)));
+}
+
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn hidden_slides_skipped_unless_asked() {

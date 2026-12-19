@@ -19,7 +19,7 @@ use lantern_pdfkit::write::{self, Metadata, Writer, backend as krilla};
 use lantern_deck_fonts::FontDb;
 use lantern_deck_model::Presentation;
 use lantern_deck_model::text::{Action as ClickAction, safe_url};
-use lantern_deck_render::{PlacedText, RenderOpts};
+use lantern_deck_render::{PlacedLink, PlacedText, RenderOpts};
 use krilla::action::{Action, LinkAction};
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::destination::XyzDestination;
@@ -38,6 +38,8 @@ use serde::{Deserialize, Serialize};
 pub enum PdfError {
     #[error("nothing to export (no slides in range)")]
     NoPages,
+    #[error("PDF export cancelled")]
+    Cancelled,
     #[error("PDF writer: {0}")]
     Write(String),
 }
@@ -49,6 +51,25 @@ impl From<write::WriteError> for PdfError {
 }
 
 pub type Result<T> = std::result::Result<T, PdfError>;
+
+/// Controls for an export. Cancellation can be queried by any render worker. Progress is
+/// reported on the calling thread before rendering and after each slide, in output order.
+pub struct ExportControl<'a> {
+    pub is_cancelled: &'a (dyn Fn() -> bool + Sync),
+    pub progress: &'a mut dyn FnMut(usize, usize),
+    /// Upper bound on slide workers. One selects serial rendering.
+    pub max_workers: usize,
+}
+
+impl ExportControl<'_> {
+    pub fn available_workers() -> usize {
+        std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
+    }
+}
+
+fn check_cancelled(is_cancelled: &dyn Fn() -> bool) -> Result<()> {
+    if is_cancelled() { Err(PdfError::Cancelled) } else { Ok(()) }
+}
 
 /// What each page shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,7 +150,17 @@ pub fn notes_slide_box(paper: (f64, f64), aspect: f64) -> Rect {
 
 /// Export `pres` as PDF bytes.
 pub fn export(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
-    write::guard(|| export_inner(pres, opts))
+    export_with_control(
+        pres,
+        opts,
+        &mut ExportControl { is_cancelled: &|| false, progress: &mut |_, _| {}, max_workers: ExportControl::available_workers() },
+    )
+}
+
+/// Export with cooperative cancellation. A cancelled export returns no PDF bytes.
+pub fn export_with_control(pres: &Presentation, opts: &PdfOptions, control: &mut ExportControl<'_>) -> Result<Vec<u8>> {
+    // The progress callback may carry mutable host state.
+    write::guard(std::panic::AssertUnwindSafe(|| export_inner(pres, opts, control)))
 }
 
 fn plan_pages(pres: &Presentation, opts: &PdfOptions, slides: &[usize], sw: f64, sh: f64) -> Vec<Vec<(usize, Rect)>> {
@@ -159,7 +190,9 @@ fn build_outline(pres: &Presentation, pages: &[Vec<(usize, Rect)>]) -> Outline {
     outline
 }
 
-fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
+fn export_inner(pres: &Presentation, opts: &PdfOptions, control: &mut ExportControl<'_>) -> Result<Vec<u8>> {
+    let is_cancelled = control.is_cancelled;
+    check_cancelled(is_cancelled)?;
     let slides: Vec<usize> = match &opts.slides {
         Some(v) => v.iter().copied().filter(|i| *i < pres.slides.len()).collect(),
         None => (0..pres.slides.len()).filter(|i| opts.include_hidden || !pres.slides[*i].hidden).collect(),
@@ -167,6 +200,91 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
     if slides.is_empty() {
         return Err(PdfError::NoPages);
     }
+    let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
+    let pages = plan_pages(pres, opts, &slides, sw, sh);
+    let now = lantern_deck_text::datetime::DateTime::now_local();
+    let render = |&(i, b): &(usize, Rect)| render_slide(pres, opts, i, b, now, is_cancelled);
+    let total = slides.len();
+    (control.progress)(0, total);
+    check_cancelled(is_cancelled)?;
+    let size = match opts.layout {
+        PageLayout::Slides => (sw, sh),
+        _ => opts.paper,
+    };
+    let progress = &mut *control.progress;
+    let mut assemble = |rendered: &mut dyn Iterator<Item = Result<RenderedSlide>>| {
+        let mut completed = 0;
+        write_pages(pres, opts, size, &pages, &mut || {
+            check_cancelled(is_cancelled)?;
+            let slide = rendered.next().ok_or_else(worker_stopped)??;
+            completed += 1;
+            progress(completed, total);
+            check_cancelled(is_cancelled)?;
+            Ok(slide)
+        })
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let bytes = {
+        // A slide needs two RGBA rasters. Reduce concurrency for very large pages or high DPI.
+        let widest = pages.iter().flatten().map(|(_, b)| b.width()).fold(0.0, f64::max);
+        let scale = raster_scale(widest, (sw, sh), opts.dpi);
+        let bytes_per_slide = ((sw * scale).ceil() * (sh * scale).ceil() * 8.0) as usize;
+        let memory_workers = (128 << 20) / bytes_per_slide.max(1);
+        let workers = control.max_workers.min(memory_workers).min(total).clamp(1, 4);
+        if workers == 1 {
+            assemble(&mut pages.iter().flatten().map(render))?
+        } else {
+            render_in_parallel(&pages, total, workers, &render, &mut assemble)?
+        }
+    };
+    #[cfg(target_arch = "wasm32")]
+    let bytes = assemble(&mut pages.iter().flatten().map(render))?;
+    check_cancelled(is_cancelled)?;
+    Ok(bytes)
+}
+
+fn worker_stopped() -> PdfError {
+    PdfError::Write("slide render worker stopped".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn render_in_parallel(
+    pages: &[Vec<(usize, Rect)>],
+    total: usize,
+    workers: usize,
+    render: &(impl Fn(&(usize, Rect)) -> Result<RenderedSlide> + Sync),
+    assemble: &mut impl FnMut(&mut dyn Iterator<Item = Result<RenderedSlide>>) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    std::thread::scope(|scope| {
+        let mut receivers = Vec::with_capacity(workers);
+        for worker in 0..workers {
+            // Rendezvous keeps at most one rendered slide waiting per worker. Dropping the
+            // receivers on error or cancellation releases any worker waiting to hand one over.
+            let (send, receive) = std::sync::mpsc::sync_channel(0);
+            let _worker = std::thread::Builder::new()
+                .spawn_scoped(scope, move || {
+                    for job in pages.iter().flatten().skip(worker).step_by(workers) {
+                        let slide = render(job);
+                        let failed = slide.is_err();
+                        if send.send(slide).is_err() || failed {
+                            break;
+                        }
+                    }
+                })
+                .map_err(|e| PdfError::Write(e.to_string()))?;
+            receivers.push(receive);
+        }
+        assemble(&mut receivers.iter().cycle().take(total).map(|rx| rx.recv().map_err(|_| worker_stopped())?))
+    })
+}
+
+fn write_pages(
+    pres: &Presentation,
+    opts: &PdfOptions,
+    (pw, ph): (f64, f64),
+    pages: &[Vec<(usize, Rect)>],
+    next_slide: &mut impl FnMut() -> Result<RenderedSlide>,
+) -> Result<Vec<u8>> {
     let title = opts.title.clone().unwrap_or_else(|| pres.props.title.clone());
     let metadata = Metadata {
         creator: "Lantern Deck".into(),
@@ -178,27 +296,21 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions) -> Result<Vec<u8>> {
     let mut writer = Writer::new(Default::default(), metadata);
     let pdf = writer.document_mut();
 
-    let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
     let mut ex = Exporter { pres, opts, fonts: HashMap::new(), backdrops: Backdrops::default() };
-    // Page plan: per page, the slides on it with their boxes (page points).
-    let pages = plan_pages(pres, opts, &slides, sw, sh);
     // Bookmarks and slide → page lookup for internal links.
     let page_of: HashMap<usize, usize> = pages.iter().enumerate().flat_map(|(p, v)| v.iter().map(move |(i, _)| (*i, p))).collect();
-    pdf.set_outline(build_outline(pres, &pages));
+    pdf.set_outline(build_outline(pres, pages));
 
-    for v in &pages {
-        let (pw, ph) = match opts.layout {
-            PageLayout::Slides => (sw, sh),
-            _ => opts.paper,
-        };
+    for v in pages {
         let size = Size::from_wh(pw as f32, ph as f32).ok_or(PdfError::NoPages)?;
         let mut page = pdf.start_page_with(PageSettings::new(size));
         let mut annots = Vec::new();
         {
             let mut s = page.surface();
             for (i, b) in v {
-                ex.slide(&mut s, *i, *b)?;
-                annots.extend(ex.links(*i, *b, &page_of));
+                let rendered = next_slide()?;
+                ex.slide(&mut s, *b, rendered.back, rendered.front, rendered.texts)?;
+                annots.extend(ex.links(*i, *b, rendered.links, &page_of));
             }
             match opts.layout {
                 PageLayout::Notes => {
@@ -469,8 +581,7 @@ const BACKDROP_CACHE_BYTES: usize = 32 << 20;
 struct Backdrops(Vec<(Vec<u8>, u32, u32, Image)>);
 
 impl Backdrops {
-    fn image(&mut self, mut img: lantern_deck_render::Image) -> Image {
-        opaque(&mut img.pixels);
+    fn image(&mut self, img: lantern_deck_render::Image) -> Image {
         let (w, h) = (img.width, img.height);
         if let Some(i) = self.0.iter().position(|(px, pw, ph, _)| (*pw, *ph) == (w, h) && *px == img.pixels) {
             let hit = self.0.remove(i);
@@ -505,6 +616,42 @@ fn raster_scale(box_width: f64, slide: (f64, f64), dpi: f64) -> f64 {
     if pixels > MAX_RASTER_PIXELS { scale * (MAX_RASTER_PIXELS / pixels).sqrt() } else { scale }
 }
 
+struct RenderedSlide {
+    back: lantern_deck_render::Image,
+    front: Option<Vec<u8>>,
+    texts: Vec<PlacedText>,
+    links: Vec<PlacedLink>,
+}
+
+fn render_slide(
+    pres: &Presentation,
+    opts: &PdfOptions,
+    i: usize,
+    b: Rect,
+    now: Option<lantern_deck_text::datetime::DateTime>,
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<RenderedSlide> {
+    use lantern_deck_render::{SlidePart, place_slide_with, render_slide_part};
+
+    check_cancelled(is_cancelled)?;
+    let size = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
+    let ropts = RenderOpts { scale: raster_scale(b.width(), size, opts.dpi), now, ..Default::default() };
+    // The backdrop is shared by slides with the same layout. The writer deduplicates it.
+    let mut back = render_slide_part(pres, i, SlidePart::Backdrop, &ropts);
+    opaque(&mut back.pixels);
+    check_cancelled(is_cancelled)?;
+    let mut rgba = render_slide_part(pres, i, SlidePart::Content, &ropts).pixels;
+    let front = rgba.as_chunks::<4>().0.iter().any(|px| px[3] != 0).then(|| {
+        fill_clear(&mut rgba, &back.pixels);
+        straight(&mut rgba);
+        rgba
+    });
+    check_cancelled(is_cancelled)?;
+    let placed = place_slide_with(pres, i, &ropts);
+    let texts = if opts.text_layer { placed.texts } else { Vec::new() };
+    Ok(RenderedSlide { back, front, texts, links: placed.links })
+}
+
 impl Exporter<'_> {
     fn font(&mut self, face: &lantern_deck_fonts::FontFace) -> Result<Font> {
         if let Some(font) = self.fonts.get(&face.id()) {
@@ -516,35 +663,15 @@ impl Exporter<'_> {
     }
 
     /// Slide `i` drawn into `b` (page points).
-    fn slide(&mut self, s: &mut Surface, i: usize, b: Rect) -> Result<()> {
-        let pres = self.pres;
-        let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
-        let k = b.width() / sw;
-        // Raster at the requested dpi relative to the box size on paper.
-        let scale = raster_scale(b.width(), (sw, sh), self.opts.dpi);
-        // One clock reading for the raster and the text layer, so a date field cannot differ between them.
-        let ropts = RenderOpts { scale, threads: 4, now: lantern_deck_text::datetime::DateTime::now_local(), ..Default::default() };
-        // Two rasters per slide: the backdrop (background, master and layout graphics) is the same
-        // on every slide that shares its layout, so the writer stores it once, and the slide's own
-        // shapes draw over it (#845).
-        let mut back = lantern_deck_render::render_slide_part(pres, i, lantern_deck_render::SlidePart::Backdrop, &ropts);
-        opaque(&mut back.pixels);
-        let front = lantern_deck_render::render_slide_part(pres, i, lantern_deck_render::SlidePart::Content, &ropts);
+    fn slide(&mut self, s: &mut Surface, b: Rect, back: lantern_deck_render::Image, front: Option<Vec<u8>>, texts: Vec<PlacedText>) -> Result<()> {
         let (w, h) = (back.width, back.height);
         if w > 0
             && h > 0
             && let Some(size) = Size::from_wh(b.width() as f32, b.height() as f32)
         {
             s.push_transform(&Transform::from_translate(b.x0 as f32, b.y0 as f32));
-            // Taken, not copied: a print-resolution slide is ~16 MB.
-            let mut rgba = front.pixels;
-            let content = rgba.as_chunks::<4>().0.iter().any(|px| px[3] != 0);
-            if content {
-                fill_clear(&mut rgba, &back.pixels);
-                straight(&mut rgba);
-            }
             s.draw_image(self.backdrops.image(back), size);
-            if content {
+            if let Some(rgba) = front {
                 s.draw_image(Image::from_rgba8(rgba, w, h), size);
             }
             s.pop();
@@ -562,12 +689,10 @@ impl Exporter<'_> {
                 s.set_stroke(None);
             }
         }
-        if self.opts.text_layer {
-            let view = Affine::translate((b.x0, b.y0)) * Affine::scale(k);
-            for pt in lantern_deck_render::place_slide_with(pres, i, &ropts).texts {
-                self.text_layer(s, &pt, view, false)?;
-            }
-            let _ = sh;
+        let k = b.width() / self.pres.slide_size.width.max(1.0);
+        let view = Affine::translate((b.x0, b.y0)) * Affine::scale(k);
+        for pt in &texts {
+            self.text_layer(s, pt, view, false)?;
         }
         Ok(())
     }
@@ -620,12 +745,12 @@ impl Exporter<'_> {
         Ok(())
     }
 
-    fn links(&self, i: usize, b: Rect, page_of: &HashMap<usize, usize>) -> Vec<Annotation> {
+    fn links(&self, i: usize, b: Rect, links: Vec<PlacedLink>, page_of: &HashMap<usize, usize>) -> Vec<Annotation> {
         let pres = self.pres;
         let k = b.width() / pres.slide_size.width.max(1.0);
         let view = Affine::translate((b.x0, b.y0)) * Affine::scale(k);
         let mut out = Vec::new();
-        for l in lantern_deck_render::place_slide(pres, i).links {
+        for l in links {
             let r = view.transform_rect_bbox(l.rect).intersect(b);
             let Some(rect) = krilla::geom::Rect::from_ltrb(r.x0 as f32, r.y0 as f32, r.x1 as f32, r.y1 as f32) else { continue };
             let goto = |slide: Option<usize>| {
