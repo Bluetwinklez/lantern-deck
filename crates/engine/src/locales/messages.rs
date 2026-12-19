@@ -142,6 +142,7 @@ catalog! {
     UnknownSaveFormatValueLdeckPptxPotxPpsx => "unknown save format `{0}` (ldeck, pptx, potx, ppsx or odp). Use file.export for other formats.";
     TheFileNameSaysValueButTheFormat => "the file name says {0} but the format says {1}";
     ODPMaySimplifyOrOmitTheFeaturesBelow => "ODP may simplify or omit the features below. Confirm with allowLossy: true.\n- {0}";
+    OpenXmlResaveWarning => "Some features may be simplified or omitted when re-saving Open XML files.", "Під час повторного збереження файлів Open XML деякі можливості можуть бути спрощені або втрачені.";
     ValueANumberInSlideUnitsIsRequired => "`{0}` (a number, in slide units) is required";
     ThePointIsOutsideTheSlide => "the point is outside the slide";
     ATransparentBackgroundIsForPNGExportNot => "a transparent background is for PNG export, not {0}";

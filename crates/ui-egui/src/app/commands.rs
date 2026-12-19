@@ -31,7 +31,7 @@ impl SlideApp {
                 && (id != "file.save" || self.session.active().is_none_or(|d| d.path.is_none()))
             {
                 self.session.doc().map_err(|e| e.to_string())?;
-                self.save_as_dialog("ldeck");
+                self.save_as_dialog(if id == "file.saveTemplate" { "potx" } else { "ldeck" });
                 return Ok(json!({"needsPath": true}));
             }
             return self.begin_file_write(id, params, super::background::AfterSave::Stay, None);
@@ -65,6 +65,11 @@ impl SlideApp {
             Ok(v) if matches!(id, "edit.copy" | "edit.cut") => {
                 if let Some(t) = v.get("text").and_then(Value::as_str) {
                     self.pending_copy = Some(t.to_string());
+                }
+            }
+            Ok(v) if matches!(id, "file.save" | "file.saveAs") => {
+                if let Some(warning) = v.get("warning").and_then(Value::as_str) {
+                    self.set_status(warning);
                 }
             }
             Ok(_) => {}

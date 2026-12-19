@@ -265,6 +265,7 @@ impl SlideApp {
             self.session.settle_composition();
             let st = self.session.doc().map_err(|e| e.to_string())?;
             let export = id == "file.export";
+            let template = id == "file.saveTemplate";
             let path = params
                 .get("path")
                 .and_then(Value::as_str)
@@ -276,8 +277,13 @@ impl SlideApp {
             let worker_path = path.clone();
             let worker_params = params.clone();
             let rx = crate::opening::start_job("lantern-deck-write", move || {
-                if export { file::export_snapshot(&doc, slide, &worker_params) } else { file::save_snapshot(&doc, &worker_path, &worker_params) }
-                    .map_err(|e| e.to_string())
+                if export {
+                    file::export_snapshot(&doc, slide, &worker_params)
+                } else if template {
+                    file::save_template_snapshot(&doc, &worker_path)
+                } else {
+                    file::save_snapshot(&doc, &worker_path, &worker_params)
+                }.map_err(|e| e.to_string())
             })
             .map_err(|e| format!("Couldn't start writing {path}: {e}"))?;
             self.background.write_generation = self.background.write_generation.wrapping_add(1);
@@ -299,7 +305,8 @@ impl SlideApp {
             if format == "odp" {
                 params["format"] = json!("odp");
             }
-            let _ = self.begin_file_write("file.saveAs", params, after, None);
+            let id = if format == "potx" { "file.saveTemplate" } else { "file.saveAs" };
+            let _ = self.begin_file_write(id, params, after, None);
         }
     }
 
@@ -328,12 +335,18 @@ impl SlideApp {
 
     pub(super) fn poll_file_work(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.background.write else { return };
-        let result = match job.rx.try_recv() {
+        let mut result = match job.rx.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err(format!("Writing {} stopped unexpectedly", job.path)),
         };
         let Some(mut job) = self.background.write.take() else { return };
+        if matches!(job.id.as_str(), "file.save" | "file.saveAs")
+            && let Ok(value) = &mut result
+            && let Some(warning) = file::open_xml_resave_warning(&mut self.session, job.uid, value["path"].as_str().unwrap_or(&job.path))
+        {
+            value["warning"] = json!(warning);
+        }
         let reply = job.reply.take();
         self.finish_file_work(ctx, job, &result);
         if let Some(reply) = reply {
@@ -353,6 +366,11 @@ impl SlideApp {
             }
         };
         let path = result.get("path").and_then(Value::as_str).unwrap_or(&job.path);
+        if job.id == "file.saveTemplate" {
+            file::finish_snapshot_template(&mut self.session, job.params);
+            self.set_status(tr_format(Message::SavedText, &[&path]));
+            return;
+        }
         if job.id == "file.export" {
             if !self.session.documents().iter().any(|d| d.uid == job.uid && d.revision == job.revision) {
                 if let Some(preview) = job.preview {
@@ -382,11 +400,18 @@ impl SlideApp {
             self.ui.recent.retain(|p| p.as_str() != path);
             self.ui.recent.insert(0, path.to_owned());
         }
+        let warning = result.get("warning").and_then(Value::as_str);
         if !finished {
-            self.set_status(tr_format(Message::SavedAnEarlierRevisionTo, &[&path]));
+            let status = tr_format(Message::SavedAnEarlierRevisionTo, &[&path]);
+            self.set_status(match warning {
+                Some(warning) => format!("{status}. {warning}"),
+                None => status,
+            });
             return;
         }
-        if job.id == "file.save" && path == job.path {
+        if let Some(warning) = warning {
+            self.set_status(warning);
+        } else if job.id == "file.save" && path == job.path {
             self.set_status(tr(Message::Saved));
         } else {
             self.set_status(tr_format(Message::SavedText, &[&path]));
@@ -452,6 +477,43 @@ impl SlideApp {
                 ui.label(format!("{action} {name}…"));
             });
         });
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::{Services, Session};
+
+    #[test]
+    fn background_template_picker_suggests_potx_and_saves_a_copy() {
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({})).unwrap();
+        let doc = session.active().unwrap();
+        let revision = doc.revision;
+        let destination = std::env::temp_dir().join(format!("lantern-deck-template-{}.potx", doc.uid));
+        let path = destination.to_str().unwrap().to_owned();
+        let services = Services {
+            pick_save: Some(Box::new(move |suggestion| {
+                assert!(suggestion.ends_with(".potx"));
+                Some(path.clone())
+            })),
+            ..Default::default()
+        };
+        let mut app = SlideApp::new(session, services);
+        app.enable_background_work();
+        app.run("file.saveTemplate", json!({})).unwrap();
+        let job = app.background.write.take().unwrap();
+        let result = job.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(result.is_ok(), "{result:?}");
+        app.finish_file_work(&egui::Context::default(), job, &result);
+        let doc = app.session.active().unwrap();
+        assert!(doc.path.is_none());
+        assert_eq!(doc.revision, revision);
+        assert!(doc.is_dirty());
+        std::fs::remove_file(destination).unwrap();
     }
 }
 

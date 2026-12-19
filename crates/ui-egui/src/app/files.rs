@@ -78,6 +78,7 @@ fn purpose_of(purpose: &str) -> FilePurpose {
 pub(super) fn save_picker_extension(format: &str) -> &'static str {
     match format {
         "pptx" => "pptx",
+        "potx" => "potx",
         "odp" => "odp",
         _ => "ldeck",
     }
@@ -505,7 +506,14 @@ impl SlideApp {
         if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
                 let mut params = json!({"path": path});
-                if ext == "odp" {
+                if ext == "potx" {
+                    if let Ok(result) = self.run_immediate("file.saveTemplate", params)
+                        && let Some(path) = result["path"].as_str()
+                    {
+                        self.set_status(tr_format(Message::SavedText, &[&path]));
+                    }
+                    return;
+                } else if ext == "odp" {
                     params["format"] = json!(ext);
                 }
                 if !self.confirm_odp_save("file.saveAs", &params, super::background::AfterSave::Stay) {
@@ -521,7 +529,9 @@ impl SlideApp {
         match self.run_immediate("file.saveAs", params) {
             Ok(result) => {
                 if let Some(saved) = result.get("path").and_then(Value::as_str) {
-                    self.set_status(tr_format(Message::SavedText, &[&saved]));
+                    if result.get("warning").is_none() {
+                        self.set_status(tr_format(Message::SavedText, &[&saved]));
+                    }
                     self.ui.recent.retain(|p| p.as_str() != saved);
                     self.ui.recent.insert(0, saved.to_owned());
                 }
@@ -677,7 +687,9 @@ impl SlideApp {
         if let Some(path) = self.session.active().and_then(|d| d.path.clone()) {
             match self.session.execute("file.save", &params) {
                 Ok(result) => {
-                    if let Some(saved) = result.get("path").and_then(Value::as_str).filter(|saved| *saved != path.as_str()) {
+                    if let Some(warning) = result.get("warning").and_then(Value::as_str) {
+                        self.set_status(warning);
+                    } else if let Some(saved) = result.get("path").and_then(Value::as_str).filter(|saved| *saved != path.as_str()) {
                         // A legacy file saved under its new name: the new entry takes the old one's place.
                         self.forget_recent(&path);
                         self.recent_checked.remove(saved);
@@ -700,12 +712,14 @@ impl SlideApp {
     /// Save (`ext` `None`) writes the presentation's own file (the one the page sent, or the
     /// last one saved there) in that file's format. A presentation with a legacy name or no file
     /// of its own is sent as a new `.ldeck` file. Save As (`pptx`, `ldeck`, `odp`) sends a new file
-    /// named after the presentation. Once the page has the
-    /// bytes, the presentation is saved and that name is its file. Returns the name, or why it
+    /// named after the presentation. A template (`potx`) is sent as a copy. Other successful
+    /// saves make the new name the presentation's file. Returns the name, or why it
     /// wasn't saved (also shown in the status bar).
     pub(super) fn save_to_host(&mut self, ext: Option<&str>, allow_lossy: bool) -> Result<String, String> {
-        use lantern_deck_engine::cmd::file::{confirmed_save_bytes, mark_saved, migrated_native_path, save_format_for};
+        use lantern_deck_engine::cmd::file::{confirmed_save_bytes, mark_saved, migrated_native_path, open_xml_resave_warning, save_format_for};
         let Some(d) = self.session.active() else { return Err("no presentation is open".into()) };
+        let uid = d.uid;
+        let template = ext == Some("potx");
         let own = d.path.as_deref().and_then(|p| std::path::Path::new(p).file_name()).map(|n| n.to_string_lossy().to_string());
         let (name, save_as) = match (ext, own) {
             (None, Some(own)) => match migrated_native_path(&own) {
@@ -717,11 +731,18 @@ impl SlideApp {
         let saved = save_format_for(&name, None).and_then(|format| confirmed_save_bytes(&d.doc, format, allow_lossy)).map_err(|e| e.to_string()).and_then(|bytes| {
             let host = self.services.host_save.as_mut().ok_or("no page to save to")?;
             host(&name, &bytes, save_as).map_err(|e| format!("Couldn't save {name}: {e}"))?;
-            mark_saved(&mut self.session, Some(name.clone())).map_err(|e| e.to_string())
+            let warning = if template {
+                None
+            } else {
+                let warning = open_xml_resave_warning(&mut self.session, uid, &name);
+                mark_saved(&mut self.session, Some(name.clone())).map_err(|e| e.to_string())?;
+                warning
+            };
+            Ok(warning)
         });
         match saved {
-            Ok(()) => {
-                self.set_status(tr_format(Message::SavedText, &[&name]));
+            Ok(warning) => {
+                self.set_status(warning.map(str::to_owned).unwrap_or_else(|| tr_format(Message::SavedText, &[&name])));
                 Ok(name)
             }
             Err(e) => {
@@ -799,11 +820,12 @@ impl SlideApp {
                 UiRequest::StartShow { from } => self.start_show(from, false),
                 UiRequest::Message { text } => self.set_status(text),
                 UiRequest::PickFile { purpose } => {
-                    if purpose == "saveAs" {
+                    if purpose == "saveAs" || purpose == "saveTemplate" {
+                        let format = if purpose == "saveTemplate" { "potx" } else { "ldeck" };
                         if immediate {
-                            self.save_as_now("ldeck");
+                            self.save_as_now(format);
                         } else {
-                            self.save_as_dialog("ldeck");
+                            self.save_as_dialog(format);
                         }
                     }
                 }

@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.openBytes", "Open Data", [], None, "{name, data: base64}", always, open_bytes),
         cmd!(noundo "file.save", "Save", ["File"], Some("Cmd+S"), "{path?, format?: ldeck|pptx|potx|ppsx|odp, overwrite?: bool, allowLossy?: bool}", has_doc, save),
         cmd!(noundo "file.saveAs", "Save As…", ["File"], Some("Cmd+Shift+S"), "{path, format?: ldeck|pptx|potx|ppsx|odp, allowLossy?: bool}", has_doc, save_as),
-        cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_as),
+        cmd!(noundo "file.saveTemplate", "Save as Template…", ["File"], None, "{path}", has_doc, save_template),
         cmd!(query "file.saveBytes", "Save to Data", [], None, "{format?: ldeck|pptx} → {data: base64}", has_doc, save_bytes_cmd),
         cmd!(noundo "file.export", "Export…", ["File"], None, "{path, format?: png|jpeg|pptx|ldeck|outline|rtf|pdf|gif|mp4|mov (else by path), slide?: index, all?: bool, scale?: px per pt, layout?: slides|notes|handouts (pdf), perPage?: 1|2|3|4|6|9, paper?: letter|a4|legal|a3 (pdf), orientation?: portrait|landscape (pdf), dpi?, slides?: [index]|range (\"1-3,5\"), includeHidden?, textLayer?, frame?, transparentBackground?: bool (png: leave the slide background out), width?: px 16-3840|small|medium|large|extraLarge (gif, mp4, mov), secondsPerSlide?: 0.1-600 (gif, mp4, mov fallback; 5), loop?: bool (gif; true: forever), animateTransitions?: bool (gif, mp4, mov), useSlideTimings?: bool (gif, mp4, mov)} → {path, bytes} or {files} (png, jpeg); gif adds frames, width, height, secondsPerSlide", has_doc, export),
         cmd!(
@@ -582,6 +582,25 @@ pub fn finish_snapshot_export(s: &mut Session, params: Value) {
     s.record_command("file.export", params);
 }
 
+/// Record a template copy without changing the document's save state.
+pub fn finish_snapshot_template(s: &mut Session, params: Value) {
+    s.record_command("file.saveTemplate", params);
+}
+
+/// Report the first successful re-save to a document's own Open XML path.
+/// Call before rebinding the document to the destination.
+pub fn open_xml_resave_warning(s: &mut Session, uid: u64, path: &str) -> Option<&'static str> {
+    if !matches!(writable_format_for_path(path), Some("pptx" | "potx" | "ppsx")) {
+        return None;
+    }
+    let st = s.active_or_inactive_mut(uid)?;
+    if st.path.as_deref() != Some(path) || st.warned_open_xml_resave {
+        return None;
+    }
+    st.warned_open_xml_resave = true;
+    Some(tr(Message::OpenXmlResaveWarning))
+}
+
 fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
     crate::io::write_file(path, bytes).map_err(EngineError::Other)
 }
@@ -623,9 +642,14 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         s.ui_requests.push(crate::UiRequest::PickFile { purpose: "saveAs".into() });
         return Ok(json!({"needsPath": true}));
     };
-    let result = save_snapshot(&s.doc()?.doc, &path, p)?;
-    let saved = result.get("path").and_then(Value::as_str).unwrap_or(&path);
-    mark_saved(s, Some(saved.to_owned()))?;
+    let st = s.doc()?;
+    let uid = st.uid;
+    let mut result = save_snapshot(&st.doc, &path, p)?;
+    let saved = result.get("path").and_then(Value::as_str).unwrap_or(&path).to_owned();
+    if let Some(warning) = open_xml_resave_warning(s, uid, &saved) {
+        result["warning"] = json!(warning);
+    }
+    mark_saved(s, Some(saved))?;
     Ok(result)
 }
 
@@ -698,6 +722,19 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
         return Ok(json!({"needsPath": true}));
     }
     save(s, p)
+}
+
+/// Write an Open XML template copy of the captured presentation.
+pub fn save_template_snapshot(doc: &Presentation, path: &str) -> Result<Value> {
+    save_snapshot(doc, path, &json!({"format": "potx"}))
+}
+
+fn save_template(s: &mut Session, p: &Value) -> Result<Value> {
+    let Some(path) = str_param(p, "path") else {
+        s.ui_requests.push(crate::UiRequest::PickFile { purpose: "saveTemplate".into() });
+        return Ok(json!({"needsPath": true}));
+    };
+    save_template_snapshot(&s.doc()?.doc, path)
 }
 
 fn save_bytes_cmd(s: &mut Session, p: &Value) -> Result<Value> {
@@ -1028,6 +1065,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn template_copy_keeps_the_document_path_and_unsaved_changes() {
+        let dir = scratch("template-copy");
+        let native = dir.join("slides.ldeck");
+        let template = dir.join("slides.POTX");
+        let mut session = Session::with_new();
+        session.execute("file.saveAs", &json!({"path": native})).unwrap();
+        session.execute("slide.new", &json!({})).unwrap();
+        let revision = session.active().unwrap().revision;
+        assert!(session.execute("file.saveTemplate", &json!({"path": dir.join("wrong.ldeck")})).is_err());
+        assert!(!dir.join("wrong.ldeck").exists());
+        session.execute("file.saveTemplate", &json!({"path": template})).unwrap();
+        let active = session.active().unwrap();
+        assert_eq!(active.path.as_deref(), native.to_str());
+        assert_eq!(active.revision, revision);
+        assert!(active.is_dirty());
+        let mut package = zip::ZipArchive::new(std::fs::File::open(&template).unwrap()).unwrap();
+        let types = std::io::read_to_string(package.by_name("[Content_Types].xml").unwrap()).unwrap();
+        assert!(types.contains("presentationml.template.main+xml"));
+        drop(package);
+        let saved = read_presentation_file(template.to_str().unwrap()).unwrap();
+        assert_eq!(saved.doc.slides.len(), active.doc.slides.len());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pptx_resave_warns_once_per_open_document() {
+        let dir = scratch("pptx-resave");
+        let path = dir.join("slides.PPTX");
+        let mut session = Session::with_new();
+        let first = session.execute("file.saveAs", &json!({"path": path})).unwrap();
+        assert!(first.get("warning").is_none());
+        session.execute("file.close", &json!({})).unwrap();
+        for _ in 0..2 {
+            session.execute("file.open", &json!({"path": path})).unwrap();
+            session.execute("slide.new", &json!({})).unwrap();
+            let saved = session.execute("file.save", &json!({})).unwrap();
+            assert_eq!(saved["warning"], tr(Message::OpenXmlResaveWarning));
+            assert!(!session.active().unwrap().is_dirty());
+            let saved_again = session.execute("file.save", &json!({})).unwrap();
+            assert!(saved_again.get("warning").is_none());
+            session.execute("file.close", &json!({})).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

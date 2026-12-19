@@ -109,6 +109,17 @@ fn host_odp_save_waits_for_confirmation() {
 }
 
 #[test]
+fn host_save_as_template_sends_a_copy_and_keeps_the_source_dirty() {
+    let (mut app, got) = host_app(false);
+    app.open_from_host(Some("Lecture.pptx"), &pptx(1));
+    edit(&mut app);
+    assert_eq!(app.run("file.saveTemplate", json!({})).unwrap()["needsPath"], true);
+    assert_eq!(calls(&got), [("Lecture.potx".to_owned(), true)]);
+    assert_eq!(path(&app).as_deref(), Some("Lecture.pptx"));
+    assert!(app.session.active().unwrap().is_dirty());
+}
+
+#[test]
 fn host_save_migrates_the_legacy_name_once() {
     let (mut app, got) = host_app(false);
     let bytes = include_bytes!("../../format/tests/golden/deck.deckcraft");

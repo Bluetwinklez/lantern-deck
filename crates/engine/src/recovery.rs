@@ -171,16 +171,27 @@ pub fn save(s: &Session, dir: &Path) -> Result<usize> {
         return worker.save(s, dir, false)?.recv().map_err(worker_error)?;
     }
     prepare_dir(dir)?;
-    let mut n = 0;
+    let mut written = 0;
+    let mut errors = Vec::new();
     for d in s.documents() {
         if !d.is_dirty() {
             discard(dir, d.uid);
             continue;
         }
-        write_snapshot(dir, &Snapshot::from(d))?;
-        n += 1;
+        match write_snapshot(dir, &Snapshot::from(d)) {
+            Ok(()) => written += 1,
+            Err(error) => errors.push(error.to_string()),
+        }
     }
-    Ok(n)
+    checkpoint_result(written, errors)
+}
+
+fn checkpoint_result(written: usize, errors: Vec<String>) -> Result<usize> {
+    if errors.is_empty() {
+        Ok(written)
+    } else {
+        Err(EngineError::Other(errors.join("\n")))
+    }
 }
 
 fn prepare_dir(dir: &Path) -> Result<()> {

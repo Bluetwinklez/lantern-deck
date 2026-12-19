@@ -1,6 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use crate::i18n::{Message, tr, tr_format};
-use super::{Snapshot, discard_entries, load, prepare_dir, write_snapshot};
+use super::{Snapshot, checkpoint_result, discard_entries, load, prepare_dir, write_snapshot};
 use crate::{DocState, EngineError, Result, Session};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -100,11 +100,18 @@ fn checkpoint(dir: &Path, known: &mut HashMap<u64, u64>, dirty: &[Snapshot], cle
         discard_entries(dir, Some(uid));
         known.remove(&uid);
     }
-    for d in &pending {
-        write_snapshot(dir, d)?;
-        known.insert(d.uid, d.revision);
+    let mut written = 0;
+    let mut errors = Vec::new();
+    for d in pending {
+        match write_snapshot(dir, d) {
+            Ok(()) => {
+                known.insert(d.uid, d.revision);
+                written += 1;
+            }
+            Err(error) => errors.push(error.to_string()),
+        }
     }
-    Ok(pending.len())
+    checkpoint_result(written, errors)
 }
 
 impl Session {
@@ -139,6 +146,29 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::time::Duration;
+
+    #[test]
+    fn checkpoint_continues_past_a_failed_document_and_retries_only_the_failure() {
+        let bad = Session::with_new();
+        let good = Session::with_new();
+        let bad = Snapshot::from(bad.active().unwrap());
+        let good = Snapshot::from(good.active().unwrap());
+        let dir = std::env::temp_dir().join(format!("lantern-deck-checkpoint-failure-{}", bad.uid));
+        let (bad_path, _) = super::super::files(&dir, bad.uid);
+        let (_, good_meta) = super::super::files(&dir, good.uid);
+        std::fs::create_dir_all(&bad_path).unwrap();
+        let mut known = HashMap::new();
+        let docs = [bad, good];
+        let error = checkpoint(&dir, &mut known, &docs, &[], true).unwrap_err().to_string();
+        assert!(error.contains(&format!("{}.deckcraft", docs[0].uid)));
+        assert!(good_meta.is_file());
+        assert_eq!(known.get(&docs[1].uid), Some(&docs[1].revision));
+        assert!(!known.contains_key(&docs[0].uid));
+        std::fs::remove_dir(bad_path).unwrap();
+        assert_eq!(checkpoint(&dir, &mut known, &docs, &[], true).unwrap(), 1);
+        assert_eq!(checkpoint(&dir, &mut known, &docs, &[], true).unwrap(), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn checkpoints_skip_saved_revisions_and_discard_in_queue_order() {

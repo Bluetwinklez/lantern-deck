@@ -59,7 +59,14 @@ fn publish_new(
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
         Err(_) => {
-            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(target)?;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut file = opts.open(target)?;
             if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
                 drop(file);
                 let _ = std::fs::remove_file(target);
@@ -79,6 +86,13 @@ fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), Strin
 
     let target_path = if replace { std::fs::canonicalize(path).unwrap_or_else(|_| path.into()) } else { path.into() };
     let existing_perms = if replace { std::fs::metadata(&target_path).ok().map(|m| m.permissions()) } else { None };
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
 
     let mut attempts = 0;
     let (tmp, mut file) = loop {
@@ -87,24 +101,45 @@ fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), Strin
         let tmp = target_path.with_file_name(tmp_name);
         // The sibling must pass the same check: when `path` is the write root itself it lands outside.
         crate::file_access::check_write(&tmp.to_string_lossy())?;
-        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+        match options.open(&tmp) {
             Ok(f) => break (tmp, f),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempts < 16 => attempts += 1,
             Err(e) => return Err(err(e)),
         }
     };
-    if let Some(perms) = existing_perms {
-        let _ = file.set_permissions(perms);
-    }
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    let written = file.write_all(bytes).and_then(|()| {
+        if let Some(perms) = existing_perms {
+            file.set_permissions(perms)?;
+        }
+        file.sync_all()
+    });
     drop(file);
     let result = written.and_then(|()| {
-        if replace { std::fs::rename(&tmp, &target_path) } else { publish_new(&tmp, &target_path, bytes, |a, b| std::fs::hard_link(a, b)) }
+        if replace {
+            std::fs::rename(&tmp, &target_path)
+        } else {
+            publish_new(&tmp, &target_path, bytes, |a, b| std::fs::hard_link(a, b))
+        }
     });
     if !replace || result.is_err() {
+        #[cfg(windows)]
+        if let Ok(meta) = std::fs::symlink_metadata(&tmp)
+            && meta.is_file() && meta.permissions().readonly()
+        {
+            let mut perms = meta.permissions();
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(&tmp, perms);
+        }
         let _ = std::fs::remove_file(&tmp);
     }
-    result.map_err(err)
+    result.map_err(err)?;
+    #[cfg(unix)]
+    {
+        let parent = target_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
+        // Sync the directory after publishing the destination and removing its temporary sibling.
+        std::fs::File::open(parent).and_then(|dir| dir.sync_all()).map_err(err)?;
+    }
+    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -167,6 +202,30 @@ mod tests {
         let _ = std::fs::remove_dir(&tmp_dir);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn failed_save_to_readonly_target_cleans_up_temporary_file() {
+        let dir = std::env::temp_dir().join(format!("lantern-deck-readonly-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("readonly.ldeck");
+        std::fs::write(&target, b"original").unwrap();
+        let mut perms = std::fs::metadata(&target).unwrap().permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&target, perms.clone()).unwrap();
+        let result = write_file(target.to_str().unwrap(), b"replacement");
+        let entries = std::fs::read_dir(&dir).unwrap().count();
+        let unchanged = std::fs::metadata(&target).unwrap().permissions().readonly();
+        let bytes = std::fs::read(&target).unwrap();
+        perms.set_readonly(false);
+        std::fs::set_permissions(&target, perms).unwrap();
+        std::fs::remove_file(&target).unwrap();
+        assert!(result.is_err());
+        assert_eq!(entries, 1);
+        assert!(unchanged);
+        assert_eq!(bytes, b"original");
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
     #[test]
     fn write_file_overwrites_file_with_name_near_the_length_limit() {
         let dir = std::env::temp_dir().join("lantern_deck_io_long_name_test");
@@ -203,6 +262,11 @@ mod tests {
         let fresh = dir.join("fresh.ldeck");
         write_file_new(fresh.to_str().unwrap(), b"abc").unwrap();
         assert_eq!(std::fs::read(&fresh).unwrap(), b"abc");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o077, 0);
+        }
         assert!(write_file_new(fresh.to_str().unwrap(), b"zzz").is_err());
         assert_eq!(std::fs::read(&fresh).unwrap(), b"abc");
         let _ = std::fs::remove_dir_all(&dir);

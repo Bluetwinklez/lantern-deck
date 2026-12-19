@@ -148,7 +148,8 @@ fn services(native_wayland: bool) -> Services {
             let presentation = matches!(ext.as_str(), "ldeck" | "pptx" | "potx" | "ppsx" | "odp");
             let dialog = match ext.as_str() {
                 "ldeck" => dialog.add_filter(FileDialogFilter::LanternDeck.label(), &["ldeck"]),
-                "pptx" | "potx" | "ppsx" => dialog.add_filter(FileDialogFilter::OpenXml.label(), &["pptx", "potx", "ppsx"]),
+                "potx" => dialog.add_filter(FileDialogFilter::OpenXml.label(), &["potx"]),
+                "pptx" | "ppsx" => dialog.add_filter(FileDialogFilter::OpenXml.label(), &["pptx", "potx", "ppsx"]),
                 "odp" => dialog.add_filter(FileDialogFilter::OpenDocument.label(), &["odp"]),
                 _ => dialog,
             };
