@@ -15,6 +15,26 @@ use thiserror::Error;
 pub use export::export;
 pub use import::import;
 
+use lantern_deck_model::PhType;
+
+fn presentation_class(kind: PhType) -> &'static str {
+    match kind {
+        PhType::Title | PhType::CtrTitle => "title",
+        PhType::SubTitle => "subtitle",
+        PhType::Body => "outline",
+        PhType::Obj | PhType::Diagram => "object",
+        PhType::Chart => "chart",
+        PhType::Table => "table",
+        PhType::Picture | PhType::ClipArt => "graphic",
+        PhType::Media => "object",
+        PhType::Date => "date-time",
+        PhType::Footer => "footer",
+        PhType::SlideNum => "page-number",
+        PhType::Header => "header",
+        PhType::SlideImage => "page",
+    }
+}
+
 /// Standard ODF Presentation MIME type.
 pub const MIMETYPE: &str = "application/vnd.oasis.opendocument.presentation";
 
@@ -93,7 +113,7 @@ mod tests {
     use lantern_deck_model::style::PictureFill;
     use lantern_deck_model::table::{Cell, Row, Table};
     use lantern_deck_model::text::{Action, Align, Bullet, Hyperlink, ParaProps, Paragraph, Run, RunKind, RunProps, TextBody};
-    use lantern_deck_model::{ColorRef, Fill, Presentation, Shape, ShapeId, ShapeKind};
+    use lantern_deck_model::{Background, ColorRef, Fill, LayoutType, Line, PhType, Presentation, SchemeSlot, Shape, ShapeId, ShapeKind, defaults};
 
     use super::{MIMETYPE, confine_href, export, import, sniff};
 
@@ -108,6 +128,83 @@ mod tests {
         assert_eq!(confine_href("https://example.com/a.png"), None);
         assert_eq!(confine_href(r"Pictures\evil.png"), None);
         assert_eq!(confine_href("C:evil.png"), None);
+    }
+
+    #[test]
+    fn round_trips_odp_titles_layouts_and_fills() -> Result<(), super::OdpError> {
+        let mut p = Presentation::default();
+        let (second_master, next) = defaults::build_master(p.slide_size, Default::default(), p.next_id + 1);
+        p.next_id = next;
+        p.masters.push(Arc::new(second_master));
+        p.slides.clear();
+        let solid = ColorRef::rgb(Rgba { r: 18, g: 52, b: 86, a: 128 });
+        let fill = Fill::solid(solid.clone());
+        let stroke = Line::solid(solid, 2.75);
+        let title_xfrm = Xfrm::new(30.0, 40.0, 500.0, 65.0);
+        let mut expected = Vec::new();
+        for (index, kind, title) in [(0, LayoutType::Title, "Opening & overview"), (1, LayoutType::TwoContent, "Results")] {
+            let marker_id = ShapeId(p.alloc_id().ok_or_else(|| super::OdpError::Invalid("test shape ID".into()))?);
+            let master = Arc::make_mut(&mut p.masters[index]);
+            master.name = format!("Master & {}", index + 1);
+            master.background = Some(Background::Fill { fill: fill.clone() });
+            master.shapes.push(Shape {
+                id: marker_id,
+                name: "Master marker".into(),
+                xfrm: Some(Xfrm::new(10.0, 10.0, 20.0, 20.0)),
+                fill: Some(Fill::solid(ColorRef::scheme(SchemeSlot::Accent1))),
+                line: Some(Line::none()),
+                ..Default::default()
+            });
+            let marker_fill = Fill::solid(ColorRef::rgb(master.scheme().get(SchemeSlot::Accent1)));
+            let layout = master.layouts.iter_mut().find(|l| l.kind == kind)
+                .ok_or_else(|| super::OdpError::Invalid("test layout missing".into()))?;
+            layout.name = format!("Layout & {}", index + 1);
+            let title_slot = layout.shapes.iter_mut().find(|s| s.ph_type().is_some_and(PhType::is_title))
+                .ok_or_else(|| super::OdpError::Invalid("test layout title missing".into()))?;
+            title_slot.xfrm = Some(title_xfrm);
+            title_slot.fill = Some(fill.clone());
+            let layout_id = layout.id;
+            expected.push((master.name.clone(), layout.name.clone(), marker_fill, kind, title, title_slot.ph.clone()));
+            let mut slide = defaults::new_slide(&mut p, layout_id)
+                .ok_or_else(|| super::OdpError::Invalid("test slide missing".into()))?;
+            let title_box = slide.shapes.iter_mut().find(|s| s.ph_type().is_some_and(PhType::is_title))
+                .ok_or_else(|| super::OdpError::Invalid("test slide title missing".into()))?;
+            title_box.text = Some(TextBody::from_text(title));
+            title_box.line = Some(stroke.clone());
+            slide.show_master_shapes = index == 0;
+            p.slides.push(Arc::new(slide));
+        }
+        let back = import(&export(&p)?)?;
+        assert_eq!(back.masters.len(), 2);
+        for (original, restored) in p.masters.iter().zip(&back.masters) {
+            assert_eq!(original.layouts.len(), restored.layouts.len());
+        }
+        assert_eq!(back.slides.len(), expected.len());
+        for (slide, (master_name, layout_name, marker_fill, kind, title, ph)) in back.slides.iter().zip(expected) {
+            let (master, layout) = back.layout(slide.layout)
+                .ok_or_else(|| super::OdpError::Invalid("round-tripped layout missing".into()))?;
+            assert_eq!(master.name, master_name);
+            assert_eq!(master.background, Some(Background::Fill { fill: fill.clone() }));
+            assert_eq!(layout.name, layout_name);
+            assert_eq!(layout.kind, kind);
+            let title_slot = layout.shapes.iter().find(|s| s.ph_type().is_some_and(PhType::is_title))
+                .ok_or_else(|| super::OdpError::Invalid("round-tripped layout title missing".into()))?;
+            assert_eq!(title_slot.xfrm, Some(title_xfrm));
+            assert_eq!(title_slot.fill.as_ref(), Some(&fill));
+            let marker = master.shapes.iter().find(|s| s.name == "Master marker")
+                .ok_or_else(|| super::OdpError::Invalid("round-tripped master marker missing".into()))?;
+            assert_eq!(marker.fill, Some(marker_fill));
+            assert_eq!(marker.line, Some(Line::none()));
+            assert_eq!(slide.title(), title);
+            assert_eq!(slide.show_master_shapes, kind == LayoutType::Title);
+            let title_box = slide.shapes.iter().find(|s| s.ph_type().is_some_and(PhType::is_title))
+                .ok_or_else(|| super::OdpError::Invalid("round-tripped slide title missing".into()))?;
+            assert_eq!(title_box.ph, ph);
+            assert_eq!(title_box.xfrm, Some(title_xfrm));
+            assert_eq!(title_box.fill.as_ref(), Some(&fill));
+            assert_eq!(title_box.line.as_ref(), Some(&stroke));
+        }
+        Ok(())
     }
 
     #[test]

@@ -10,7 +10,7 @@ use lantern_deck_model::anim::Transition;
 use lantern_deck_model::style::PictureFill;
 use lantern_deck_model::table::{Cell, Row, Table};
 use lantern_deck_model::text::{Action, Align, Bullet, Hyperlink, ParaProps, Paragraph, Run, RunKind, RunProps, TextBody};
-use lantern_deck_model::{ColorRef, Fill, Geom, LayoutId, LayoutType, Line, MediaId, Presentation, Shape, ShapeId, ShapeKind, Slide, SlideId, defaults};
+use lantern_deck_model::{Background, ColorRef, Fill, Geom, Layout, LayoutId, LayoutType, Line, Master, MasterId, MediaId, PhType, Placeholder, Presentation, Shape, ShapeId, ShapeKind, Slide, SlideId, defaults};
 
 use crate::xml::{XmlElem, XmlNode, parse_xml};
 use crate::{MAX_MEDIA_BYTES, MAX_SHAPES, MAX_SLIDES, MAX_TOTAL_BYTES, MAX_XML_BYTES, OdpError, confine_href};
@@ -21,7 +21,14 @@ struct StyleMap {
     para: HashMap<String, ParaProps>,
     graphic_fill: HashMap<String, Fill>,
     graphic_line: HashMap<String, Line>,
-    page_transition: HashMap<String, Transition>,
+    page: HashMap<String, PageStyle>,
+}
+
+#[derive(Clone)]
+struct PageStyle {
+    background: Option<Background>,
+    transition: Option<Transition>,
+    show_master_shapes: bool,
 }
 
 /// Import an `.odp` archive into a [`Presentation`].
@@ -45,19 +52,39 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
     {
         apply_meta(&meta, &mut pres);
     }
-    let blank_layout = defaults::layout_of_kind(&pres, LayoutType::Blank)
-        .or_else(|| pres.masters.first().and_then(|m| m.layouts.first().map(|l| l.id)))
-        .unwrap_or(LayoutId(1));
-
     let mut media_cache: HashMap<String, MediaId> = HashMap::new();
+    let masters = styles_xml.as_ref().map_or_else(HashMap::new, |root| {
+        import_masters(root, &styles, &mut z, &mut budget, &mut media_cache, &mut pres)
+    });
+    let ordered_defs: Vec<(&str, &XmlElem)> = styles_xml.iter().chain(std::iter::once(&content))
+        .flat_map(|root| root.elems())
+        .filter(|block| matches!(block.name.as_str(), "office:styles" | "office:automatic-styles"))
+        .flat_map(XmlElem::elems)
+        .filter(|el| el.name == "style:presentation-page-layout")
+        .filter_map(|el| Some((el.attr("style:name")?, el)))
+        .collect();
+    let layout_defs: HashMap<_, _> = ordered_defs.iter().copied().collect();
+    let mut layouts = HashMap::new();
+    // The ownership hint also preserves layouts that aren't used by any slide.
+    for (name, def) in ordered_defs {
+        if let Some(&master) = def.attr("lantern:master-page-name").and_then(|n| masters.get(n)) {
+            layouts.entry((master, name)).or_insert_with(|| import_layout(&mut pres, master, def, &styles));
+        }
+    }
     let mut slides = Vec::new();
     if let Some(body) = content.child("office:body").and_then(|b| b.child("office:presentation")) {
         for page in body.elems().filter(|e| e.name == "draw:page").take(MAX_SLIDES) {
-            let slide = parse_page(page, blank_layout, &styles, &mut z, &mut budget, &mut media_cache, &mut pres);
+            let master = page.attr("draw:master-page-name").and_then(|name| masters.get(name)).copied().unwrap_or(0);
+            let layout = page.attr("presentation:presentation-page-layout-name")
+                .and_then(|name| layout_defs.get(name).map(|def| (name, *def)))
+                .map(|(name, def)| *layouts.entry((master, name)).or_insert_with(|| import_layout(&mut pres, master, def, &styles)))
+                .unwrap_or_else(|| blank_layout(&mut pres, master));
+            let slide = parse_page(page, layout, &styles, &mut z, &mut budget, &mut media_cache, &mut pres);
             slides.push(Arc::new(slide));
         }
     }
     if slides.is_empty() {
+        let blank_layout = blank_layout(&mut pres, 0);
         if let Some(s) = defaults::new_slide(&mut pres, blank_layout) {
             slides.push(Arc::new(s));
         }
@@ -65,6 +92,81 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
     pres.slides = slides;
     pres.fix_next_id();
     Ok(pres)
+}
+
+fn import_masters(
+    root: &XmlElem,
+    styles: &StyleMap,
+    z: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    budget: &mut u64,
+    media_cache: &mut HashMap<String, MediaId>,
+    pres: &mut Presentation,
+) -> HashMap<String, usize> {
+    let mut names = HashMap::new();
+    let mut masters = Vec::new();
+    let Some(block) = root.child("office:master-styles") else { return names };
+    for el in block.elems().filter(|el| el.name == "style:master-page").take(MAX_SLIDES) {
+        let Some(name) = el.attr("style:name") else { continue };
+        let Some(id) = pres.alloc_id() else { break };
+        let shapes = el.elems()
+            .filter_map(|shape| parse_shape_elem(shape, styles, z, budget, media_cache, pres))
+            .take(MAX_SHAPES)
+            .collect();
+        let name_text = el.attr("style:display-name").unwrap_or(name).to_string();
+        let (title_style, body_style, other_style) = defaults::master_styles();
+        let background = el.attr("draw:style-name").and_then(|n| styles.page.get(n)).and_then(|s| s.background.clone());
+        names.insert(name.to_string(), masters.len());
+        masters.push(Arc::new(Master { id: MasterId(id), name: name_text, shapes, background, title_style, body_style, other_style, ..Default::default() }));
+    }
+    if !masters.is_empty() {
+        pres.masters = masters;
+    }
+    names
+}
+
+fn import_layout(pres: &mut Presentation, master: usize, def: &XmlElem, styles: &StyleMap) -> LayoutId {
+    let Some(id) = pres.alloc_id().map(LayoutId) else { return blank_layout(pres, master) };
+    let name = def.attr("style:display-name").or_else(|| def.attr("style:name")).unwrap_or("").to_string();
+    let shapes: Vec<Shape> = def.elems().filter(|el| el.name == "presentation:placeholder").take(MAX_SHAPES)
+        .filter_map(|el| {
+            let ph = parse_placeholder(el, "presentation:object")?;
+            let style = el.attr("lantern:graphic-style-name");
+            Some(Shape {
+                id: ShapeId(pres.alloc_id()?),
+                name: el.attr("lantern:display-name").unwrap_or_default().to_string(),
+                ph: Some(ph),
+                xfrm: Some(parse_xfrm(el)),
+                fill: style.and_then(|n| styles.graphic_fill.get(n)).cloned(),
+                line: style.and_then(|n| styles.graphic_line.get(n)).cloned(),
+                text: Some(TextBody::default()),
+                ..Default::default()
+            })
+        })
+        .collect();
+    let kind = def.attr("lantern:layout-kind").map(LayoutType::from_xml).unwrap_or_else(|| {
+        let classes: Vec<PhType> = shapes.iter().filter_map(Shape::ph_type).filter(|ph| !ph.is_footer_kind()).collect();
+        match classes.as_slice() {
+            [] => LayoutType::Blank,
+            [PhType::Title] => LayoutType::TitleOnly,
+            [PhType::Title, PhType::SubTitle] => LayoutType::Title,
+            [PhType::Title, PhType::Body | PhType::Obj] => LayoutType::TitleAndContent,
+            [PhType::Title, PhType::Body | PhType::Obj, PhType::Body | PhType::Obj] => LayoutType::TwoContent,
+            _ => LayoutType::Custom,
+        }
+    });
+    Arc::make_mut(&mut pres.masters[master]).layouts.push(Layout { id, name, kind, shapes, show_master_shapes: true, ..Default::default() });
+    id
+}
+
+fn blank_layout(pres: &mut Presentation, master: usize) -> LayoutId {
+    if let Some(layout) = pres.masters[master].layouts.iter().find(|layout| layout.kind == LayoutType::Blank) {
+        return layout.id;
+    }
+    let Some(id) = pres.alloc_id().map(LayoutId) else { return LayoutId::default() };
+    Arc::make_mut(&mut pres.masters[master]).layouts.push(Layout {
+        id, name: "Blank".into(), kind: LayoutType::Blank, show_master_shapes: true, ..Default::default()
+    });
+    id
 }
 
 fn read_zip_limited(
@@ -133,10 +235,12 @@ fn collect_styles(root: &XmlElem, out: &mut StyleMap) {
                     out.graphic_line.insert(name.to_string(), line);
                 }
             }
-            if let Some(dp) = st.child("style:drawing-page-properties")
-                && let Some(tr) = parse_transition(dp)
-            {
-                out.page_transition.insert(name.to_string(), tr);
+            if let Some(dp) = st.child("style:drawing-page-properties") {
+                out.page.insert(name.to_string(), PageStyle {
+                    background: parse_graphic_fill(dp).map(|fill| Background::Fill { fill }),
+                    transition: parse_transition(dp),
+                    show_master_shapes: dp.attr("presentation:background-objects-visible") != Some("false"),
+                });
             }
         }
     }
@@ -183,17 +287,55 @@ fn parse_graphic_fill(el: &XmlElem) -> Option<Fill> {
     if el.attr("draw:fill") == Some("none") {
         return Some(Fill::None);
     }
-    let rgb = el.attr("draw:fill-color").and_then(parse_hex_color)?;
+    let mut rgb = el.attr("draw:fill-color").and_then(parse_hex_color)?;
+    rgb.a = parse_opacity(el.attr("draw:opacity"));
     Some(Fill::solid(ColorRef::rgb(rgb)))
 }
 
 fn parse_graphic_line(el: &XmlElem) -> Option<Line> {
     if el.attr("draw:stroke") == Some("none") {
-        return None;
+        return Some(Line::none());
     }
-    let rgb = el.attr("svg:stroke-color").and_then(parse_hex_color)?;
-    let width = el.attr("svg:stroke-width").and_then(parse_len_pt).unwrap_or(1.0).clamp(0.25, 40.0);
+    let mut rgb = el.attr("svg:stroke-color").and_then(parse_hex_color)?;
+    rgb.a = parse_opacity(el.attr("svg:stroke-opacity"));
+    let width = el.attr("svg:stroke-width").and_then(parse_len_pt).unwrap_or(1.0).max(0.0);
     Some(Line::solid(ColorRef::rgb(rgb), width))
+}
+
+fn parse_opacity(value: Option<&str>) -> u8 {
+    let opacity = value.and_then(|s| {
+        let s = s.trim();
+        if let Some(percent) = s.strip_suffix('%') {
+            percent.trim().parse::<f64>().ok().map(|v| v / 100.0)
+        } else {
+            s.parse::<f64>().ok()
+        }
+    });
+    (opacity.filter(|v| v.is_finite()).unwrap_or(1.0).clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn parse_placeholder(el: &XmlElem, class_attr: &str) -> Option<Placeholder> {
+    let kind = match el.attr(class_attr)? {
+        "title" => PhType::Title,
+        "subtitle" => PhType::SubTitle,
+        "outline" | "text" => PhType::Body,
+        "object" => PhType::Obj,
+        "chart" => PhType::Chart,
+        "table" => PhType::Table,
+        "graphic" => PhType::Picture,
+        "date-time" => PhType::Date,
+        "footer" => PhType::Footer,
+        "page-number" => PhType::SlideNum,
+        "header" => PhType::Header,
+        "page" => PhType::SlideImage,
+        _ => return None,
+    };
+    Some(Placeholder {
+        kind: el.attr("lantern:placeholder-kind").map_or(kind, PhType::from_xml),
+        idx: el.attr("lantern:placeholder-index").and_then(|n| n.parse().ok()).unwrap_or(0),
+        vertical: el.attr("lantern:vertical") == Some("true"),
+        ..Default::default()
+    })
 }
 
 fn parse_transition(el: &XmlElem) -> Option<Transition> {
@@ -228,7 +370,7 @@ fn parse_page(
 ) -> Slide {
     let id = SlideId(pres.alloc_id().unwrap_or(1));
     let name = page.attr("draw:name").unwrap_or("").to_string();
-    let transition = page.attr("draw:style-name").and_then(|n| styles.page_transition.get(n)).cloned();
+    let style = page.attr("draw:style-name").and_then(|n| styles.page.get(n));
     let mut shapes = Vec::new();
     let mut notes = TextBody::default();
     let mut has_notes_slide = false;
@@ -255,7 +397,13 @@ fn parse_page(
         }
     }
 
-    Slide { id, layout, name, shapes, transition, notes, has_notes_slide, ..Default::default() }
+    Slide {
+        id, layout, name, shapes, notes, has_notes_slide,
+        background: style.and_then(|s| s.background.clone()),
+        transition: style.and_then(|s| s.transition.clone()),
+        show_master_shapes: style.is_none_or(|s| s.show_master_shapes),
+        ..Default::default()
+    }
 }
 
 fn parse_shape_elem(
@@ -271,6 +419,7 @@ fn parse_shape_elem(
     let fill = style_name.and_then(|n| styles.graphic_fill.get(n)).cloned();
     let line = style_name.and_then(|n| styles.graphic_line.get(n)).cloned();
     let name = el.attr("draw:name").unwrap_or("").to_string();
+    let ph = parse_placeholder(el, "presentation:class");
 
     match el.name.as_str() {
         "draw:frame" => {
@@ -283,6 +432,9 @@ fn parse_shape_elem(
                     id,
                     name,
                     xfrm: Some(xfrm),
+                    ph,
+                    fill,
+                    line,
                     kind: ShapeKind::Picture { fill: PictureFill { media: media_id, ..Default::default() } },
                     ..Default::default()
                 });
@@ -290,7 +442,7 @@ fn parse_shape_elem(
             if let Some(tbl) = el.child("table:table") {
                 let id = ShapeId(pres.alloc_id()?);
                 let table = parse_table(tbl, xfrm.w, xfrm.h, styles);
-                return Some(Shape { id, name, xfrm: Some(xfrm), kind: ShapeKind::Table(table), ..Default::default() });
+                return Some(Shape { id, name, xfrm: Some(xfrm), ph, fill, line, kind: ShapeKind::Table(table), ..Default::default() });
             }
             if let Some(tb) = el.child("draw:text-box") {
                 let id = ShapeId(pres.alloc_id()?);
@@ -300,6 +452,7 @@ fn parse_shape_elem(
                     id,
                     name,
                     xfrm: Some(xfrm),
+                    ph,
                     kind: ShapeKind::Shape,
                     geom: Geom::Preset { name: "rect".into(), adj: vec![] },
                     fill,
@@ -325,6 +478,7 @@ fn parse_shape_elem(
                 id,
                 name,
                 xfrm: Some(xfrm),
+                ph,
                 kind: ShapeKind::Shape,
                 geom: Geom::Preset { name: preset.into(), adj: vec![] },
                 fill,

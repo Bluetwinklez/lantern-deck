@@ -1,17 +1,19 @@
 //! OpenDocument Presentation (`.odp`) 1.2/1.3 exporter.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
+use lantern_deck_model::resolve::{self, Ctx};
 use lantern_deck_model::style::ColorBase;
 use lantern_deck_model::table::Table;
 use lantern_deck_model::text::{Action, Align, Paragraph, RunKind, RunProps, TextBody};
-use lantern_deck_model::{Fill, Geom, MediaId, Presentation, Shape, ShapeKind, Slide};
+use lantern_deck_model::{ColorRef, Fill, Geom, MediaId, Placeholder, Presentation, Rgba, Shape, ShapeKind, Slide, Theme, Transition, Xfrm};
 use zip::CompressionMethod;
 use zip::write::SimpleFileOptions;
 
 use crate::xml::push_escaped;
-use crate::{MIMETYPE, OdpError};
+use crate::{MIMETYPE, OdpError, presentation_class};
 
 /// Export a [`Presentation`] as an ODF 1.2/1.3 `.odp` archive.
 pub fn export(p: &Presentation) -> Result<Vec<u8>, OdpError> {
@@ -35,7 +37,7 @@ pub fn export(p: &Presentation) -> Result<Vec<u8>, OdpError> {
         media_paths.insert(item.id, (path, item.content_type.clone()));
     }
 
-    let styles_xml = build_styles_xml(p);
+    let styles_xml = build_styles_xml(p, &media_paths);
     let meta_xml = build_meta_xml(p);
     let content_xml = build_content_xml(p, &media_paths);
     let manifest_xml = build_manifest_xml(&media_paths);
@@ -114,39 +116,122 @@ fn build_meta_xml(p: &Presentation) -> String {
     xml
 }
 
-fn build_styles_xml(p: &Presentation) -> String {
+fn build_styles_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, String)>) -> String {
     let w = p.slide_size.width;
     let h = p.slide_size.height;
-    format!(
+    let mut styles = ExportStyles::new("Master");
+    let mut masters = String::new();
+    let mut layouts = String::new();
+    for master in &p.masters {
+        let master_name = format!("Master{}", master.id.0);
+        let ctx = Ctx::for_master(p, master);
+        let _ = write!(masters, "<style:master-page style:name=\"{master_name}\" style:page-layout-name=\"PM1\"");
+        if master.background.is_some()
+            && let Some(style) = styles.add_page_style(None, Some((&ctx, None)), true)
+        {
+            let _ = write!(masters, " draw:style-name=\"{style}\"");
+        }
+        masters.push_str(" style:display-name=\"");
+        push_escaped(&master.name, &mut masters);
+        masters.push_str("\">");
+        for shape in &master.shapes {
+            write_shape(shape, Some(&ctx), media_paths, &mut styles, &mut masters);
+        }
+        masters.push_str("</style:master-page>");
+        for layout in &master.layouts {
+            let _ = write!(layouts,
+                "<style:presentation-page-layout style:name=\"Layout{}\" lantern:master-page-name=\"{master_name}\" lantern:layout-kind=\"{}\" style:display-name=\"",
+                layout.id.0, layout.kind.xml());
+            push_escaped(&layout.name, &mut layouts);
+            layouts.push_str("\">");
+            let ctx = Ctx::for_layout(p, master, layout);
+            for shape in &layout.shapes {
+                if let Some(ph) = &shape.ph {
+                    layouts.push_str("<presentation:placeholder");
+                    write_placeholder_attrs(ph, "presentation:object", &mut layouts);
+                    write_geometry(resolve::xfrm(&ctx, shape), &mut layouts);
+                    let style = styles.add_graphic_style(shape, Some(&ctx));
+                    let _ = write!(layouts, " lantern:graphic-style-name=\"{style}\" lantern:display-name=\"");
+                    push_escaped(&shape.name, &mut layouts);
+                    layouts.push('"');
+                    layouts.push_str("/>");
+                }
+            }
+            layouts.push_str("</style:presentation-page-layout>");
+        }
+    }
+    if p.masters.is_empty() {
+        masters.push_str("<style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/>");
+    }
+    let mut xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
          <office:document-styles xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" \
          xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" \
-         xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" office:version=\"1.2\">\
+         xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" \
+         xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" \
+         xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" \
+         xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" \
+         xmlns:xlink=\"http://www.w3.org/1999/xlink\" \
+         xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" \
+         xmlns:presentation=\"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0\" \
+         xmlns:lantern=\"urn:lantern:deck:odp:1.0\" office:version=\"1.2\">\
+         <office:styles>{layouts}</office:styles>\
          <office:automatic-styles>\
          <style:page-layout style:name=\"PM1\">\
          <style:page-layout-properties fo:page-width=\"{w:.2}pt\" fo:page-height=\"{h:.2}pt\" style:print-orientation=\"landscape\"/>\
-         </style:page-layout>\
-         </office:automatic-styles>\
-         <office:master-styles>\
-         <style:master-page style:name=\"Default\" style:page-layout-name=\"PM1\"/>\
-         </office:master-styles>\
-         </office:document-styles>"
-    )
+         </style:page-layout>"
+    );
+    for style in &styles.entries {
+        xml.push_str(style);
+    }
+    let _ = write!(xml, "</office:automatic-styles><office:master-styles>{masters}</office:master-styles></office:document-styles>");
+    xml
 }
 
 struct ExportStyles {
     entries: Vec<String>,
     counter: usize,
+    prefix: &'static str,
 }
 
 impl ExportStyles {
-    fn new() -> Self {
-        Self { entries: Vec::new(), counter: 0 }
+    fn new(prefix: &'static str) -> Self {
+        Self { entries: Vec::new(), counter: 0, prefix }
     }
 
     fn next_name(&mut self, prefix: &str) -> String {
         self.counter += 1;
-        format!("{prefix}{}", self.counter)
+        format!("{}{prefix}{}", self.prefix, self.counter)
+    }
+
+    fn add_graphic_style(&mut self, shape: &Shape, ctx: Option<&Ctx<'_>>) -> String {
+        let (fill, fill_color) = ctx.map_or_else(|| (shape.fill.clone(), None), |ctx| resolve::fill(ctx, shape));
+        let (line, line_color) = ctx.map_or_else(|| (shape.line.clone().unwrap_or_default(), None), |ctx| resolve::line(ctx, shape));
+        let color = |c: &ColorRef, substitute: Option<Rgba>| {
+            ctx.map_or_else(|| c.resolve(&Theme::default().colors, substitute), |ctx| ctx.color(c, substitute))
+        };
+        let mut attrs = String::new();
+        if let Some(Fill::Solid { color: c }) = fill {
+            write_solid_fill(&mut attrs, color(&c, fill_color));
+        } else {
+            attrs.push_str(" draw:fill=\"none\"");
+        }
+        if let Some(Fill::Solid { color: c }) = line.fill {
+            let Rgba { r, g, b, a, .. } = color(&c, line_color);
+            let width = line.width.unwrap_or(1.0);
+            let _ = write!(
+                attrs,
+                " draw:stroke=\"solid\" svg:stroke-color=\"#{r:02x}{g:02x}{b:02x}\" svg:stroke-width=\"{width}pt\" svg:stroke-opacity=\"{}%\"",
+                f64::from(a) * 100.0 / 255.0
+            );
+        } else {
+            attrs.push_str(" draw:stroke=\"none\"");
+        }
+        let name = self.next_name("gr");
+        self.entries.push(format!(
+            "<style:style style:name=\"{name}\" style:family=\"graphic\"><style:graphic-properties{attrs}/></style:style>"
+        ));
+        name
     }
 
     fn add_text_style(&mut self, rp: &RunProps) -> Option<String> {
@@ -192,24 +277,41 @@ impl ExportStyles {
         Some(name)
     }
 
-    fn add_page_transition(&mut self, kind: &str, dur_ms: u32) -> Option<String> {
-        let smil = match kind {
-            "none" | "" => return None,
-            "fade" => "fade",
-            "push" => "pushWipe",
-            "wipe" => "barWipe",
-            "split" => "barnDoorWipe",
-            "dissolve" => "dissolve",
-            "clock" => "clockWipe",
-            "checker" => "checkerBoardWipe",
-            "blinds" => "blindsWipe",
-            _ => "fade",
-        };
+    fn add_page_style(&mut self, transition: Option<&Transition>, background: Option<(&Ctx<'_>, Option<&Slide>)>, show_master: bool) -> Option<String> {
+        let mut attrs = String::new();
+        if let Some(t) = transition.filter(|t| !matches!(t.kind.as_str(), "none" | "")) {
+            let smil = match t.kind.as_str() {
+                "fade" => "fade",
+                "push" => "pushWipe",
+                "wipe" => "barWipe",
+                "split" => "barnDoorWipe",
+                "dissolve" => "dissolve",
+                "clock" => "clockWipe",
+                "checker" => "checkerBoardWipe",
+                "blinds" => "blindsWipe",
+                _ => "fade",
+            };
+            let dur_s = (t.duration_ms as f64 / 1000.0).max(0.1);
+            let _ = write!(attrs, " smil:type=\"{smil}\" smil:dur=\"{dur_s:.2}s\"");
+        }
+        if let Some((ctx, slide)) = background {
+            let (fill, substitute) = resolve::background(ctx, slide);
+            match fill {
+                Fill::Solid { color } => write_solid_fill(&mut attrs, ctx.color(&color, substitute)),
+                Fill::None => attrs.push_str(" draw:fill=\"none\""),
+                _ => {}
+            }
+        }
+        if !show_master {
+            attrs.push_str(" presentation:background-objects-visible=\"false\"");
+        }
+        if attrs.is_empty() {
+            return None;
+        }
         let name = self.next_name("dp");
-        let dur_s = (dur_ms as f64 / 1000.0).max(0.1);
         self.entries.push(format!(
             "<style:style style:name=\"{name}\" style:family=\"drawing-page\">\
-             <style:drawing-page-properties smil:type=\"{smil}\" smil:dur=\"{dur_s:.2}s\"/>\
+             <style:drawing-page-properties{attrs}/>\
              </style:style>"
         ));
         Some(name)
@@ -217,10 +319,10 @@ impl ExportStyles {
 }
 
 fn build_content_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, String)>) -> String {
-    let mut styles = ExportStyles::new();
+    let mut styles = ExportStyles::new("");
     let mut body = String::new();
     for (idx, slide) in p.slides.iter().enumerate() {
-        write_slide(slide, idx, media_paths, &mut styles, &mut body);
+        write_slide(p, slide, idx, media_paths, &mut styles, &mut body);
     }
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
@@ -235,6 +337,7 @@ fn build_content_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, S
          xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" \
          xmlns:presentation=\"urn:oasis:names:tc:opendocument:xmlns:presentation:1.0\" \
          xmlns:smil=\"urn:oasis:names:tc:opendocument:xmlns:smil-compatible:1.0\" \
+         xmlns:lantern=\"urn:lantern:deck:odp:1.0\" \
          office:version=\"1.2\"><office:automatic-styles>",
     );
     for entry in &styles.entries {
@@ -247,6 +350,7 @@ fn build_content_xml(p: &Presentation, media_paths: &HashMap<MediaId, (String, S
 }
 
 fn write_slide(
+    pres: &Presentation,
     slide: &Slide,
     idx: usize,
     media_paths: &HashMap<MediaId, (String, String)>,
@@ -254,10 +358,23 @@ fn write_slide(
     out: &mut String,
 ) {
     let name = if slide.name.is_empty() { format!("Slide {}", idx + 1) } else { slide.name.clone() };
-    let dp_style = slide.transition.as_ref().and_then(|t| styles.add_page_transition(&t.kind, t.duration_ms));
+    let ctx = Ctx::for_slide(pres, slide);
+    let background = ctx.as_ref()
+        .filter(|ctx| slide.background.is_some() || ctx.layout.is_some_and(|layout| layout.background.is_some()))
+        .map(|ctx| (ctx, Some(slide)));
+    let show_master = resolve::show_master_shapes(slide, ctx.as_ref().and_then(|ctx| ctx.layout)).1;
+    let dp_style = styles.add_page_style(slide.transition.as_ref(), background, show_master);
     out.push_str("<draw:page draw:name=\"");
     push_escaped(&name, out);
-    out.push_str("\" draw:master-page-name=\"Default\"");
+    out.push('"');
+    if let Some((master, layout)) = pres.master_for(slide) {
+        let _ = write!(out, " draw:master-page-name=\"Master{}\"", master.id.0);
+        if let Some(layout) = layout {
+            let _ = write!(out, " presentation:presentation-page-layout-name=\"Layout{}\"", layout.id.0);
+        }
+    } else {
+        out.push_str(" draw:master-page-name=\"Default\"");
+    }
     if let Some(st) = dp_style {
         out.push_str(" draw:style-name=\"");
         out.push_str(&st);
@@ -265,7 +382,7 @@ fn write_slide(
     }
     out.push('>');
     for sh in &slide.shapes {
-        write_shape(sh, media_paths, styles, out);
+        write_shape(sh, ctx.as_ref(), media_paths, styles, out);
     }
     if slide.has_notes_slide || !slide.notes.paragraphs.is_empty() {
         out.push_str("<presentation:notes><draw:frame svg:x=\"36pt\" svg:y=\"360pt\" svg:width=\"540pt\" svg:height=\"240pt\"><draw:text-box>");
@@ -275,25 +392,72 @@ fn write_slide(
     out.push_str("</draw:page>");
 }
 
-fn write_shape(
-    sh: &Shape,
-    media_paths: &HashMap<MediaId, (String, String)>,
-    styles: &mut ExportStyles,
-    out: &mut String,
-) {
-    let xfrm = sh.xfrm.unwrap_or_default();
-    let geom_attrs = format!(
+fn write_solid_fill(out: &mut String, Rgba { r, g, b, a, .. }: Rgba) {
+    let _ = write!(
+        out,
+        " draw:fill=\"solid\" draw:fill-color=\"#{r:02x}{g:02x}{b:02x}\" draw:opacity=\"{}%\"",
+        f64::from(a) * 100.0 / 255.0
+    );
+}
+
+fn write_geometry(xfrm: Xfrm, out: &mut String) {
+    let _ = write!(out,
         " svg:x=\"{:.2}pt\" svg:y=\"{:.2}pt\" svg:width=\"{:.2}pt\" svg:height=\"{:.2}pt\"",
         xfrm.x,
         xfrm.y,
         xfrm.w.max(1.0),
         xfrm.h.max(1.0)
     );
+}
+
+fn write_placeholder_attrs(ph: &Placeholder, class_attr: &str, out: &mut String) {
+    // ODF combines some placeholder types and has no equivalent to the model's matching index.
+    let _ = write!(out, " {class_attr}=\"{}\" lantern:placeholder-kind=\"{}\" lantern:placeholder-index=\"{}\"",
+        presentation_class(ph.kind), ph.kind.xml(), ph.idx);
+    if ph.vertical {
+        out.push_str(" lantern:vertical=\"true\"");
+    }
+}
+
+fn write_shape(
+    sh: &Shape,
+    ctx: Option<&Ctx<'_>>,
+    media_paths: &HashMap<MediaId, (String, String)>,
+    styles: &mut ExportStyles,
+    out: &mut String,
+) {
+    if let ShapeKind::Group { children, .. } = &sh.kind {
+        for child in children {
+            write_shape(child, ctx, media_paths, styles, out);
+        }
+        return;
+    }
+    let mut attrs = String::new();
+    let xfrm = ctx.map_or_else(|| sh.xfrm.unwrap_or_default(), |ctx| resolve::xfrm(ctx, sh));
+    write_geometry(xfrm, &mut attrs);
+    let name = styles.add_graphic_style(sh, ctx);
+    let _ = write!(attrs, " draw:style-name=\"{name}\"");
+    if !sh.name.is_empty() {
+        attrs.push_str(" draw:name=\"");
+        push_escaped(&sh.name, &mut attrs);
+        attrs.push('"');
+    }
+    if let Some(ph) = &sh.ph {
+        write_placeholder_attrs(ph, "presentation:class", &mut attrs);
+        if sh.xfrm.is_some() && ctx.is_some_and(|ctx| matches!(ctx.owner, resolve::Owner::Slide)) {
+            attrs.push_str(" presentation:user-transformed=\"true\"");
+        }
+        if ctx.is_some_and(|ctx| matches!(ctx.owner, resolve::Owner::Master))
+            || matches!(sh.kind, ShapeKind::Shape) && sh.text.as_ref().is_none_or(TextBody::is_empty)
+        {
+            attrs.push_str(" presentation:placeholder=\"true\"");
+        }
+    }
     match &sh.kind {
         ShapeKind::Picture { fill } => {
             if let Some((href, _)) = media_paths.get(&fill.media) {
                 out.push_str("<draw:frame");
-                out.push_str(&geom_attrs);
+                out.push_str(&attrs);
                 out.push_str("><draw:image xlink:href=\"");
                 push_escaped(href, out);
                 out.push_str("\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/></draw:frame>");
@@ -301,20 +465,15 @@ fn write_shape(
         }
         ShapeKind::Table(tbl) => {
             out.push_str("<draw:frame");
-            out.push_str(&geom_attrs);
+            out.push_str(&attrs);
             out.push('>');
             write_table(tbl, styles, out);
             out.push_str("</draw:frame>");
         }
-        ShapeKind::Group { children, .. } => {
-            for child in children {
-                write_shape(child, media_paths, styles, out);
-            }
-        }
         ShapeKind::Shape => {
-            if sh.text_box {
+            if sh.text_box || sh.ph.is_some() {
                 out.push_str("<draw:frame");
-                out.push_str(&geom_attrs);
+                out.push_str(&attrs);
                 out.push_str("><draw:text-box>");
                 if let Some(tb) = &sh.text {
                     write_text_body(tb, styles, out);
@@ -323,11 +482,11 @@ fn write_shape(
             } else {
                 let tag = match &sh.geom {
                     Geom::Preset { name, .. } if name == "ellipse" => "draw:ellipse",
-                    _ => "draw:custom-shape",
+                    _ => "draw:rect",
                 };
                 out.push('<');
                 out.push_str(tag);
-                out.push_str(&geom_attrs);
+                out.push_str(&attrs);
                 out.push('>');
                 if let Some(tb) = &sh.text {
                     write_text_body(tb, styles, out);
@@ -340,7 +499,7 @@ fn write_shape(
         _ => {
             if let Some(tb) = &sh.text {
                 out.push_str("<draw:frame");
-                out.push_str(&geom_attrs);
+                out.push_str(&attrs);
                 out.push_str("><draw:text-box>");
                 write_text_body(tb, styles, out);
                 out.push_str("</draw:text-box></draw:frame>");
