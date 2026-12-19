@@ -81,6 +81,7 @@ mod about_credits_tests {
     #[test]
     fn about_dialog_tabs_keep_responding() {
         let mut app = SlideApp::new(lantern_deck_engine::Session::with_new(), Services::default());
+        let language = app.language();
         app.dialog = Some(Dialog::new("about"));
         let mut h = Harness::builder()
             .with_context_setup(crate::framework::install_headless)
@@ -95,10 +96,17 @@ mod about_credits_tests {
             );
         h.run_steps(4);
         assert_eq!(tab_of(&h), "about");
-        for label in [tr(Message::Contributors), tr(Message::Models), tr(Message::About), tr(Message::Models), tr(Message::Contributors)] {
+        for (tab, message) in [
+            ("contributors", Message::Contributors),
+            ("models", Message::Models),
+            ("about", Message::About),
+            ("models", Message::Models),
+            ("contributors", Message::Contributors),
+        ] {
+            let label = language.translate(message);
             h.get_by_label(label).click();
             h.run_steps(3);
-            assert_eq!(tab_of(&h), label.to_lowercase(), "clicking {label} switches the tab");
+            assert_eq!(tab_of(&h), tab, "clicking {label} switches the tab");
         }
     }
 
