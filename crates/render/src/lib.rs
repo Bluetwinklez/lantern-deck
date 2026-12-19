@@ -39,7 +39,8 @@ use std::sync::Arc;
 
 use lantern_deck_color::Rgba;
 use lantern_deck_fonts::FontDb;
-use lantern_deck_geom::preset::{self, FillMode, Geometry, SubPath};
+use lantern_deck_geom::preset::{self, Geometry, SubPath};
+pub use lantern_deck_geom::preset::{FillMode, mitred_by_default};
 use lantern_deck_model::resolve::{self, Ctx};
 use lantern_deck_model::style::{Effects, Fill, Line};
 use lantern_deck_model::text::TextBody;
@@ -57,7 +58,7 @@ pub use svg_picture::is_svg;
 pub use morph_path::PathMorph;
 pub use morph_text::TextMorph;
 pub use pattern::{is_fg as pattern_is_fg, presets as pattern_presets, tile as pattern_tile};
-pub use placed::{Placed, PlacedLink, PlacedShape, PlacedText, place_master_texts, place_slide, place_slide_with, text_outline};
+pub use placed::{Placed, PlacedLink, PlacedShape, PlacedText, place_export_shape, place_master_texts, place_slide, place_slide_with, text_outline};
 pub use table::cell_body as table_cell_body;
 pub use table::cell_rects as table_cell_rects;
 pub use table::row_heights as table_row_heights;
@@ -71,8 +72,7 @@ mod slide;
 mod stroke;
 mod text_draw;
 
-use geometry::shade;
-pub use geometry::{camera_turn, crop_dest, parse_path, shape_geometry};
+pub use geometry::{camera_turn, crop_dest, drawable, parse_path, shade, shape_geometry};
 pub(crate) use geometry::{color, scale_of};
 use opts::SlideFields;
 pub use opts::{ParaState, RenderOpts, ShapeState};
@@ -81,7 +81,7 @@ pub use raster::{Image, MAX_SIDE, dpi_for_scale, image_dpi};
 use renderer::RENDERER;
 pub use renderer::Renderer;
 pub use slide::{
-    SlidePart, needs_filters, panics_caught, render_blend, render_layout, render_shape, render_shapes, render_slide, render_slide_drawn,
+    SlidePart, needs_filters, panics_caught, render_blend, render_export_layer, render_layout, render_shape, render_shapes, render_slide, render_slide_drawn,
     render_slide_part,
 };
 pub(crate) use stroke::stroke;

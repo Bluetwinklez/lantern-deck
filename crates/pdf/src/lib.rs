@@ -1,9 +1,8 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! PDF export.
 //!
-//! Each slide is drawn by the Lantern Deck renderer at print resolution (so the PDF looks exactly like
-//! the slide, effects included) and overlaid with an invisible layer of real text from the text
-//! layout engine with embedded font subsets, so the text can be searched, selected and copied.
+//! Basic slide artwork is written as PDF paths and positioned text with embedded font subsets.
+//! Unsupported artwork is rasterized in place, with a selectable text overlay where applicable.
 //! Hyperlinks and shape actions become link annotations, slide titles become bookmarks.
 //!
 //! Layouts: one slide per page, notes pages (slide above its speaker notes) and handouts (1, 2, 3,
@@ -17,9 +16,9 @@ use std::collections::HashMap;
 use lantern_pdfkit::write::{self, Metadata, Writer, backend as krilla};
 
 use lantern_deck_fonts::FontDb;
-use lantern_deck_model::Presentation;
+use lantern_deck_model::{Presentation, Rgba};
 use lantern_deck_model::text::{Action as ClickAction, safe_url};
-use lantern_deck_render::{PlacedLink, PlacedText, RenderOpts};
+use lantern_deck_render::{PlacedLink, PlacedText};
 use krilla::action::{Action, LinkAction};
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::destination::XyzDestination;
@@ -33,6 +32,9 @@ use krilla::surface::Surface;
 use krilla::text::{Font, GlyphId, KrillaGlyph, TextDirection};
 use kurbo::{Affine, Rect};
 use serde::{Deserialize, Serialize};
+
+mod artwork;
+use artwork::RenderedSlide;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PdfError {
@@ -93,7 +95,7 @@ pub struct PdfOptions {
     /// Slide indices to export (0-based); `None` = all.
     pub slides: Option<Vec<usize>>,
     pub include_hidden: bool,
-    /// Invisible real-text layer (search, select, copy).
+    /// Selectable slide text (search, select, copy), including overlays for raster artwork.
     pub text_layer: bool,
     /// Thin frame around each slide (notes/handouts).
     pub frame_slides: bool,
@@ -203,7 +205,7 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions, control: &mut ExportCont
     let (sw, sh) = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
     let pages = plan_pages(pres, opts, &slides, sw, sh);
     let now = lantern_deck_text::datetime::DateTime::now_local();
-    let render = |&(i, b): &(usize, Rect)| render_slide(pres, opts, i, b, now, is_cancelled);
+    let render = |&(i, b): &(usize, Rect)| artwork::prepare(pres, opts, i, b, now, is_cancelled);
     let total = slides.len();
     (control.progress)(0, total);
     check_cancelled(is_cancelled)?;
@@ -212,23 +214,21 @@ fn export_inner(pres: &Presentation, opts: &PdfOptions, control: &mut ExportCont
         _ => opts.paper,
     };
     let progress = &mut *control.progress;
-    let mut assemble = |rendered: &mut dyn Iterator<Item = Result<RenderedSlide>>| {
+    let mut assemble = |rendered: &mut dyn Iterator<Item = Result<RenderedSlide<'_>>>| {
         let mut completed = 0;
-        write_pages(pres, opts, size, &pages, &mut || {
-            check_cancelled(is_cancelled)?;
-            let slide = rendered.next().ok_or_else(worker_stopped)??;
+        let mut slide_done = || {
             completed += 1;
             progress(completed, total);
-            check_cancelled(is_cancelled)?;
-            Ok(slide)
-        })
+            check_cancelled(is_cancelled)
+        };
+        write_pages(pres, opts, size, &pages, &mut || rendered.next().ok_or_else(worker_stopped)?, &mut slide_done, is_cancelled)
     };
     #[cfg(not(target_arch = "wasm32"))]
     let bytes = {
-        // A slide needs two RGBA rasters. Reduce concurrency for very large pages or high DPI.
+        // Budget for a backdrop, up to two canvases' worth of fallback crops and the current raster canvas.
         let widest = pages.iter().flatten().map(|(_, b)| b.width()).fold(0.0, f64::max);
         let scale = raster_scale(widest, (sw, sh), opts.dpi);
-        let bytes_per_slide = ((sw * scale).ceil() * (sh * scale).ceil() * 8.0) as usize;
+        let bytes_per_slide = ((sw * scale).ceil() * (sh * scale).ceil() * 16.0) as usize;
         let memory_workers = (128 << 20) / bytes_per_slide.max(1);
         let workers = control.max_workers.min(memory_workers).min(total).clamp(1, 4);
         if workers == 1 {
@@ -248,12 +248,12 @@ fn worker_stopped() -> PdfError {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn render_in_parallel(
+fn render_in_parallel<'a>(
     pages: &[Vec<(usize, Rect)>],
     total: usize,
     workers: usize,
-    render: &(impl Fn(&(usize, Rect)) -> Result<RenderedSlide> + Sync),
-    assemble: &mut impl FnMut(&mut dyn Iterator<Item = Result<RenderedSlide>>) -> Result<Vec<u8>>,
+    render: &(impl Fn(&(usize, Rect)) -> Result<RenderedSlide<'a>> + Sync),
+    assemble: &mut impl FnMut(&mut dyn Iterator<Item = Result<RenderedSlide<'a>>>) -> Result<Vec<u8>>,
 ) -> Result<Vec<u8>> {
     std::thread::scope(|scope| {
         let mut receivers = Vec::with_capacity(workers);
@@ -278,12 +278,14 @@ fn render_in_parallel(
     })
 }
 
-fn write_pages(
+fn write_pages<'a>(
     pres: &Presentation,
     opts: &PdfOptions,
     (pw, ph): (f64, f64),
     pages: &[Vec<(usize, Rect)>],
-    next_slide: &mut impl FnMut() -> Result<RenderedSlide>,
+    next_slide: &mut impl FnMut() -> Result<RenderedSlide<'a>>,
+    slide_done: &mut impl FnMut() -> Result<()>,
+    is_cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>> {
     let title = opts.title.clone().unwrap_or_else(|| pres.props.title.clone());
     let metadata = Metadata {
@@ -308,9 +310,12 @@ fn write_pages(
         {
             let mut s = page.surface();
             for (i, b) in v {
-                let rendered = next_slide()?;
-                ex.slide(&mut s, *b, rendered.back, rendered.front, rendered.texts)?;
-                annots.extend(ex.links(*i, *b, rendered.links, &page_of));
+                check_cancelled(is_cancelled)?;
+                let mut rendered = next_slide()?;
+                annots.extend(ex.links(*i, *b, std::mem::take(&mut rendered.links), &page_of));
+                ex.artwork(&mut s, *i, *b, rendered, is_cancelled)?;
+                ex.slide_frame(&mut s, *b);
+                slide_done()?;
             }
             match opts.layout {
                 PageLayout::Notes => {
@@ -509,9 +514,13 @@ fn tf(a: Affine) -> Transform {
 }
 
 fn grey(v: u8, opacity: f32) -> Fill {
+    solid(Rgba::rgb(v, v, v), f64::from(opacity))
+}
+
+fn solid(c: Rgba, opacity: f64) -> Fill {
     Fill {
-        paint: krilla::color::rgb::Color::new(v, v, v).into(),
-        opacity: NormalizedF32::new(opacity.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ONE),
+        paint: krilla::color::rgb::Color::new(c.r, c.g, c.b).into(),
+        opacity: NormalizedF32::new((f64::from(c.a) / 255.0 * opacity).clamp(0.0, 1.0) as f32).unwrap_or(NormalizedF32::ONE),
         ..Default::default()
     }
 }
@@ -581,7 +590,7 @@ const BACKDROP_CACHE_BYTES: usize = 32 << 20;
 struct Backdrops(Vec<(Vec<u8>, u32, u32, Image)>);
 
 impl Backdrops {
-    fn image(&mut self, img: lantern_deck_render::Image) -> Image {
+    fn image(&mut self, img: &lantern_deck_render::Image) -> Image {
         let (w, h) = (img.width, img.height);
         if let Some(i) = self.0.iter().position(|(px, pw, ph, _)| (*pw, *ph) == (w, h) && *px == img.pixels) {
             let hit = self.0.remove(i);
@@ -590,10 +599,10 @@ impl Backdrops {
             return image;
         }
         if img.pixels.len() > BACKDROP_CACHE_BYTES {
-            return Image::from_rgba8(img.pixels, w, h);
+            return Image::from_rgba8(img.pixels.clone(), w, h);
         }
         let image = Image::from_rgba8(img.pixels.clone(), w, h);
-        self.0.insert(0, (img.pixels, w, h, image.clone()));
+        self.0.insert(0, (img.pixels.clone(), w, h, image.clone()));
         let mut total = 0;
         self.0.retain(|(px, ..)| {
             total += px.len();
@@ -603,7 +612,7 @@ impl Backdrops {
     }
 }
 
-/// Most pixels one slide raster may have; it is RGBA, and the backdrop and the content are two rasters.
+/// Most pixels one slide raster may have.
 const MAX_RASTER_PIXELS: f64 = 64_000_000.0;
 
 /// Most ruled note lines one handout area gets (a letter page holds about 30).
@@ -612,44 +621,8 @@ const MAX_NOTE_LINES: usize = 500;
 /// Render scale for a slide of `slide` units drawn `box_width` points wide at `dpi`, with the total pixel count capped.
 fn raster_scale(box_width: f64, slide: (f64, f64), dpi: f64) -> f64 {
     let scale = (box_width / 72.0 * dpi.clamp(36.0, 600.0)) / slide.0;
-    let pixels = slide.0 * scale * slide.1 * scale;
-    if pixels > MAX_RASTER_PIXELS { scale * (MAX_RASTER_PIXELS / pixels).sqrt() } else { scale }
-}
-
-struct RenderedSlide {
-    back: lantern_deck_render::Image,
-    front: Option<Vec<u8>>,
-    texts: Vec<PlacedText>,
-    links: Vec<PlacedLink>,
-}
-
-fn render_slide(
-    pres: &Presentation,
-    opts: &PdfOptions,
-    i: usize,
-    b: Rect,
-    now: Option<lantern_deck_text::datetime::DateTime>,
-    is_cancelled: &dyn Fn() -> bool,
-) -> Result<RenderedSlide> {
-    use lantern_deck_render::{SlidePart, place_slide_with, render_slide_part};
-
-    check_cancelled(is_cancelled)?;
-    let size = (pres.slide_size.width.max(1.0), pres.slide_size.height.max(1.0));
-    let ropts = RenderOpts { scale: raster_scale(b.width(), size, opts.dpi), now, ..Default::default() };
-    // The backdrop is shared by slides with the same layout. The writer deduplicates it.
-    let mut back = render_slide_part(pres, i, SlidePart::Backdrop, &ropts);
-    opaque(&mut back.pixels);
-    check_cancelled(is_cancelled)?;
-    let mut rgba = render_slide_part(pres, i, SlidePart::Content, &ropts).pixels;
-    let front = rgba.as_chunks::<4>().0.iter().any(|px| px[3] != 0).then(|| {
-        fill_clear(&mut rgba, &back.pixels);
-        straight(&mut rgba);
-        rgba
-    });
-    check_cancelled(is_cancelled)?;
-    let placed = place_slide_with(pres, i, &ropts);
-    let texts = if opts.text_layer { placed.texts } else { Vec::new() };
-    Ok(RenderedSlide { back, front, texts, links: placed.links })
+    scale.min((MAX_RASTER_PIXELS / (slide.0 * slide.1)).sqrt())
+        .min(f64::from(lantern_deck_render::MAX_SIDE) / slide.0.max(slide.1))
 }
 
 impl Exporter<'_> {
@@ -662,20 +635,7 @@ impl Exporter<'_> {
         Ok(font)
     }
 
-    /// Slide `i` drawn into `b` (page points).
-    fn slide(&mut self, s: &mut Surface, b: Rect, back: lantern_deck_render::Image, front: Option<Vec<u8>>, texts: Vec<PlacedText>) -> Result<()> {
-        let (w, h) = (back.width, back.height);
-        if w > 0
-            && h > 0
-            && let Some(size) = Size::from_wh(b.width() as f32, b.height() as f32)
-        {
-            s.push_transform(&Transform::from_translate(b.x0 as f32, b.y0 as f32));
-            s.draw_image(self.backdrops.image(back), size);
-            if let Some(rgba) = front {
-                s.draw_image(Image::from_rgba8(rgba, w, h), size);
-            }
-            s.pop();
-        }
+    fn slide_frame(&self, s: &mut Surface, b: Rect) {
         if self.opts.frame_slides && self.opts.layout != PageLayout::Slides {
             let p = kurbo::Shape::to_path(&b, 0.1);
             if let Some(path) = to_path(&p) {
@@ -689,20 +649,99 @@ impl Exporter<'_> {
                 s.set_stroke(None);
             }
         }
-        let k = b.width() / self.pres.slide_size.width.max(1.0);
-        let view = Affine::translate((b.x0, b.y0)) * Affine::scale(k);
-        for pt in &texts {
-            self.text_layer(s, pt, view, false)?;
+    }
+
+    fn vector_text(&mut self, s: &mut Surface, pt: &PlacedText, view: Affine) -> Result<()> {
+        let decorations = |s: &mut Surface, behind| {
+            s.push_transform(&tf(view * pt.transform));
+            for d in pt.layout.decos.iter().filter(|d| d.behind == behind) {
+                let fill = solid(d.color, 1.0);
+                if let Some((points, width)) = d.wave() {
+                    let mut p = kurbo::BezPath::new();
+                    if let Some((first, rest)) = points.split_first() {
+                        p.move_to(*first);
+                        for point in rest {
+                            p.line_to(*point);
+                        }
+                    }
+                    if let Some(path) = to_path(&p) {
+                        s.set_stroke(Some(krilla::paint::Stroke {
+                            paint: fill.paint,
+                            opacity: fill.opacity,
+                            width: width.max(0.01) as f32,
+                            line_join: krilla::paint::LineJoin::Round,
+                            ..Default::default()
+                        }));
+                        s.draw_path(&path);
+                        s.set_stroke(None);
+                    }
+                } else {
+                    s.set_fill(Some(fill));
+                    for rect in d.pieces() {
+                        if let Some(path) = to_path(&kurbo::Shape::to_path(&rect, 0.1)) {
+                            s.draw_path(&path);
+                        }
+                    }
+                    s.set_fill(None);
+                }
+            }
+            s.pop();
+        };
+        decorations(s, true);
+        if self.opts.text_layer {
+            self.text_layer(s, pt, view, true)?;
+        } else {
+            for run in &pt.layout.runs {
+                Self::glyph_outlines(s, run, view * pt.transform);
+            }
         }
+        decorations(s, false);
         Ok(())
     }
 
-    /// Invisible glyphs exactly over the rasterised text.
+    fn glyph_outlines(s: &mut Surface, run: &lantern_deck_text::GlyphRun, view: Affine) {
+        if run.size <= 0.0 || run.alpha <= 0.0 || run.color.a == 0 {
+            return;
+        }
+        let k = run.size / run.face.upem.max(1.0);
+        let skew = if run.fake_italic { Affine::new([1.0, 0.0, -0.2, 1.0, 0.0, 0.0]) } else { Affine::IDENTITY };
+        let fill = solid(run.color, run.alpha);
+        if run.fake_bold {
+            s.set_stroke(Some(krilla::paint::Stroke {
+                paint: fill.paint.clone(),
+                opacity: fill.opacity,
+                width: (run.face.upem * 0.025) as f32,
+                line_join: krilla::paint::LineJoin::Round,
+                ..Default::default()
+            }));
+        }
+        s.set_fill(Some(fill));
+        for &(gid, x, y) in &run.glyphs {
+            if let Some(path) = to_path(&FontDb::global().outline(&run.face, gid)) {
+                s.push_transform(&tf(view * Affine::translate((x, y)) * skew * Affine::scale(k)));
+                s.draw_path(&path);
+                s.pop();
+            }
+        }
+        s.set_fill(None);
+        s.set_stroke(None);
+    }
+
+    /// Draw shaped glyphs, either as the artwork or as an invisible overlay for raster artwork.
     fn text_layer(&mut self, s: &mut Surface, pt: &PlacedText, view: Affine, visible: bool) -> Result<()> {
         // Each paragraph's characters, gathered once: a long paragraph wraps into many runs.
         let mut para_chars: HashMap<usize, Vec<char>> = HashMap::new();
         for run in &pt.layout.runs {
             if run.glyphs.is_empty() || run.size <= 0.0 {
+                continue;
+            }
+            // A generated bullet has no source characters. Synthetic bold and italic use the
+            // same outline treatment as the renderer, with selectable glyphs over the paths.
+            let outlines = run.cells.is_empty() || run.fake_bold || run.fake_italic;
+            if visible && outlines {
+                Self::glyph_outlines(s, run, view * pt.transform);
+            }
+            if run.cells.is_empty() {
                 continue;
             }
             let chars = para_chars.entry(run.para).or_insert_with(|| {
@@ -724,20 +763,11 @@ impl Exporter<'_> {
                 .map(|(gi, g)| {
                     let next = run.glyphs.get(gi + 1).map_or(g.1 + run.face.advance(g.0) * run.size / run.face.upem.max(1.0), |nx| nx.1);
                     let range = ranges.get(gi).cloned().unwrap_or(text.len()..text.len());
-                    KrillaGlyph::new(GlyphId::new(g.0), ((next - g.1) / run.size) as f32, 0.0, ((g.2 - y0) / run.size) as f32, 0.0, range, None)
+                    KrillaGlyph::new(GlyphId::new(g.0), ((next - g.1) / run.size) as f32, 0.0, ((y0 - g.2) / run.size) as f32, 0.0, range, None)
                 })
                 .collect();
             s.push_transform(&tf(view * pt.transform * Affine::translate((x0, y0))));
-            s.set_fill(Some(if visible {
-                let c = run.color;
-                Fill {
-                    paint: krilla::color::rgb::Color::new(c.r, c.g, c.b).into(),
-                    opacity: NormalizedF32::new((f64::from(c.a) / 255.0 * run.alpha) as f32).unwrap_or(NormalizedF32::ONE),
-                    ..Default::default()
-                }
-            } else {
-                grey(0, 0.0)
-            }));
+            s.set_fill(Some(if visible && !outlines { solid(run.color, run.alpha) } else { grey(0, 0.0) }));
             s.draw_glyphs(Point::from_xy(0.0, 0.0), &kg, font, &text, run.size as f32, false);
             s.set_fill(None);
             s.pop();

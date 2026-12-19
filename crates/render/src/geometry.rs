@@ -6,7 +6,8 @@ pub(crate) fn color(c: Rgba, alpha: f64) -> peniko::Color {
     peniko::Color::from_rgba8(c.r, c.g, c.b, a)
 }
 
-pub(crate) fn shade(c: Rgba, m: FillMode) -> Rgba {
+/// The solid paint a preset sub-path uses after its lightening or darkening adjustment.
+pub fn shade(c: Rgba, m: FillMode) -> Rgba {
     match m {
         FillMode::Lighten => c.lerp(Rgba::WHITE.with_alpha(c.a), 0.4),
         FillMode::LightenLess => c.lerp(Rgba::WHITE.with_alpha(c.a), 0.2),
@@ -211,7 +212,7 @@ const MAX_DEVICE_EXTENT: f64 = 1e7;
 /// for finite points first: a bounding box drops NaN, and a union with the frame would hide it.
 /// The extent is the control box, which always holds the curve: the tight bounding box can miss
 /// a curve's extremum when finding it overflows.
-pub(crate) fn drawable(geo: &Geometry, m: Affine, w: f64, h: f64) -> bool {
+pub fn drawable(geo: &Geometry, m: Affine, w: f64, h: f64) -> bool {
     if !geo.paths.iter().all(|p| p.path.is_finite()) {
         return false;
     }

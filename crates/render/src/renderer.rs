@@ -205,6 +205,33 @@ impl Renderer {
         self.finish(ctx, w, h)
     }
 
+    pub(crate) fn export_layer(
+        &mut self,
+        pres: &Presentation,
+        slide: &Slide,
+        index: usize,
+        item: Option<(&Ctx, &Shape)>,
+        opts: &RenderOpts,
+    ) -> Image {
+        let Some(slide_ctx) = Ctx::for_slide(pres, slide) else { return Image::default() };
+        self.render_work = 0;
+        self.shadow_work = 0;
+        self.skip = None;
+        self.in_shadow_pass = false;
+        self.drawn = None;
+        // Isolated layers can use filters, so use the renderer's filter-capable single-thread canvas.
+        let (mut ctx, w, h, view) = Self::canvas(pres, opts, true);
+        let f = Frame { pres, opts, fields: Self::fields(pres, index, opts) };
+        if let Some((owner, shape)) = item {
+            let (fill, ph) = resolve::background(&slide_ctx, Some(slide));
+            self.bg = Some((fill, ph, view));
+            self.shape(&mut ctx, &f, owner, shape, view, 0);
+        } else {
+            self.background(&mut ctx, &f, &slide_ctx, Some(slide), view);
+        }
+        self.finish(ctx, w, h)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn blend(
         &mut self,

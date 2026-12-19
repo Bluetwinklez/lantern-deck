@@ -1,9 +1,10 @@
 # Lantern Deck PDF export
 
 Lantern Deck uses `lantern-pdfkit` for writer construction, metadata, fallible font preparation and
-final serialization. Slide rasterization, the selectable text overlay, font discovery and
-shaping, hyperlinks, bookmarks, notes and handout layout remain app-owned. The existing
-renderer also resolves and rasterizes WMF/EMF pictures before export.
+final serialization. The exporter writes shaped text, solid fills and basic outlines as PDF vectors.
+Unsupported artwork, including complex fills, pictures, effects and groups, uses raster layers in
+slide stacking order. A raster fallback carries a selectable text overlay where applicable. With
+`textLayer: false`, supported slide text draws as glyph outlines and raster artwork has no overlay.
 
 Only the shared `write` feature is enabled, with default features disabled. Krilla retains
 its raster-image and simple-text features, including notes/footer shaping. PDF embedding is
@@ -30,5 +31,3 @@ Run `cargo test -p lantern-deck-pdf` for export contracts and `cargo xtask ci` f
 gates. PDF contract tests also run with `wasm-bindgen-test-runner` on
 `wasm32-unknown-unknown`. The `pdf-deps` gate verifies the two writer source pins,
 retained Krilla image/text features and the development-only parser boundary.
-
-This migration does not add vector slide artwork or change text-shaping/ToUnicode policy.

@@ -85,6 +85,15 @@ pub fn place_slide_with(pres: &Presentation, index: usize, opts: &crate::RenderO
     out
 }
 
+/// Place one top-level shape (including a group's children) with its slide's field values.
+/// The caller supplies the shape's owner context, which may be the master or layout.
+pub fn place_export_shape(ctx: &Ctx, index: usize, shape: &Shape, opts: &crate::RenderOpts) -> Placed {
+    let fields = crate::Renderer::fields(ctx.pres, index, opts);
+    let mut out = Placed::default();
+    place(&mut out, ctx, &fields, shape, Affine::IDENTITY, 0, None, false);
+    out
+}
+
 /// The header, date, footer and page-number text of a notes or handout `master`, laid out in its
 /// placeholders (master points) with their own formatting and wrapping, for page `n`. The page
 /// number placeholder shows `n` in its first run's formatting.

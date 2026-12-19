@@ -81,7 +81,7 @@ fn cancelling_parallel_render_leaves_later_jobs_unstarted() {
         &|_| {
             check_cancelled(&is_cancelled)?;
             started.fetch_add(1, Ordering::Relaxed);
-            Ok(RenderedSlide { back: Default::default(), front: None, texts: Vec::new(), links: Vec::new() })
+            Ok(RenderedSlide::default())
         },
         &mut |slides| {
             slides.next().unwrap()?;
@@ -386,6 +386,81 @@ fn page_text(bytes: &[u8], index: usize) -> String {
     extracted
 }
 
+#[test]
+fn audit_401_slide_fixture_exports_extractable_vector_text_in_less_space() {
+    use hayro_syntax::object::{Dict, Number};
+    use lantern_deck_model::LayoutType;
+    use lantern_deck_model::defaults::{layout_of_kind, new_presentation, new_slide};
+
+    // Rebuild the audit's big.ldeck: one empty title slide, then 400 Title and Content slides.
+    // The audit fixture and its baseline PDF live outside the checkout.
+    let mut p = new_presentation(None);
+    let layout = layout_of_kind(&p, LayoutType::TitleAndContent).unwrap();
+    for n in 0..400 {
+        let mut slide = new_slide(&mut p, layout).unwrap();
+        slide.shapes[0].text = Some(TextBody::from_text(&format!("S{n}")));
+        slide.shapes[1].text = Some(TextBody::from_text("line a\nline b"));
+        p.slides.push(Arc::new(slide));
+    }
+
+    let bytes = export(&p, &PdfOptions::default()).unwrap();
+    let pdf = hayro_syntax::Pdf::new(bytes.clone()).unwrap();
+    assert_eq!(pdf.pages().len(), 401);
+    assert!(bytes.len() < 11_077_490 / 2, "vector PDF was {} bytes against the audit's 11,077,490-byte raster PDF", bytes.len());
+    for page in pdf.pages().iter() {
+        let resources = page.raw().get::<Dict>(b"Resources").unwrap();
+        assert!(resources.get::<Dict>(b"XObject").is_none_or(|d| d.is_empty()), "simple slide has raster artwork");
+        if let Some(states) = resources.get::<Dict>(b"ExtGState") {
+            assert!(
+                states.keys().all(|key| {
+                    states.get::<Dict>(key).and_then(|d| d.get::<Number>(b"ca")).is_none_or(|alpha| alpha.as_f64() > 0.0)
+                }),
+                "simple slide has invisible text"
+            );
+        }
+    }
+    for n in [1, 200, 400] {
+        assert_eq!(page_text(&bytes, n), format!("S{}line aline b", n - 1));
+    }
+}
+
+#[test]
+fn vector_fills_and_strokes_keep_their_order_between_raster_shapes() {
+    use hayro_syntax::content::ops::TypedInstruction;
+    use lantern_deck_model::{ColorRef, Fill, Geom, Line, Rgba, Shape, ShapeId, Xfrm};
+
+    let mut p = deck(1);
+    let base = |id, x| Shape {
+        id: ShapeId(id),
+        xfrm: Some(Xfrm::new(x, 20.0, 120.0, 100.0)),
+        geom: Geom::preset("ellipse"),
+        ..Default::default()
+    };
+    let red = ColorRef::rgb(Rgba::rgb(200, 10, 10));
+    // A master shape goes behind the slide shapes. Interleave two unsupported paints with a
+    // vector outline so batching the raster shapes would change the visible stacking order.
+    Arc::make_mut(&mut p.masters[0]).shapes.push(Shape { fill: Some(Fill::solid(red.clone())), ..base(9000, 20.0) });
+    Arc::make_mut(&mut p.slides[0]).shapes = vec![
+        Shape { fill: Some(Fill::Background), ..base(9001, 40.0) },
+        Shape { line: Some(Line::solid(red, 3.0)), ..base(9002, 60.0) },
+        Shape { fill: Some(Fill::Background), ..base(9003, 80.0) },
+    ];
+    let pdf = hayro_syntax::Pdf::new(export(&p, &opts(PageLayout::Slides)).unwrap()).unwrap();
+    let mut ops = pdf.pages()[0].typed_operations();
+    let mut paint = Vec::new();
+    while let Some(op) = ops.next() {
+        match op {
+            TypedInstruction::FillPathNonZero(_) | TypedInstruction::FillPathNonZeroCompatibility(_) | TypedInstruction::FillPathEvenOdd(_) => {
+                paint.push("fill")
+            }
+            TypedInstruction::StrokePath(_) | TypedInstruction::CloseAndStrokePath(_) => paint.push("stroke"),
+            TypedInstruction::XObject(_) => paint.push("image"),
+            _ => {}
+        }
+    }
+    assert_eq!(paint, ["fill", "fill", "image", "stroke", "image"]);
+}
+
 fn ubuntu_runs(runs: Vec<lantern_deck_model::text::Run>) -> TextBody {
     let paragraph = lantern_deck_model::text::Paragraph { runs, ..Default::default() };
     let mut body = TextBody { paragraphs: vec![paragraph], ..Default::default() };
@@ -584,12 +659,13 @@ fn master_text_wraps_and_keeps_mixed_formatting() {
     assert!(export(&p, &PdfOptions { layout: PageLayout::Notes, ..Default::default() }).unwrap().starts_with(b"%PDF"));
 }
 
-/// Slides that share their layout store their backdrop raster once in the exported PDF, over which
-/// each slide's own shapes draw as their own raster (#845).
+/// Slides that share a complex backdrop store it once. Raster fallbacks keep their own pixels
+/// over that backdrop while supported text remains vector artwork (#845).
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
-    use lantern_deck_model::{Shape, ShapeId, Xfrm};
+    use lantern_deck_model::style::{Gradient, GradientShape, GradientStop};
+    use lantern_deck_model::{Background, ColorRef, Fill, Rgba, Shape, ShapeId, Xfrm};
     use hayro_syntax::object::{Dict, Number, Stream};
 
     /// The image XObjects the export stores, one entry per distinct object: the pages that draw
@@ -623,12 +699,29 @@ fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
 
     // The raster scale the exporter uses for one slide per page.
     let scale = |p: &Presentation| (p.slide_size.width / 72.0 * opts(PageLayout::Slides).dpi) / p.slide_size.width;
+    let gradient = |a, b| Fill::Gradient(Gradient {
+        stops: vec![GradientStop { pos: 0.0, color: ColorRef::rgb(a) }, GradientStop { pos: 1.0, color: ColorRef::rgb(b) }],
+        shape: GradientShape::Linear { angle: 0.0, scaled: false },
+        flip: None,
+        rotate_with_shape: true,
+        tile: [0.0; 4],
+    });
+    let background = |c| Background::Fill { fill: gradient(c, Rgba::WHITE) };
+    let blue = Rgba::rgb(20, 90, 160);
+    let fallback = |n: usize| Shape {
+        id: ShapeId(9002),
+        xfrm: Some(Xfrm::new(30.0, 30.0, 390.0 + 3.0 * n as f64, 300.0)),
+        fill: Some(gradient(Rgba::rgb(200, 30, 30).with_alpha(120), Rgba::rgb(20, 10, 10))),
+        ..Default::default()
+    };
 
     // Three slides without shapes: every page is pure backdrop and shares one raster, which is
     // exactly what the renderer draws.
     let mut p = deck(3);
     for slide in &mut p.slides {
-        Arc::make_mut(slide).shapes.clear();
+        let slide = Arc::make_mut(slide);
+        slide.shapes.clear();
+        slide.background = Some(background(blue));
     }
     let stored = images(&p);
     assert_eq!(stored.len(), 1, "all three pages must share one backdrop raster");
@@ -641,24 +734,27 @@ fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
     let want: Vec<u8> = expect.pixels.as_chunks::<4>().0.iter().flat_map(|px| px[..3].iter().copied()).collect();
     assert_eq!(rgb, want, "the shared raster is exactly what the renderer draws");
 
-    // Slides with different text still share the backdrop: one raster on every page plus one per
-    // slide's own shapes.
-    let stored = images(&deck(3));
+    // Slides with different text and gradients still share the backdrop. Only the gradient
+    // on each page adds a content raster.
+    let mut p = deck(3);
+    for (n, slide) in p.slides.iter_mut().enumerate() {
+        let slide = Arc::make_mut(slide);
+        slide.background = Some(background(blue));
+        slide.shapes.push(fallback(n));
+    }
+    let stored = images(&p);
     assert_eq!(stored.len(), 4, "one shared backdrop plus three content rasters");
     assert_eq!(stored.iter().filter(|(pages, ..)| pages.len() == 3).count(), 1, "the backdrop is the only raster every page draws");
 
     // A slide's own shapes draw over the shared backdrop as a second raster, stored as straight
     // RGBA (color channel plus alpha mask), never the renderer's premultiplied pixels.
     let mut p = deck(1);
-    Arc::make_mut(&mut p.slides[0]).shapes.push(Shape {
-        id: ShapeId(9002),
-        xfrm: Some(Xfrm::new(20.0, 20.0, 400.0, 300.0)),
-        fill: Some(lantern_deck_model::Fill::solid(lantern_deck_model::ColorRef::rgb(lantern_deck_model::Rgba::rgb(200, 30, 30)))),
-        ..Default::default()
-    });
+    let slide = Arc::make_mut(&mut p.slides[0]);
+    slide.shapes = vec![fallback(0)];
+    slide.background = Some(background(blue));
     let stored = images(&p);
     assert_eq!(stored.len(), 2, "shared backdrop plus the slide's content");
-    let (_, filters, rgb, alpha, _) = stored.into_iter().find(|(_, _, _, alpha, _)| alpha.is_some()).expect("content raster");
+    let (_, filters, rgb, alpha, size) = stored.into_iter().find(|(_, _, _, alpha, _)| alpha.is_some()).expect("content raster");
     assert_eq!(filters, [hayro_syntax::Filter::FlateDecode]);
     let expect = lantern_deck_render::render_slide_part(
         &p,
@@ -680,8 +776,22 @@ fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
             px[..3].copy_from_slice(&b[..3]);
         }
     }
-    let want_rgb: Vec<u8> = straight.as_chunks::<4>().0.iter().flat_map(|px| px[..3].iter().copied()).collect();
-    let want_alpha: Vec<u8> = straight.as_chunks::<4>().0.iter().map(|px| px[3]).collect();
+    // Find the reference coverage independently, then include one clear interpolation pixel.
+    let (w, h) = (expect.width as usize, expect.height as usize);
+    let pixels = straight.as_chunks::<4>().0;
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for (i, _) in pixels.iter().enumerate().filter(|(_, p)| p[3] > 0) {
+        x0 = x0.min(i % w);
+        y0 = y0.min(i / w);
+        x1 = x1.max(i % w + 1);
+        y1 = y1.max(i / w + 1);
+    }
+    let (x0, y0, x1, y1) = (x0 - 1, y0 - 1, x1 + 1, y1 + 1);
+    assert_eq!(size, ((x1 - x0) as u32, (y1 - y0) as u32));
+    assert!(x1 - x0 < w && y1 - y0 < h);
+    let crop = pixels.chunks_exact(w).skip(y0).take(y1 - y0).flat_map(|row| &row[x0..x1]);
+    let want_rgb: Vec<u8> = crop.clone().flat_map(|px| px[..3].iter().copied()).collect();
+    let want_alpha: Vec<u8> = crop.map(|px| px[3]).collect();
     assert_eq!(rgb, want_rgb, "content colors are straight, not premultiplied");
     assert_eq!(alpha, Some(want_alpha), "content alpha keeps the shape's coverage");
 
@@ -691,8 +801,8 @@ fn slides_share_one_backdrop_raster_and_keep_their_pixels() {
     for (i, slide) in p.slides.iter_mut().enumerate() {
         let s = Arc::make_mut(slide);
         s.shapes.clear();
-        let c = if i % 2 == 0 { lantern_deck_model::Rgba::rgb(20, 90, 160) } else { lantern_deck_model::Rgba::rgb(230, 230, 210) };
-        s.background = Some(lantern_deck_model::Background::Fill { fill: lantern_deck_model::Fill::solid(lantern_deck_model::ColorRef::rgb(c)) });
+        let c = if i % 2 == 0 { blue } else { Rgba::rgb(230, 230, 210) };
+        s.background = Some(background(c));
     }
     let stored = images(&p);
     assert_eq!(stored.iter().map(|(pages, ..)| pages.clone()).collect::<Vec<_>>(), [vec![0, 2], vec![1, 3]]);

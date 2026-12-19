@@ -119,6 +119,24 @@ pub fn render_slide_part(pres: &Presentation, index: usize, part: SlidePart, opt
     }
 }
 
+/// Render the slide background alone, or one top-level shape over transparency. The shape's
+/// owner context preserves master/layout inheritance, while the slide supplies fields and
+/// background paint. The canvas keeps the same pixel grid as a full slide render.
+pub fn render_export_layer(pres: &Presentation, index: usize, item: Option<(&Ctx, &Shape)>, opts: &RenderOpts) -> Image {
+    let Some(slide) = pres.slides.get(index) else { return Image::default() };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        RENDERER.with(|r| r.borrow_mut().export_layer(pres, slide, index, item, opts))
+    })) {
+        Ok(img) => img,
+        Err(_) => {
+            log::error!("rendering an export layer of slide {index} panicked; showing nothing");
+            note_panic();
+            RENDERER.with(|r| *r.borrow_mut() = Renderer::default());
+            Image::default()
+        }
+    }
+}
+
 /// Render a frame between slides `old` and `new` (indices into `pres.slides`), e.g. of Morph: the
 /// backdrop (background, master and layout graphics) of `old` cross-fading into that of `new` by
 /// `mix` (0..1), then `shapes` in order, each resolved against the slide it comes from (`true`:
