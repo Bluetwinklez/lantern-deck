@@ -33,9 +33,18 @@ struct PageStyle {
 
 /// Import an `.odp` archive into a [`Presentation`].
 pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
+    import_cancellable(bytes, &|| false)
+}
+
+pub fn import_cancellable(bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<Presentation, OdpError> {
+    let check = || {
+        if cancelled() { Err(OdpError::Io(std::io::Error::from(std::io::ErrorKind::Interrupted).to_string())) } else { Ok(()) }
+    };
+    check()?;
     let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| OdpError::Zip(e.to_string()))?;
     let mut budget = MAX_TOTAL_BYTES;
     let content_bytes = read_zip_limited(&mut z, "content.xml", MAX_XML_BYTES, &mut budget)?;
+    check()?;
     let content = parse_xml(&content_bytes)?;
     let styles_xml = read_zip_limited(&mut z, "styles.xml", MAX_XML_BYTES, &mut budget).ok().and_then(|b| parse_xml(&b).ok());
 
@@ -67,6 +76,7 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
     let mut layouts = HashMap::new();
     // The ownership hint also preserves layouts that aren't used by any slide.
     for (name, def) in ordered_defs {
+        check()?;
         if let Some(&master) = def.attr("lantern:master-page-name").and_then(|n| masters.get(n)) {
             layouts.entry((master, name)).or_insert_with(|| import_layout(&mut pres, master, def, &styles));
         }
@@ -75,6 +85,7 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
     if let Some(body) = content.child("office:body").and_then(|b| b.child("office:presentation")) {
         let mut slide_ids = HashMap::new();
         for page in body.elems().filter(|e| e.name == "draw:page").take(MAX_SLIDES) {
+            check()?;
             let master = page.attr("draw:master-page-name").and_then(|name| masters.get(name)).copied().unwrap_or(0);
             let layout = page.attr("presentation:presentation-page-layout-name")
                 .and_then(|name| layout_defs.get(name).map(|def| (name, *def)))
@@ -102,6 +113,7 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, OdpError> {
     }
     pres.slides = slides;
     pres.fix_next_id();
+    check()?;
     Ok(pres)
 }
 

@@ -7,24 +7,76 @@
 
 use crate::i18n::{Message, tr_format};
 
+pub const MAX_FILE_SIZE: u64 = 2 << 30;
+
 /// The bytes of the file at `path`, inside the automation read root when there is one.
-#[cfg(not(target_arch = "wasm32"))]
 pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
-    crate::file_access::check_read(path)?;
-    let meta = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
-    if !meta.is_file() {
-        return Err(tr_format(Message::ValueNotARegularFile, &[&path]));
-    }
-    const MAX_FILE_SIZE: u64 = 2 << 30; // 2 GiB
-    if meta.len() > MAX_FILE_SIZE {
-        return Err(tr_format(Message::ValueFileSizeValueExceedsGiBLimit, &[&path, &meta.len()]));
-    }
-    std::fs::read(path).map_err(|e| format!("{path}: {e}"))
+    read_file_capped(path, MAX_FILE_SIZE)
 }
 
-#[cfg(target_arch = "wasm32")]
-pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
-    Err(tr_format(Message::ValueFilesAreOpenedThroughTheBrowserOn, &[&path]))
+pub fn read_file_capped(path: &str, limit: u64) -> Result<Vec<u8>, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return read_file_cancellable(path, limit, &|| false);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = limit;
+        Err(tr_format(Message::ValueFilesAreOpenedThroughTheBrowserOn, &[&path]))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_file_cancellable(path: &str, limit: u64, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+    crate::file_access::check_read(path)?;
+    read_local_file(path.as_ref(), limit, cancelled).map_err(|e| match e.kind() {
+        std::io::ErrorKind::InvalidData => tr_format(Message::ValueNotARegularFile, &[&path]),
+        std::io::ErrorKind::FileTooLarge if limit == MAX_FILE_SIZE => {
+            tr_format(Message::ValueFileSizeValueExceedsGiBLimit, &[&path, &e.get_ref().map(ToString::to_string).unwrap_or_default()])
+        }
+        std::io::ErrorKind::FileTooLarge => format!("{path}: {} ({limit})", std::io::Error::from(e.kind())),
+        _ => format!("{path}: {e}"),
+    })
+}
+
+/// Read a regular local file, also enforcing the limit if it grows after the metadata check.
+pub(crate) fn read_local_file(path: &std::path::Path, limit: u64, cancelled: &dyn Fn() -> bool) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind, Read};
+
+    let check = |meta: std::fs::Metadata| {
+        if !meta.is_file() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        if meta.len() > limit {
+            return Err(too_large(meta.len()));
+        }
+        Ok(())
+    };
+    check(std::fs::metadata(path)?)?;
+    let file = std::fs::File::open(path)?;
+    check(file.metadata()?)?;
+    let mut reader = file.take(limit.saturating_add(1));
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 64 * 1024];
+    loop {
+        if cancelled() {
+            return Err(Error::from(ErrorKind::Interrupted));
+        }
+        let n = match reader.read(&mut chunk) {
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            result => result?,
+        };
+        if n == 0 {
+            return Ok(bytes);
+        }
+        let size = bytes.len() as u64 + n as u64;
+        if size > limit {
+            return Err(too_large(size));
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+    }
+}
+
+fn too_large(size: u64) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::FileTooLarge, size.to_string())
 }
 
 /// Write `bytes` to the file at `path`, inside the automation write root when there is one.
@@ -34,13 +86,23 @@ pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
 /// `path` is.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
-    write_file_inner(path, bytes, true)
+    write_file_inner(path, bytes, true, &|| false)
 }
 
 /// Publish a completed file only if its destination is still free.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file_new(path: &str, bytes: &[u8]) -> Result<(), String> {
-    write_file_inner(path, bytes, false)
+    write_file_inner(path, bytes, false, &|| false)
+}
+
+pub(crate) fn write_file_cancellable(path: &str, bytes: &[u8], replace: bool, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return write_file_inner(path, bytes, replace, cancelled);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (replace, cancelled);
+        write_file(path, bytes)
+    }
 }
 
 /// Make `bytes` appear at `target` only if nothing is there yet. `tmp` is the finished temporary
@@ -77,12 +139,16 @@ fn publish_new(
     }
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), String> {
+fn write_file_inner(path: &str, bytes: &[u8], replace: bool, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
     use std::io::Write;
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     crate::file_access::check_write(path)?;
     let err = |e: std::io::Error| format!("{path}: {e}");
+    let check = || {
+        if cancelled() { Err(std::io::Error::from(std::io::ErrorKind::Interrupted)) } else { Ok(()) }
+    };
+    check().map_err(err)?;
 
     let target_path = if replace { std::fs::canonicalize(path).unwrap_or_else(|_| path.into()) } else { path.into() };
     let existing_perms = if replace { std::fs::metadata(&target_path).ok().map(|m| m.permissions()) } else { None };
@@ -107,14 +173,20 @@ fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), Strin
             Err(e) => return Err(err(e)),
         }
     };
-    let written = file.write_all(bytes).and_then(|()| {
+    let written = (|| {
+        for chunk in bytes.chunks(1024 * 1024) {
+            check()?;
+            file.write_all(chunk)?;
+        }
+        check()?;
         if let Some(perms) = existing_perms {
             file.set_permissions(perms)?;
         }
         file.sync_all()
-    });
+    })();
     drop(file);
     let result = written.and_then(|()| {
+        check()?;
         if replace {
             std::fs::rename(&tmp, &target_path)
         } else {
@@ -168,6 +240,44 @@ pub fn file_len(_path: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capped_reads_accept_the_limit_and_can_stop_between_chunks() {
+        let path = std::env::temp_dir().join(format!("lantern-deck-read-cap-{}", std::process::id()));
+        let name = path.to_str().unwrap();
+        let bytes = vec![7; 128 * 1024];
+        std::fs::write(&path, &bytes).unwrap();
+        let limit = bytes.len() as u64;
+        assert_eq!(read_file_capped(name, limit).unwrap(), bytes);
+        assert!(read_file_capped(name, limit - 1).is_err());
+
+        let calls = std::cell::Cell::new(0);
+        let result = read_file_cancellable(name, limit, &|| {
+            calls.set(calls.get() + 1);
+            calls.get() >= 2
+        });
+        assert!(result.is_err());
+        assert_eq!(calls.get(), 2);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cancelling_a_write_leaves_the_destination_and_removes_the_temp_file() {
+        let dir = std::env::temp_dir().join(format!("lantern-deck-write-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("result");
+        std::fs::write(&path, b"previous").unwrap();
+        let calls = std::cell::Cell::new(0);
+        let result = write_file_cancellable(path.to_str().unwrap(), b"replacement", true, &|| {
+            calls.set(calls.get() + 1);
+            calls.get() >= 4
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"previous");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     #[test]
     fn read_file_rejects_directory() {

@@ -21,49 +21,71 @@ fn album_item_label(v: &Value) -> String {
     }
 }
 
-fn pick_album_picture(app: &mut SlideApp) -> Option<Value> {
-    let path = if let Some(pick) = app.services.pick_open.as_mut() {
-        pick("picture")
-    } else {
+const MAX_ALBUM_PICTURE_BYTES: u64 = 32 << 20;
+
+fn add_album_picture(app: &mut SlideApp, dialog: &mut Dialog) {
+    let Some(pick) = app.services.pick_open.as_mut() else {
         app.set_status(tr(Message::AlbumPictureInputHint));
-        None
+        return;
     };
-    let path = path?;
-    let loaded = if let Some(read) = app.services.read.as_ref() {
-        match read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                app.set_status(e);
-                return None;
+    let Some(path) = pick("picture") else { return };
+    #[cfg(not(target_arch = "wasm32"))]
+    if app.services.worker_read.is_some() {
+        let id = app.next_file_id.to_string();
+        app.next_file_id = app.next_file_id.wrapping_add(1).max(1);
+        let request = id.clone();
+        if app.start_picked_read(path, MAX_ALBUM_PICTURE_BYTES, move |app, path, bytes| {
+            if let Some(mut dialog) = app.dialog.take() {
+                if dialog.id == "photoAlbum" && dialog.fields.get("pictureRead") == Some(&request) {
+                    dialog.fields.remove("pictureRead");
+                    insert_album_picture(app, &mut dialog, &path, &bytes);
+                }
+                app.dialog = Some(dialog);
             }
+        }) {
+            dialog.fields.insert("pictureRead".into(), id);
         }
+        return;
+    }
+    let result = if let Some(read) = &app.services.read {
+        read(&path)
     } else {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            match std::fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    app.set_status(format!("{path}: {e}"));
-                    return None;
-                }
-            }
+            lantern_deck_engine::io::read_file_capped(&path, MAX_ALBUM_PICTURE_BYTES)
         }
         #[cfg(target_arch = "wasm32")]
         {
             app.set_status(tr(Message::WebAlbumPictureHint));
-            return None;
+            return;
         }
     };
+    match result {
+        Ok(bytes) => insert_album_picture(app, dialog, &path, &bytes),
+        Err(e) => app.set_status(e),
+    }
+}
+
+fn insert_album_picture(app: &mut SlideApp, dialog: &mut Dialog, path: &str, loaded: &[u8]) {
     if loaded.is_empty() {
         app.set_status(tr(Message::ThatFileIsEmpty));
-        return None;
+        return;
     }
-    if loaded.len() > 32 * 1024 * 1024 {
+    if loaded.len() as u64 > MAX_ALBUM_PICTURE_BYTES {
         app.set_status(tr(Message::ThatPictureIsLargerThan32Mb));
-        return None;
+        return;
     }
-    let name = std::path::Path::new(&path).file_name().and_then(std::ffi::OsStr::to_str).filter(|s| !s.is_empty()).unwrap_or("picture").to_string();
-    Some(json!({"name": name, "data": lantern_deck_engine::cmd::base64_encode(&loaded)}))
+    let name = std::path::Path::new(path).file_name().and_then(std::ffi::OsStr::to_str).filter(|s| !s.is_empty()).unwrap_or("picture");
+    match album_items(dialog) {
+        Some(mut list) if list.len() < 48 => {
+            list.push(json!({"name": name, "data": lantern_deck_engine::cmd::base64_encode(loaded)}));
+            let next = list.len().saturating_sub(1);
+            store_album_items(dialog, &list);
+            dialog.fields.insert("sel".into(), next.to_string());
+        }
+        Some(_) => app.set_status(tr(Message::AlbumLimit)),
+        None => app.set_status(tr(Message::ThePictureListIsInvalid)),
+    }
 }
 
 /// Draw an accessible album combo box, preserving its current/default selection and storing a
@@ -172,19 +194,8 @@ pub(super) fn photo_album_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
         });
         d.fields.insert("sel".into(), sel.to_string());
         ui.horizontal(|ui| {
-            if ui.button(tr(Message::AddPictures)).clicked()
-                && let Some(item) = pick_album_picture(app)
-            {
-                match album_items(d) {
-                    Some(mut list) if list.len() < 48 => {
-                        list.push(item);
-                        let next = list.len().saturating_sub(1);
-                        store_album_items(d, &list);
-                        d.fields.insert("sel".into(), next.to_string());
-                    }
-                    Some(_) => app.set_status(tr(Message::AlbumLimit)),
-                    None => app.set_status(tr(Message::ThePictureListIsInvalid)),
-                }
+            if ui.button(tr(Message::AddPictures)).clicked() {
+                add_album_picture(app, d);
             }
             if ui.button(tr(Message::NewTextBox)).clicked() {
                 let text = d.get("boxText", tr(Message::TextBox));

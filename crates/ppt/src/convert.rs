@@ -86,7 +86,7 @@ struct Ctx<'a> {
     master_props: HashMap<(u32, u32), Props<'a>>,
 }
 
-pub fn convert<'a>(d: &Doc<'a>, pictures: &'a [u8]) -> Presentation {
+pub fn convert<'a>(d: &Doc<'a>, pictures: &'a [u8], cancelled: &dyn Fn() -> bool) -> Presentation {
     let atom = d.document_atom();
     let side =
         |v: Option<i32>, fallback: f64| v.map(|v| f64::from(v) / MU).filter(|v| v.is_finite() && *v >= 1.0 && *v <= 56.0 * 72.0).unwrap_or(fallback);
@@ -146,6 +146,9 @@ pub fn convert<'a>(d: &Doc<'a>, pictures: &'a [u8]) -> Presentation {
         }
     }
     for s in &d.slides {
+        if cancelled() {
+            break;
+        }
         if s.rec.kind != rt::SLIDE {
             continue;
         }

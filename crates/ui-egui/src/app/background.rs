@@ -33,6 +33,7 @@ impl AfterSave {
 }
 
 struct WriteJob {
+    cancel: crate::opening::JobCancel,
     rx: Receiver<Result<Value, String>>,
     uid: u64,
     revision: u64,
@@ -49,6 +50,12 @@ pub(crate) struct Background {
     enabled: bool,
     write: Option<WriteJob>,
     write_generation: u64,
+    #[cfg(not(target_arch = "wasm32"))]
+    picked_read: Option<PickedRead>,
+    #[cfg(not(target_arch = "wasm32"))]
+    spelling_job: Option<(SpellingKey, Receiver<SpellingOutput>)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    spelling_result: Option<(SpellingKey, SpellingOutput)>,
     close_after_write: bool,
     #[cfg(not(target_arch = "wasm32"))]
     startup: Option<Startup>,
@@ -68,6 +75,22 @@ pub(crate) struct Background {
     recent_probe: Option<RecentProbe>,
     #[cfg(not(target_arch = "wasm32"))]
     close_after_recovery: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+type SpellingKey = (u64, u64, u64, String);
+#[cfg(not(target_arch = "wasm32"))]
+type SpellingOutput = (Value, Value);
+
+#[cfg(not(target_arch = "wasm32"))]
+type ReadComplete = Box<dyn FnOnce(&mut SlideApp, String, Vec<u8>)>;
+
+#[cfg(not(target_arch = "wasm32"))]
+struct PickedRead {
+    path: String,
+    rx: Receiver<Result<Vec<u8>, String>>,
+    complete: ReadComplete,
+    _cancel: crate::opening::JobCancel,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -276,18 +299,17 @@ impl SlideApp {
             let (uid, revision, slide) = (st.uid, st.revision, st.selection.slide);
             let worker_path = path.clone();
             let worker_params = params.clone();
-            let rx = crate::opening::start_job("lantern-deck-write", move || {
+            let (rx, cancel) = crate::opening::start_cancellable_job("lantern-deck-write", move |cancelled| {
                 if export {
-                    file::export_snapshot(&doc, slide, &worker_params)
-                } else if template {
-                    file::save_template_snapshot(&doc, &worker_path)
+                    file::export_snapshot_cancellable(&doc, slide, &worker_params, cancelled)
                 } else {
-                    file::save_snapshot(&doc, &worker_path, &worker_params)
+                    let params = if template { json!({"format": "potx"}) } else { worker_params };
+                    file::save_snapshot_cancellable(&doc, &worker_path, &params, cancelled)
                 }.map_err(|e| e.to_string())
             })
             .map_err(|e| format!("Couldn't start writing {path}: {e}"))?;
             self.background.write_generation = self.background.write_generation.wrapping_add(1);
-            self.background.write = Some(WriteJob { rx, uid, revision, id: id.into(), path, params, after, preview, reply });
+            self.background.write = Some(WriteJob { rx, cancel, uid, revision, id: id.into(), path, params, after, preview, reply });
             Ok(())
         }
     }
@@ -434,12 +456,90 @@ impl SlideApp {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn start_picked_read(
+        &mut self,
+        path: String,
+        limit: u64,
+        complete: impl FnOnce(&mut SlideApp, String, Vec<u8>) + 'static,
+    ) -> bool {
+        if self.background.picked_read.is_some() {
+            self.set_status(std::io::Error::from(std::io::ErrorKind::WouldBlock).to_string());
+            return false;
+        }
+        let Some(read) = self.services.worker_read else { return false };
+        let source = path.clone();
+        match crate::opening::start_cancellable_job("lantern-deck-read", move |cancelled| read(&source, limit, cancelled)) {
+            Ok((rx, cancel)) => {
+                self.background.picked_read = Some(PickedRead { path, rx, complete: Box::new(complete), _cancel: cancel });
+                true
+            }
+            Err(e) => {
+                self.set_status(e.to_string());
+                false
+            }
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn poll_picked_read(&mut self) {
+        let Some(read) = &self.background.picked_read else { return };
+        let result = match read.rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe).to_string()),
+        };
+        let Some(read) = self.background.picked_read.take() else { return };
+        match result {
+            Ok(bytes) => (read.complete)(self, read.path, bytes),
+            Err(e) => self.set_status(e),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn background_spelling(&mut self, ctx: &egui::Context, ignored: &str) -> Option<(Value, Value)> {
+        let doc = self.session.active()?;
+        let key = (doc.uid, doc.revision, lantern_deck_engine::spell::user_generation(), ignored.to_owned());
+        if let Some((started, rx)) = self.background.spelling_job.take() {
+            match rx.try_recv() {
+                Ok(result) if started == key => self.background.spelling_result = Some((started, result)),
+                Err(TryRecvError::Empty) => self.background.spelling_job = Some((started, rx)),
+                _ => {}
+            }
+        }
+        if let Some((cached, result)) = &self.background.spelling_result
+            && *cached == key
+        {
+            return Some(result.clone());
+        }
+        if self.background.spelling_job.is_none() {
+            let snapshot = doc.doc.clone();
+            let params = json!({"ignore": ignored.lines().filter(|line| !line.is_empty()).collect::<Vec<_>>()});
+            let wake = ctx.clone();
+            let viewport = ctx.viewport_id();
+            let result = crate::opening::start_job_with_wake(
+                "lantern-deck-spelling",
+                move || {
+                    use lantern_deck_engine::cmd::review;
+                    (review::spelling_snapshot(&snapshot, &params), review::dictionary_info_snapshot(Some(&snapshot), &json!({})))
+                },
+                move || wake.request_repaint_of(viewport),
+            );
+            match result {
+                Ok(rx) => self.background.spelling_job = Some((key, rx)),
+                Err(_) => ctx.request_repaint_after(Duration::from_millis(100)),
+            }
+        }
+        None
+    }
+
     pub(super) fn wake_file_work(&self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         if self.background.startup.is_some()
             || !self.background.system_batches.is_empty()
             || self.background.checkpoint.is_some()
             || self.background.drop_read.is_some()
+            || self.background.picked_read.is_some()
             || !self.background.dropped.is_empty()
         {
             ctx.request_repaint_after(Duration::from_millis(100));
@@ -476,6 +576,12 @@ impl SlideApp {
                 ui.spinner();
                 ui.label(format!("{action} {name}…"));
             });
+            if ui.add_enabled(!job.cancel.is_cancelled(), egui::Button::new(tr(Message::OdpCancel))).clicked()
+                || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                || crate::framework::take_window_cancel(ctx)
+            {
+                job.cancel.cancel();
+            }
         });
     }
 }
@@ -486,6 +592,31 @@ mod tests {
 
     use super::*;
     use crate::{Services, Session};
+
+    #[test]
+    fn desktop_picker_passes_its_cap_to_the_worker() {
+        fn read(path: &str, cap: u64, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>, String> {
+            assert_eq!(std::thread::current().name(), Some("lantern-deck-read"));
+            assert_eq!((path, cap), ("picked.png", 32));
+            assert!(!cancelled());
+            Ok(b"picture".to_vec())
+        }
+
+        let services = Services { worker_read: Some(read), ..Default::default() };
+        let mut app = SlideApp::new(Session::new(), services);
+        let (tx, rx) = std::sync::mpsc::channel();
+        assert!(app.start_picked_read("picked.png".into(), 32, move |_, path, bytes| {
+            tx.send((path, bytes)).unwrap();
+        }));
+        for _ in 0..500 {
+            app.poll_picked_read();
+            if app.background.picked_read.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(rx.try_recv().unwrap(), ("picked.png".to_owned(), b"picture".to_vec()));
+    }
 
     #[test]
     fn background_template_picker_suggests_potx_and_saves_a_copy() {
@@ -556,9 +687,10 @@ impl SlideApp {
             return;
         }
         let path_buf = std::path::PathBuf::from(path);
-        let ctx = ctx.clone();
-        match crate::opening::start_job_with_wake("lantern-deck-recent", move || path_buf.is_file(), move || ctx.request_repaint()) {
+        let wake = ctx.clone();
+        match crate::opening::start_job_with_wake("lantern-deck-recent", move || path_buf.is_file(), move || wake.request_repaint()) {
             Ok(rx) => self.background.recent_probe = Some(RecentProbe { path: path.into(), accept: true, rx }),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => ctx.request_repaint_after(Duration::from_millis(100)),
             Err(_) => self.record_recent_probe(path.into(), true),
         }
     }

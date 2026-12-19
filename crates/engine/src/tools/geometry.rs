@@ -321,7 +321,7 @@ impl Session {
         })?;
         let vertex_kind = self.tool.vertex_kind.clone();
         if let Some(st) = self.active_mut() {
-            crate::push_undo(st, HistoryEntry { label: Message::Erase.english().into(), doc: before, selection: sel_before, vertex_kind });
+            crate::push_undo(st, HistoryEntry { label: Message::Erase.english().into(), doc: before, selection: sel_before, vertex_kind, reservation: None });
         }
         Ok(Value::Null)
     }

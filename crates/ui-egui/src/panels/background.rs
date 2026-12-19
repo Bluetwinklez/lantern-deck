@@ -35,12 +35,7 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
                     run(app, "design.background", json!({"gradient": crate::fillui::gradient_json(&g)}));
                 }
                 "picture" => {
-                    if let Some(pick) = app.services.pick_open.as_mut()
-                        && let Some(path) = pick("picture")
-                        && let Some(Ok(bytes)) = app.services.read.as_ref().map(|r| r(&path))
-                    {
-                        let _ = app.run("design.background", json!({"picture": lantern_deck_engine::cmd::base64_encode(&bytes)}));
-                    }
+                    app.pick_picture_fill("design.background");
                 }
                 "pattern" => run(app, "design.background", json!({"pattern": {"preset": "pct20", "fg": "accent1", "bg": "bg1"}})),
                 _ => run(app, "design.background", json!({"reset": true})),
@@ -78,12 +73,8 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
             }
         }
         Some(Fill::Picture(pf)) => {
-            if ui.button(tr(Message::InsertPictureFromFile)).clicked()
-                && let Some(pick) = app.services.pick_open.as_mut()
-                && let Some(path) = pick("picture")
-                && let Some(Ok(bytes)) = app.services.read.as_ref().map(|r| r(&path))
-            {
-                let _ = app.run("design.background", json!({"picture": lantern_deck_engine::cmd::base64_encode(&bytes)}));
+            if ui.button(tr(Message::InsertPictureFromFile)).clicked() {
+                app.pick_picture_fill("design.background");
             }
             picture_background_options(app, ui, pf);
         }

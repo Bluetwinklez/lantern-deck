@@ -87,6 +87,7 @@ impl IdeaThumbs {
                 move || wake_ctx.request_repaint_of(viewport),
             ) {
                 Ok(rx) => self.work = Some((key, rx)),
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => ctx.request_repaint_after(Duration::from_millis(100)),
                 Err(err) => {
                     log::warn!("cannot start Design Ideas worker: {err}");
                     self.ready = Some((key, Ideas { has_layouts: false, thumbs: Vec::new() }));

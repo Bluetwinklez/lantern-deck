@@ -655,6 +655,38 @@ fn by_files() -> &'static Mutex<HashMap<PathBuf, Arc<Dictionary>>> {
     M.get_or_init(Default::default)
 }
 
+const MAX_AFFIX_BYTES: u64 = 4 << 20;
+const MAX_DICTIONARY_BYTES: u64 = 32 << 20;
+const MAX_USER_DICTIONARY_BYTES: u64 = 4 << 20;
+
+fn read_dictionary(path: &std::path::Path, limit: u64) -> Option<Vec<u8>> {
+    crate::io::read_local_file(path, limit, &|| false).ok()
+}
+
+/// Check whether a language has a usable dictionary without loading the dictionary on this thread.
+pub fn dictionary_available(lang: &str) -> bool {
+    if let Ok(cache) = cache().lock()
+        && let Some(dictionary) = cache.get(lang)
+    {
+        return dictionary.is_some();
+    }
+    static AVAILABLE: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    let availability = AVAILABLE.get_or_init(Default::default);
+    if let Ok(cache) = availability.lock()
+        && let Some(available) = cache.get(lang)
+    {
+        return *available;
+    }
+    let within = |path, limit| std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() <= limit);
+    let available = find_in(&search_dirs(), lang).is_some_and(|(aff, dic)| within(aff, MAX_AFFIX_BYTES) && within(dic, MAX_DICTIONARY_BYTES));
+    if let Ok(mut cache) = availability.lock()
+        && cache.len() < MAX_CACHED_LANGS
+    {
+        cache.insert(lang.to_owned(), available);
+    }
+    available
+}
+
 /// The dictionary for `lang` (a BCP-47 tag such as `en-US`), loaded once per process.
 pub fn dictionary(lang: &str) -> Option<Arc<Dictionary>> {
     let cache = cache();
@@ -671,7 +703,7 @@ pub fn dictionary(lang: &str) -> Option<Arc<Dictionary>> {
         {
             return Some(dict.clone());
         }
-        let (bytes_a, bytes_d) = (std::fs::read(&a).ok()?, std::fs::read(d).ok()?);
+        let (bytes_a, bytes_d) = (read_dictionary(&a, MAX_AFFIX_BYTES)?, read_dictionary(&d, MAX_DICTIONARY_BYTES)?);
         let dict = Arc::new(Dictionary::parse(&bytes_a, &bytes_d));
         // A concurrent loader of the same files may have inserted first: share its copy.
         if let Ok(mut m) = by_files().lock() {
@@ -743,7 +775,7 @@ pub fn user_generation() -> u64 {
 fn with_user<T>(f: impl FnOnce(&HashSet<String>) -> T) -> Option<T> {
     let mut u = user_state().lock().ok()?;
     if u.words.is_none() {
-        let text = user_dictionary_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        let text = user_dictionary_path().and_then(|p| read_dictionary(&p, MAX_USER_DICTIONARY_BYTES)).and_then(|b| String::from_utf8(b).ok()).unwrap_or_default();
         u.words = Some(text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(str::to_string).collect());
     }
     u.words.as_ref().map(f)
@@ -765,9 +797,20 @@ pub fn add_user_word(word: &str) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
+    let mut state = user_state().lock().ok();
+    if state.as_ref().and_then(|u| u.words.as_ref()).is_some_and(|words| words.contains(word)) {
+        return Ok(());
+    }
+    if std::fs::metadata(&path).is_ok_and(|meta| !meta.is_file()) {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+    let len = f.metadata()?.len();
+    if len.saturating_add(word.len() as u64).saturating_add(1) > MAX_USER_DICTIONARY_BYTES {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
     writeln!(f, "{word}")?;
-    if let Ok(mut u) = user_state().lock() {
+    if let Some(u) = state.as_mut() {
         if let Some(w) = u.words.as_mut() {
             w.insert(word.to_string());
         }
@@ -967,6 +1010,18 @@ SFX D Y 1\nSFX D 0 ed/S .\n";
         for w in ["slidez", "makeing", "citys", "unslide", "Nasa", "nasa", "foo", "teh"] {
             assert!(!d.check(w), "{w}");
         }
+    }
+
+    #[test]
+    fn oversized_dictionary_is_refused_before_parsing() {
+        let path = std::env::temp_dir().join(format!("lantern-deck-dict-cap-{}.dic", std::process::id()));
+        let file = std::fs::File::create(&path).unwrap();
+        file.set_len(MAX_DICTIONARY_BYTES + 1).unwrap();
+        drop(file);
+        assert!(read_dictionary(&path, MAX_DICTIONARY_BYTES).is_none());
+        std::fs::write(&path, b"1\nword\n").unwrap();
+        assert_eq!(read_dictionary(&path, MAX_DICTIONARY_BYTES).as_deref(), Some(b"1\nword\n".as_slice()));
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

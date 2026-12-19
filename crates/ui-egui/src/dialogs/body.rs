@@ -1020,10 +1020,26 @@ fn dlg_paste_special(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     // Words skipped with Ignore All while the dialog is open, one per line.
     let ignored = d.get("ignore", "");
-    let ignore: Vec<&str> = ignored.lines().filter(|l| !l.is_empty()).collect();
-    let v = app.session.execute("review.spelling", &json!({"ignore": ignore})).unwrap_or_default();
-    let list = v.as_array().cloned().unwrap_or_default();
-    let info = app.session.execute("review.dictionary", &json!({})).unwrap_or_default();
+    let check = |app: &mut SlideApp| {
+        let ignore: Vec<&str> = ignored.lines().filter(|l| !l.is_empty()).collect();
+        let list = app.session.execute("review.spelling", &json!({"ignore": ignore})).unwrap_or_default();
+        let info = app.session.execute("review.dictionary", &json!({})).unwrap_or_default();
+        (list, info)
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let result = if app.background_enabled() && app.session.active().is_some() {
+        app.background_spelling(ui.ctx(), &ignored)
+    } else {
+        Some(check(app))
+    };
+    #[cfg(target_arch = "wasm32")]
+    let result = Some(check(app));
+    let Some((list, info)) = result else {
+        ui.spinner();
+        let (ok, cancel) = buttons(ui, tr(Message::Close));
+        return ok || cancel;
+    };
+    let list = list.as_array().map_or(&[][..], Vec::as_slice);
     let available = info.get("available").and_then(Value::as_bool).unwrap_or(false);
     match info.get("found").and_then(Value::as_str) {
         Some(f) if available => ui.label(egui::RichText::new(tr_format(Message::DictionaryName, &[&f.rsplit(['/', '\\']).next().unwrap_or(f)])).small().weak()),
@@ -1045,7 +1061,7 @@ fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     }
     let mut add_ignore = None;
     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
-        for item in &list {
+        for item in list {
             let w = item.get("word").and_then(Value::as_str).unwrap_or("");
             let slide = item.get("slide").cloned().unwrap_or_default();
             let shape = item.get("shape").cloned().unwrap_or_default();
@@ -1210,7 +1226,7 @@ fn dlg_language(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             // Native names are shown when the interface fonts can draw them; otherwise
             // the tag is the explicit fallback (egui 0.37 aborts on a missing glyph).
             let name = crate::squiggles::display_lang_name(ui.ctx(), &tag);
-            let installed = lantern_deck_engine::spell::dictionary(&tag).is_some();
+            let installed = lantern_deck_engine::spell::dictionary_available(&tag);
             let label = if installed { tr_format(Message::LanguageWithDictionary, &[&name]) } else { name };
             if ui.selectable_label(lang.eq_ignore_ascii_case(&tag), label).clicked() {
                 d.fields.insert("lang".into(), tag);

@@ -149,6 +149,11 @@ fn key_from(name: &str) -> Option<egui::Key> {
     })
 }
 
+fn resize_dimensions(p: &Value) -> Option<egui::Vec2> {
+    let axis = |key: &str, min| p.get(key).and_then(Value::as_f64).filter(|n| n.is_finite()).map(|n| n.clamp(min, 8192.0) as f32);
+    Some(egui::vec2(axis("width", 320.0)?, axis("height", 240.0)?))
+}
+
 fn f(p: &Value, k: &str) -> Option<f32> {
     p.get(k).and_then(Value::as_f64).map(|v| v as f32)
 }
@@ -345,8 +350,8 @@ pub fn handle(app: &mut SlideApp, ctx: &egui::Context, req: &ControlRequest) -> 
             }
         }
         "ui.resize" => {
-            let (Some(w), Some(h)) = (f(p, "width"), f(p, "height")) else { return err("missing width/height") };
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+            let Some(size) = resize_dimensions(p) else { return err("missing width/height") };
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
             ok(Value::Null)
         }
         "ui.focus" => {
@@ -495,6 +500,13 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn resize_limits_each_axis_before_converting_to_f32() {
+        assert_eq!(super::resize_dimensions(&serde_json::json!({"width": -1, "height": 1e100})), Some(egui::vec2(320.0, 8192.0)));
+        assert_eq!(super::resize_dimensions(&serde_json::json!({"width": 1280, "height": 720})), Some(egui::vec2(1280.0, 720.0)));
+        assert!(super::resize_dimensions(&serde_json::json!({"width": 800})).is_none());
+    }
 
     /// A path reply writes the PNG and returns no base64 text; an inline reply returns PNG
     /// bytes base64-encoded once. Both go through the same checked memory plan.

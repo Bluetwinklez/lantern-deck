@@ -286,6 +286,10 @@ pub(crate) fn timeline(doc: &Presentation, opts: &GifOptions, delay_cs: u16) -> 
 
 /// Render and encode the GIF.
 pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
+    encode_cancellable(doc, opts, &|| false)
+}
+
+pub(crate) fn encode_cancellable(doc: &Presentation, opts: &GifOptions, cancelled: &dyn Fn() -> bool) -> Result<GifOutput> {
     use image::codecs::gif::{GifEncoder, Repeat};
 
     let delay_cs = opts.delay_cs()?;
@@ -304,7 +308,7 @@ pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
         if opts.loop_forever {
             enc.set_repeat(Repeat::Infinite).map_err(enc_err)?;
         }
-        render_frames(doc, &timeline, (w, h), |slide, img, delay_cs| {
+        render_frames(doc, &timeline, (w, h), cancelled, |slide, img, delay_cs| {
             let buffer = image::RgbaImage::from_raw(w, h, on_white(img, w, h))
                 .ok_or_else(|| EngineError::Other(tr_format(Message::GIFExportSlideValueHasNoPixels, &[&slide])))?;
             let delay = image::Delay::from_numer_denom_ms(u32::from(delay_cs) * 10, 1);
@@ -322,26 +326,32 @@ pub(crate) fn render_frames(
     doc: &Presentation,
     timeline: &[SlideTiming],
     (w, h): (u32, u32),
+    cancelled: &dyn Fn() -> bool,
     mut write: impl FnMut(usize, &Image, u16) -> Result<()>,
 ) -> Result<()> {
     let scale = f64::from(w) / doc.slide_size.width;
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let render_opts = RenderOpts { scale, size: Some((w, h)), ..Default::default() };
     let mut prev = None;
+    let check = || crate::cmd::file::check_cancelled(cancelled);
     for timing in timeline {
+        check()?;
         let to = timing.slide;
         if let Some(span) = timing.transition
             && let Some(transition) = TransitionFrames::new(doc, prev, to, &render_opts)
         {
             for (progress, delay) in span.samples() {
+                check()?;
                 write(to, &transition.render(progress), delay)?;
             }
             for (_, delay) in timing.hold.samples() {
+                check()?;
                 write(to, transition.incoming(), delay)?;
             }
         } else {
             let still = render_slide(doc, to, &render_opts);
             for (_, delay) in timing.hold.samples() {
+                check()?;
                 write(to, &still, delay)?;
             }
         }

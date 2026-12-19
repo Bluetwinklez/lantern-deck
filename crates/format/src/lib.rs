@@ -110,7 +110,11 @@ pub fn load(bytes: &[u8]) -> Result<Presentation> {
 /// A chart member that is present but fails decoding, CRC or its entry limit refuses the file.
 /// Linked media saved without its bytes isn't damage.
 pub fn load_checked(bytes: &[u8]) -> Result<(Presentation, Vec<String>)> {
-    load_within(bytes, Budget { manifest: MAX_MANIFEST, total: MAX_EMBEDDED_BYTES, ..Budget::default() })
+    load_checked_cancellable(bytes, &|| false)
+}
+
+pub fn load_checked_cancellable(bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Vec<String>)> {
+    load_within_cancellable(bytes, Budget { manifest: MAX_MANIFEST, total: MAX_EMBEDDED_BYTES, ..Budget::default() }, cancelled)
 }
 
 type ZipMetadata<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
@@ -129,7 +133,16 @@ fn entry_limit(zip: &mut ZipMetadata<'_>, name: &str, max: u64) -> Result<u64> {
     Ok(limit)
 }
 
+#[cfg(test)]
 fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String>)> {
+    load_within_cancellable(bytes, budget, &|| false)
+}
+
+fn load_within_cancellable(bytes: &[u8], budget: Budget, cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Vec<String>)> {
+    let check = || {
+        if cancelled() { Err(FormatError::Damaged(std::io::Error::from(std::io::ErrorKind::Interrupted).to_string())) } else { Ok(()) }
+    };
+    check()?;
     let mut z = Package::open(bytes)?;
     if !z.contains(MANIFEST_ENTRY) {
         return Err(FormatError::NotOurs(format!("no {MANIFEST_ENTRY}")));
@@ -152,6 +165,7 @@ fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String
     p.media.retain(|m| seen.insert(m.id));
     let mut left = budget.total;
     for item in &mut p.media {
+        check()?;
         let name = media_entry(item.id.0);
         let linked_only = item.link.is_some() && !z.contains(&name);
         let limit = entry_limit(&mut zip, &name, left)?;
@@ -168,8 +182,11 @@ fn load_within(bytes: &[u8], budget: Budget) -> Result<(Presentation, Vec<String
             Err(e) => damaged.push(e.to_string()),
         }
     }
+    check()?;
     chart_parts::restore(&mut p, &mut z, &mut zip, &mut left, items, budget.items, &mut damaged)?;
+    check()?;
     repair(&mut p);
+    check()?;
     Ok((p, damaged))
 }
 

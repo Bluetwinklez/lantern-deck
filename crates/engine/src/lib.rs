@@ -33,7 +33,7 @@ pub mod templates;
 pub mod thesaurus;
 pub mod tools;
 
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering as AtomicOrdering}};
 
 use lantern_deck_model::{Presentation, Shape, ShapeId, Slide, SlideId};
 use serde::{Deserialize, Serialize};
@@ -181,6 +181,7 @@ pub struct Selection {
 
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
+    reservation: Option<Arc<UndoReservation>>,
     pub label: String,
     pub doc: Arc<Presentation>,
     pub selection: Selection,
@@ -193,12 +194,8 @@ pub struct History {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
     pub limit: usize,
-    /// Most memory (estimated bytes) the undo steps may keep beyond the current document;
-    /// 0 means [`UNDO_BYTE_BUDGET`].
+    /// Optional per-document target. All histories also share the process-wide limit.
     pub byte_limit: usize,
-    /// Estimated bytes each undo step keeps that the document after it doesn't share, by the
-    /// step's document address.
-    pub costs: std::collections::HashMap<usize, usize>,
 }
 
 /// A live pointer interaction: the document before it began (one undo step at the end).
@@ -748,7 +745,7 @@ impl Session {
             && spec.undoable
             && outer
         {
-            push_undo(st, HistoryEntry { label: spec.label.to_string(), doc: old, selection: sel, vertex_kind });
+            push_undo(st, HistoryEntry { label: spec.label.to_string(), doc: old, selection: sel, vertex_kind, reservation: None });
         }
         if spec.journal && outer {
             self.record_command(id, params.clone());
@@ -812,7 +809,7 @@ impl Session {
         let Some(st) = self.active_mut() else { return };
         let Some(c) = st.composition.take() else { return };
         if !Arc::ptr_eq(&c.before, &st.doc) {
-            push_undo(st, HistoryEntry { label: i18n::Message::TypeText.english().into(), doc: c.before, selection: c.before_selection, vertex_kind });
+            push_undo(st, HistoryEntry { label: i18n::Message::TypeText.english().into(), doc: c.before, selection: c.before_selection, vertex_kind, reservation: None });
         }
     }
 
@@ -886,8 +883,36 @@ fn clamp_selection(st: &mut DocState) {
     }
 }
 
-/// Default for [`History::byte_limit`].
+/// Process-wide ceiling for the estimated bytes held by undo and redo entries.
 pub const UNDO_BYTE_BUDGET: usize = 256 << 20;
+
+struct UndoBudget {
+    used: AtomicUsize,
+    limit: usize,
+}
+
+static UNDO_BUDGET: UndoBudget = UndoBudget { used: AtomicUsize::new(0), limit: UNDO_BYTE_BUDGET };
+
+#[derive(Debug)]
+struct UndoReservation {
+    used: &'static AtomicUsize,
+    bytes: usize,
+}
+
+impl UndoReservation {
+    fn reserve(budget: &'static UndoBudget, bytes: usize) -> Option<Arc<Self>> {
+        budget.used.fetch_update(AtomicOrdering::Relaxed, AtomicOrdering::Relaxed, |total| {
+            total.checked_add(bytes).filter(|next| *next <= budget.limit)
+        }).ok()?;
+        Some(Arc::new(Self { used: &budget.used, bytes }))
+    }
+}
+
+impl Drop for UndoReservation {
+    fn drop(&mut self) {
+        self.used.fetch_sub(self.bytes, AtomicOrdering::Relaxed);
+    }
+}
 
 /// A rough size of a text body in memory: its paragraphs and runs, at their inline struct sizes.
 fn text_cost(t: &lantern_deck_model::text::TextBody) -> usize {
@@ -943,33 +968,42 @@ pub fn undo_cost(doc: &Presentation, newer: &Presentation) -> usize {
     n
 }
 
-pub(crate) fn push_undo(st: &mut DocState, e: HistoryEntry) {
-    let h = &mut st.history;
-    h.costs.insert(Arc::as_ptr(&e.doc) as usize, undo_cost(&e.doc, &st.doc));
-    h.undo.push(e);
-    h.redo.clear();
-    if h.undo.len() > h.limit.max(1) {
-        h.undo.remove(0);
+impl History {
+    fn retain(&mut self, mut entry: HistoryEntry, newer: &Presentation, redo: bool, budget: &'static UndoBudget) {
+        let cost = undo_cost(&entry.doc, newer).saturating_add(std::mem::size_of::<HistoryEntry>());
+        let stack = if redo { &mut self.redo } else { &mut self.undo };
+        if cost > budget.limit {
+            stack.clear();
+            return;
+        }
+        if stack.len() >= self.limit.max(1) {
+            stack.remove(0);
+        }
+        // Drop the oldest steps in this stack first. If other histories hold the remaining
+        // budget, skip this step and clear its predecessors to keep the history contiguous.
+        if self.byte_limit != 0 {
+            let mut total = stack.iter().filter_map(|e| e.reservation.as_ref()).map(|r| r.bytes).sum::<usize>();
+            while total > self.byte_limit.saturating_sub(cost) && !stack.is_empty() {
+                total -= stack.remove(0).reservation.as_ref().map_or(0, |r| r.bytes);
+            }
+        }
+        loop {
+            if let Some(reservation) = UndoReservation::reserve(budget, cost) {
+                entry.reservation = Some(reservation);
+                stack.push(entry);
+                break;
+            }
+            if stack.is_empty() {
+                break;
+            }
+            stack.remove(0);
+        }
     }
-    // Memory too: drop the oldest steps while the kept ones pass the budget (the newest always
-    // stays, however big). A deck-wide edit keeps a copy of every slide, so 500 of them on a big
-    // deck could hold hundreds of copies.
-    let budget = if h.byte_limit == 0 { UNDO_BYTE_BUDGET } else { h.byte_limit };
-    let cost = |h: &History, e: &HistoryEntry| h.costs.get(&(Arc::as_ptr(&e.doc) as usize)).copied().unwrap_or(0);
-    let mut total: usize = h.undo.iter().map(|e| cost(h, e)).sum();
-    let mut drop = 0;
-    while total > budget && drop + 1 < h.undo.len() {
-        total -= cost(h, &h.undo[drop]);
-        drop += 1;
-    }
-    if drop > 0 {
-        h.undo.drain(..drop);
-    }
-    // Costs of steps that are gone (dropped, or redo steps cleared above).
-    if h.costs.len() > h.undo.len() + 16 {
-        let live: std::collections::HashSet<usize> = h.undo.iter().chain(h.redo.iter()).map(|e| Arc::as_ptr(&e.doc) as usize).collect();
-        h.costs.retain(|k, _| live.contains(k));
-    }
+}
+
+pub(crate) fn push_undo(st: &mut DocState, entry: HistoryEntry) {
+    st.history.redo.clear();
+    st.history.retain(entry, &st.doc, false, &UNDO_BUDGET);
 }
 
 #[cfg(test)]

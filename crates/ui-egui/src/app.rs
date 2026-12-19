@@ -250,6 +250,7 @@ impl SlideApp {
             {
                 self.poll_native_startup();
                 self.poll_drop();
+                self.poll_picked_read();
                 self.poll_recent_probe();
             }
             #[cfg(not(target_arch = "wasm32"))]

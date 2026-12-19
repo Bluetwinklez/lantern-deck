@@ -153,30 +153,45 @@ impl Damage {
 
 /// [`open_presentation`], plus what the file had lost or damaged.
 pub fn open_checked(name: &str, bytes: &[u8]) -> Result<(Presentation, Damage)> {
-    if lantern_deck_format::sniff(bytes) {
-        let (p, media) = lantern_deck_format::load_checked(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
-        return Ok((p, Damage { media, ..Default::default() }));
-    }
-    open_other(name, bytes).map(|(p, slides, warnings)| (p, Damage { slides, warnings, ..Default::default() }))
+    open_checked_cancellable(name, bytes, &|| false)
 }
 
-fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>, Vec<String>)> {
+pub(crate) fn check_cancelled(cancelled: &dyn Fn() -> bool) -> Result<()> {
+    if cancelled() {
+        Err(EngineError::Other(std::io::Error::from(std::io::ErrorKind::Interrupted).to_string()))
+    } else {
+        Ok(())
+    }
+}
+
+fn open_checked_cancellable(name: &str, bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Damage)> {
+    check_cancelled(cancelled)?;
+    if lantern_deck_format::sniff(bytes) {
+        let (p, media) = lantern_deck_format::load_checked_cancellable(bytes, cancelled).map_err(|e| EngineError::Other(e.to_string()))?;
+        return Ok((p, Damage { media, ..Default::default() }));
+    }
+    let (p, slides, warnings) = open_other(name, bytes, cancelled)?;
+    check_cancelled(cancelled)?;
+    Ok((p, Damage { slides, warnings, ..Default::default() }))
+}
+
+fn open_other(name: &str, bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Vec<String>, Vec<String>)> {
     if lantern_deck_pptx::sniff(bytes) {
-        let (mut p, lost_slides, warnings) = lantern_deck_pptx::import_report(bytes).map_err(|e| EngineError::Other(e.to_string()))?;
+        let (mut p, lost_slides, warnings) = lantern_deck_pptx::import_report_cancellable(bytes, cancelled).map_err(|e| EngineError::Other(e.to_string()))?;
         lantern_deck_format::repair(&mut p);
-        probe_clips(&mut p);
+        probe_clips(&mut p, cancelled)?;
         return Ok((p, lost_slides, warnings));
     }
     if lantern_deck_pptx::is_encrypted(bytes) {
         return Err(EngineError::Other(tr_format(Message::PasswordProtectedPresentation, &[&name])));
     }
     if lantern_deck_odp::sniff(bytes) {
-        let mut p = lantern_deck_odp::import(bytes).map_err(|e| EngineError::Other(format!("{name}: {e}")))?;
+        let mut p = lantern_deck_odp::import_cancellable(bytes, cancelled).map_err(|e| EngineError::Other(format!("{name}: {e}")))?;
         lantern_deck_format::repair(&mut p);
         return Ok((p, vec![], vec![]));
     }
     if lantern_deck_ppt::sniff(bytes) {
-        let (mut p, lost) = lantern_deck_ppt::import_checked(bytes).map_err(|e| match e {
+        let (mut p, lost) = lantern_deck_ppt::import_checked_cancellable(bytes, cancelled).map_err(|e| match e {
             lantern_deck_ppt::PptError::Encrypted => {
                 EngineError::Other(tr_format(Message::PasswordProtectedPresentation, &[&name]))
             }
@@ -207,7 +222,7 @@ fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>, Ve
 
 /// Fill in each audio and video clip's length and picture size from its bytes: a `.pptx` doesn't
 /// store them. Headers only, so opening never decodes a whole audio file.
-fn probe_clips(p: &mut Presentation) {
+fn probe_clips(p: &mut Presentation, cancelled: &dyn Fn() -> bool) -> Result<()> {
     fn rec(shapes: &mut [Shape], media: &[MediaItem], probed: &mut HashMap<MediaId, Option<MediaInfo>>, depth: usize) {
         if depth > 64 {
             return;
@@ -237,8 +252,10 @@ fn probe_clips(p: &mut Presentation) {
     let mut probed = HashMap::new();
     // Just read, so no slide is shared yet and `make_mut` doesn't copy.
     for slide in &mut p.slides {
+        check_cancelled(cancelled)?;
         rec(&mut Arc::make_mut(slide).shapes, &p.media, &mut probed, 0);
     }
+    Ok(())
 }
 
 /// An outline file's text: RTF is read into the tab-indented outline, anything else as UTF-8.
@@ -279,15 +296,25 @@ pub struct LoadedFile {
 /// Read and parse the presentation at `path`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_presentation_file(path: &str) -> Result<LoadedFile> {
-    let bytes = crate::io::read_file(path).map_err(EngineError::Other)?;
-    loaded_file(path, &bytes)
+    read_presentation_file_cancellable(path, &|| false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_presentation_file_cancellable(path: &str, cancelled: &dyn Fn() -> bool) -> Result<LoadedFile> {
+    check_cancelled(cancelled)?;
+    let bytes = crate::io::read_file_cancellable(path, crate::io::MAX_FILE_SIZE, cancelled).map_err(EngineError::Other)?;
+    loaded_file_cancellable(path, &bytes, cancelled)
 }
 
 /// Parse `bytes` as the presentation file `path`, as [`read_presentation_file`] does after
 /// reading it. The web host bridge uses it for a file its page sent, which then saves back to
 /// that name like a file opened on the desktop.
 pub fn loaded_file(path: &str, bytes: &[u8]) -> Result<LoadedFile> {
-    let (doc, damaged) = open_checked(path, bytes)?;
+    loaded_file_cancellable(path, bytes, &|| false)
+}
+
+fn loaded_file_cancellable(path: &str, bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<LoadedFile> {
+    let (doc, damaged) = open_checked_cancellable(path, bytes, cancelled)?;
     let native = lantern_deck_format::sniff(bytes) || lantern_deck_pptx::sniff(bytes)
         || (writable_format_for_path(path) == Some("odp") && lantern_deck_odp::sniff(bytes));
     Ok(LoadedFile { path: path.to_string(), doc, native, damaged })
@@ -601,8 +628,13 @@ pub fn open_xml_resave_warning(s: &mut Session, uid: u64, path: &str) -> Option<
     Some(tr(Message::OpenXmlResaveWarning))
 }
 
+#[cfg(test)]
 fn write_file(path: &str, bytes: &[u8]) -> Result<()> {
-    crate::io::write_file(path, bytes).map_err(EngineError::Other)
+    write_cancellable(path, bytes, &|| false)
+}
+
+fn write_cancellable(path: &str, bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<()> {
+    crate::io::write_file_cancellable(path, bytes, true, cancelled).map_err(EngineError::Other)
 }
 
 /// The new native name of a path with a legacy extension.
@@ -614,21 +646,21 @@ pub fn migrated_native_path(path: &str) -> Option<String> {
 /// Write native bytes. A plain Save of a file with a legacy name (`migrate`) goes to its `.ldeck`
 /// sibling: a new file is published without replacing anything, and when the sibling exists the
 /// save is refused unless `overwrite` says to replace it. An explicit path is honoured as given.
-fn write_native_file(path: &str, bytes: &[u8], migrate: bool, overwrite: bool) -> Result<Value> {
+fn write_native_file(path: &str, bytes: &[u8], migrate: bool, overwrite: bool, cancelled: &dyn Fn() -> bool) -> Result<Value> {
     if migrate && let Some(new_path) = migrated_native_path(path) {
         crate::file_access::check_write(path).map_err(EngineError::Other)?;
         if std::path::Path::new(&new_path).exists() {
             if !overwrite {
                 return Err(EngineError::Other(tr_format(Message::ValueAlreadyExistsSaveAgainToReplaceIt, &[&new_path])));
             }
-            write_file(&new_path, bytes)?;
+            write_cancellable(&new_path, bytes, cancelled)?;
         } else {
-            crate::io::write_file_new(&new_path, bytes)
+            crate::io::write_file_cancellable(&new_path, bytes, false, cancelled)
                 .map_err(|e| EngineError::Other(tr_format(Message::CouldntSaveAsValueChooseADestinationWith, &[&new_path, &e])))?;
         }
         return Ok(json!({"path": new_path, "bytes": bytes.len()}));
     }
-    write_file(path, bytes)?;
+    write_cancellable(path, bytes, cancelled)?;
     Ok(json!({"path": path, "bytes": bytes.len()}))
 }
 
@@ -703,12 +735,18 @@ pub fn confirmed_save_bytes(doc: &Presentation, format: &str, allow_lossy: bool)
 
 /// Encode and write a captured presentation using the same writer as `file.save`.
 pub fn save_snapshot(doc: &Presentation, path: &str, p: &Value) -> Result<Value> {
+    save_snapshot_cancellable(doc, path, p, &|| false)
+}
+
+pub fn save_snapshot_cancellable(doc: &Presentation, path: &str, p: &Value, cancelled: &dyn Fn() -> bool) -> Result<Value> {
+    check_cancelled(cancelled)?;
     let format = save_format_for(path, str_param(p, "format"))?;
     let bytes = confirmed_save_bytes(doc, format, bool_or(p, "allowLossy", false))?;
+    check_cancelled(cancelled)?;
     if native_output_format(format) {
-        return write_native_file(path, &bytes, str_param(p, "path").is_none(), bool_or(p, "overwrite", false));
+        return write_native_file(path, &bytes, str_param(p, "path").is_none(), bool_or(p, "overwrite", false), cancelled);
     }
-    write_file(path, &bytes)?;
+    write_cancellable(path, &bytes, cancelled)?;
     let mut result = json!({"path": path, "bytes": bytes.len()});
     if format == "odp" {
         result["possibleLosses"] = json!(ODP_SAVE_LOSSES);
@@ -813,12 +851,22 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(crate) fn export_controlled(s: &mut Session, p: &Value, control: Option<&mut lantern_deck_pdf::ExportControl<'_>>) -> Result<Value> {
     let st = s.doc()?;
-    export_snapshot_inner(&st.doc, st.selection.slide, p, control)
+    export_snapshot_inner(&st.doc, st.selection.slide, p, control, &|| false)
 }
 
 /// Export a captured presentation, including the slide selected when export was requested.
 pub fn export_snapshot(doc: &Presentation, current: usize, p: &Value) -> Result<Value> {
-    export_snapshot_inner(doc, current, p, None)
+    export_snapshot_inner(doc, current, p, None, &|| false)
+}
+
+pub fn export_snapshot_cancellable(doc: &Presentation, current: usize, p: &Value, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<Value> {
+    let mut progress = |_, _| {};
+    let mut control = lantern_deck_pdf::ExportControl {
+        is_cancelled: cancelled,
+        progress: &mut progress,
+        max_workers: lantern_deck_pdf::ExportControl::available_workers(),
+    };
+    export_snapshot_inner(doc, current, p, Some(&mut control), cancelled)
 }
 
 fn export_snapshot_inner(
@@ -826,7 +874,9 @@ fn export_snapshot_inner(
     current: usize,
     p: &Value,
     control: Option<&mut lantern_deck_pdf::ExportControl<'_>>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Value> {
+    check_cancelled(cancelled)?;
     let path = str_param(p, "path").ok_or_else(|| bad("file.export", tr(Message::MissingPath)))?.to_string();
     let format = str_param(p, "format").or_else(|| movie_format_for_path(&path)).unwrap_or_else(|| format_for_path(&path));
     let scale = finite_scale(f64_or(p, "scale", 2.0));
@@ -848,6 +898,7 @@ fn export_snapshot_inner(
             let scale = image_scale(doc, scale);
             let mut written = vec![];
             for (k, i) in slides.iter().enumerate() {
+                check_cancelled(cancelled)?;
                 let img = lantern_deck_render::render_slide(
                     doc,
                     *i,
@@ -862,8 +913,9 @@ fn export_snapshot_inner(
                     let ext = pth.extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| format.to_owned());
                     pth.with_file_name(format!("{stem}{}.{ext}", k + 1)).to_string_lossy().to_string()
                 };
+                check_cancelled(cancelled)?;
                 // Say which slides made it when one can't be written (disk full part-way).
-                write_file(&out, &bytes)
+                write_cancellable(&out, &bytes, cancelled)
                     .map_err(|e| if written.is_empty() { e } else { EngineError::Other(tr_format(Message::ValueSlidesValueWereWritten, &[&e, &k])) })?;
                 written.push(out);
             }
@@ -881,7 +933,7 @@ fn export_snapshot_inner(
                 }
                 None => pdf_bytes(doc, p)?,
             };
-            write_file(&path, &bytes)?;
+            write_cancellable(&path, &bytes, cancelled)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
         "gif" => {
@@ -890,8 +942,9 @@ fn export_snapshot_inner(
             if let Some(text) = p.get("slides").and_then(Value::as_str) {
                 gp["slides"] = json!(parse_slide_range(text, doc.slides.len())?);
             }
-            let out = crate::gif_export::encode(doc, &crate::gif_export::GifOptions::from_params(&gp)?)?;
-            write_file(&path, &out.bytes)?;
+            let out = crate::gif_export::encode_cancellable(doc, &crate::gif_export::GifOptions::from_params(&gp)?, cancelled)?;
+            check_cancelled(cancelled)?;
+            write_cancellable(&path, &out.bytes, cancelled)?;
             Ok(json!({
                 "path": path,
                 "bytes": out.bytes.len(),
@@ -907,14 +960,20 @@ fn export_snapshot_inner(
             if let Some(text) = p.get("slides").and_then(Value::as_str) {
                 options["slides"] = json!(parse_slide_range(text, doc.slides.len())?);
             }
-            let bytes = crate::video_export::encode(doc, &options, format == "mov")?;
-            write_file(&path, &bytes)?;
+            let bytes = crate::video_export::encode(doc, &options, format == "mov", cancelled)?;
+            check_cancelled(cancelled)?;
+            write_cancellable(&path, &bytes, cancelled)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
-        format if native_output_format(format) => write_native_file(&path, &save_bytes(doc, format)?, false, false),
+        format if native_output_format(format) => {
+            let bytes = save_bytes(doc, format)?;
+            check_cancelled(cancelled)?;
+            write_native_file(&path, &bytes, false, false, cancelled)
+        }
         "pptx" | "potx" | "ppsx" | "odp" | "outline" | "txt" | "rtf" => {
             let bytes = save_bytes(doc, format)?;
-            write_file(&path, &bytes)?;
+            check_cancelled(cancelled)?;
+            write_cancellable(&path, &bytes, cancelled)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
         other => Err(bad("file.export", tr_format(Message::UnknownFormat, &[&other]))),
@@ -1040,7 +1099,7 @@ mod tests {
 
     use serde_json::json;
 
-    use super::{parse_slide_range, read_presentation_file, write_file};
+    use super::{export_snapshot_cancellable, parse_slide_range, read_presentation_file, write_file};
     use crate::Session;
 
     #[test]
@@ -1065,6 +1124,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn cancelled_movie_export_does_not_publish() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let dir = scratch("cancel-movie");
+        let path = dir.join("movie.mp4");
+        let mut session = Session::with_new();
+        session.execute("slide.new", &json!({})).unwrap();
+        session.execute("transition.set", &json!({"index": 1, "kind": "fade", "duration": 400})).unwrap();
+        let doc = &session.doc().unwrap().doc;
+        let checks = AtomicUsize::new(0);
+        let params = json!({"path": path, "width": 64, "secondsPerSlide": 1.0});
+        let result = export_snapshot_cancellable(doc, 0, &params, &|| checks.fetch_add(1, Ordering::Relaxed) >= 4);
+        assert!(result.is_err());
+        assert!(checks.load(Ordering::Relaxed) >= 5, "cancellation was checked during the export");
+        assert!(!path.exists());
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

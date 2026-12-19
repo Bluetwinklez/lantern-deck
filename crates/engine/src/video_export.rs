@@ -17,7 +17,7 @@ const MAX_PIXEL_WORK: u64 = 1_000_000_000;
 const MAX_CLIP_SAMPLES: usize = 32 * 1024 * 1024;
 const AUDIO_PER_CS: usize = AUDIO_RATE as usize / 100;
 
-pub(crate) fn encode(doc: &Presentation, params: &Value, mov: bool) -> Result<Vec<u8>> {
+pub(crate) fn encode(doc: &Presentation, params: &Value, mov: bool, cancelled: &dyn Fn() -> bool) -> Result<Vec<u8>> {
     let mut options = GifOptions::from_params(params)?;
     if params.get("width").is_none_or(Value::is_null) {
         options.width = 1280;
@@ -37,14 +37,15 @@ pub(crate) fn encode(doc: &Presentation, params: &Value, mov: bool) -> Result<Ve
     }
     let has_audio = !doc.show.without_narration && timing.iter().any(|t| clips(doc, t.slide).next().is_some());
     let mut movie = Movie::new(size, mov, has_audio.then_some(duration)).map_err(codec_error)?;
-    render_frames(doc, &timing, size, |_, img, delay| {
+    render_frames(doc, &timing, size, cancelled, |_, img, delay| {
         movie.frame(&on_white(img, size.0, size.1), delay).map_err(codec_error)
     })?;
     if has_audio {
         for slide in &timing {
-            write_audio(&mut movie, doc, slide)?;
+            write_audio(&mut movie, doc, slide, cancelled)?;
         }
     }
+    crate::cmd::file::check_cancelled(cancelled)?;
     movie.finish().map_err(codec_error)
 }
 
@@ -116,10 +117,11 @@ fn finite_sample(value: f32) -> f32 {
     if value.is_finite() { value.clamp(-1.0, 1.0) } else { 0.0 }
 }
 
-fn write_audio(movie: &mut Movie, doc: &Presentation, slide: &SlideTiming) -> Result<()> {
+fn write_audio(movie: &mut Movie, doc: &Presentation, slide: &SlideTiming, cancelled: &dyn Fn() -> bool) -> Result<()> {
     let mut voices = Vec::new();
     let mut samples = 0;
     for clip in clips(doc, slide.slide) {
+        crate::cmd::file::check_cancelled(cancelled)?;
         let voice = Voice::new(doc, clip)?;
         samples += voice.pcm.samples.len();
         if samples > MAX_CLIP_SAMPLES || voices.len() >= 16 {
@@ -131,6 +133,7 @@ fn write_audio(movie: &mut Movie, doc: &Presentation, slide: &SlideTiming) -> Re
     let mut left = [0.0; 1024];
     let mut right = [0.0; 1024];
     for offset in (0..frames).step_by(left.len()) {
+        crate::cmd::file::check_cancelled(cancelled)?;
         let len = (frames - offset).min(left.len());
         let (left, right) = (&mut left[..len], &mut right[..len]);
         left.fill(0.0);

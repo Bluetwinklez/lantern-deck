@@ -334,7 +334,7 @@ fn has_media_shapes(shapes: &[Shape]) -> bool {
     })
 }
 
-fn post_import_timing(bytes: &[u8], pres: &mut Presentation) {
+fn post_import_timing(bytes: &[u8], pres: &mut Presentation, cancelled: &dyn Fn() -> bool) {
     let need_builds = has_unfolded_paragraph_builds(pres);
     let need_media = pres.slides.iter().any(|s| has_media_shapes(&s.shapes));
     if !need_builds && !need_media {
@@ -356,6 +356,9 @@ fn post_import_timing(bytes: &[u8], pres: &mut Presentation) {
         return;
     };
     for (i, s) in list.children(lantern_xml::Local("sldId")).take(MAX_SLIDE_ENTRIES).enumerate() {
+        if cancelled() {
+            return;
+        }
         let Some(slide_arc) = pres.slides.get_mut(i) else { break };
         let Some(target) = s.attr_local("r:id").and_then(|rid| pres_rels.target(rid)) else { continue };
         let Ok(Some(sb)) = pkg.read_limited(target, lantern_pptx::MAX_XML_PART as u64) else { continue };
@@ -472,7 +475,7 @@ fn fold_slide_paragraph_builds(slide: &mut lantern_deck_model::Slide, info: &Sli
 pub fn import(bytes: &[u8]) -> Result<Presentation, PptxError> {
     preflight_slides(bytes)?;
     let mut pres = lantern_pptx::import(bytes, &DeckDefaults).map(convert::pres_from_lantern)?;
-    post_import_timing(bytes, &mut pres);
+    post_import_timing(bytes, &mut pres, &|| false);
     Ok(pres)
 }
 
@@ -487,11 +490,22 @@ pub fn import_checked(bytes: &[u8]) -> Result<(Presentation, Vec<String>), PptxE
 /// [`import_checked`], plus warnings for content cut to fit a limit (a table past the cell cap
 /// keeps its leading rows); the file still opens.
 pub fn import_report(bytes: &[u8]) -> Result<(Presentation, Vec<String>, Vec<String>), PptxError> {
+    import_report_cancellable(bytes, &|| false)
+}
+
+pub fn import_report_cancellable(bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Vec<String>, Vec<String>), PptxError> {
+    let check = || {
+        if cancelled() { Err(PptxError::Unsupported(std::io::Error::from(std::io::ErrorKind::Interrupted).to_string())) } else { Ok(()) }
+    };
+    check()?;
     let mut missing = preflight_slides(bytes)?;
+    check()?;
     let (p, lost, warnings) = lantern_pptx::import_report(bytes, &DeckDefaults)?;
+    check()?;
     missing.extend(lost);
     let mut pres = convert::pres_from_lantern(p);
-    post_import_timing(bytes, &mut pres);
+    post_import_timing(bytes, &mut pres, cancelled);
+    check()?;
     Ok((pres, missing, warnings))
 }
 
@@ -501,7 +515,7 @@ pub fn import_report(bytes: &[u8]) -> Result<(Presentation, Vec<String>, Vec<Str
 pub fn import_with_chart_budget(bytes: &[u8], points: usize) -> Result<Presentation, PptxError> {
     preflight_slides(bytes)?;
     let mut pres = lantern_pptx::import_with_chart_budget(bytes, &DeckDefaults, points).map(convert::pres_from_lantern)?;
-    post_import_timing(bytes, &mut pres);
+    post_import_timing(bytes, &mut pres, &|| false);
     Ok(pres)
 }
 

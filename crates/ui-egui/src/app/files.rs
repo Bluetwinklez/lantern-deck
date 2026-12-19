@@ -142,6 +142,11 @@ pub(super) fn command_for(purpose: FilePurpose, name: &str, bytes: &[u8]) -> Res
     cmd.ok_or_else(|| format!("{name}: Lantern Deck can't open this kind of file"))
 }
 
+fn picked_file_params(path: &str, bytes: &[u8]) -> Value {
+    let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    json!({"name": name, "data": lantern_deck_engine::cmd::base64_encode(bytes)})
+}
+
 impl SlideApp {
     /// Does this recent path exist on disk? Probed once per path per session and only on
     /// desktop (the web build has no file system to ask): a stat on a dead network share can
@@ -400,14 +405,20 @@ impl SlideApp {
             return;
         };
         let Some(path) = pick("open") else { return };
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.services.worker_read.is_some() {
+            self.read_picked_for_edit(path, move |app, path, bytes| {
+                let source = picked_file_params(&path, &bytes);
+                app.show_reuse_picker(path, keep, source);
+            });
+            return;
+        }
         // Read the file once: the list shown and the slides inserted come from the same bytes, even
         // if the file changes while the dialog is open. Without a reader the path is used as is.
         let mut source = json!({});
         match self.services.read.as_ref().map(|r| r(&path)) {
             Some(Ok(bytes)) => {
-                let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                source["name"] = json!(name);
-                source["data"] = json!(lantern_deck_engine::cmd::base64_encode(&bytes));
+                source = picked_file_params(&path, &bytes);
             }
             Some(Err(e)) => {
                 self.set_status(e.to_string());
@@ -415,6 +426,10 @@ impl SlideApp {
             }
             None => source["path"] = json!(path),
         }
+        self.show_reuse_picker(path, keep, source);
+    }
+
+    fn show_reuse_picker(&mut self, path: String, keep: bool, source: Value) {
         // Offer the file's slides to choose from; all of them are ticked to begin with.
         match self.session.execute("slide.reuseList", &source) {
             Ok(list) => {
@@ -452,6 +467,36 @@ impl SlideApp {
         }
     }
 
+    fn read_picked_for_edit(&mut self, path: String, complete: impl FnOnce(&mut Self, String, Vec<u8>) + 'static) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.services.worker_read.is_some() {
+            let target = self.session.active().map(|d| (d.uid, d.revision, d.selection.clone()));
+            self.start_picked_read(path, 128 << 20, move |app, path, bytes| {
+                let active = app.session.active().map(|d| (d.uid, d.revision, &d.selection));
+                if target.as_ref().map(|(uid, rev, selection)| (*uid, *rev, selection)) == active {
+                    complete(app, path, bytes);
+                } else {
+                    app.set_status(tr_format(Message::WasSkippedBecauseItsPresentationChanged, &[&path]));
+                }
+            });
+            return;
+        }
+        if let Some(read) = &self.services.read {
+            match read(&path) {
+                Ok(bytes) => complete(self, path, bytes),
+                Err(e) => self.set_status(e),
+            }
+        }
+    }
+
+    pub(crate) fn pick_picture_fill(&mut self, command: &'static str) {
+        if let Some(path) = self.services.pick_open.as_mut().and_then(|pick| pick("picture")) {
+            self.read_picked_for_edit(path, move |app, _, bytes| {
+                let _ = app.run(command, json!({"picture": lantern_deck_engine::cmd::base64_encode(&bytes)}));
+            });
+        }
+    }
+
     pub(crate) fn pick_and_insert(&mut self, purpose: &str, cmd: &str) {
         self.pick_and_run(purpose, cmd, &json!({}));
     }
@@ -461,6 +506,19 @@ impl SlideApp {
         if let Some(pick) = self.services.pick_open.as_mut() {
             if let Some(path) = pick(purpose) {
                 let mut args = if extra.is_object() { extra.clone() } else { json!({}) };
+                #[cfg(not(target_arch = "wasm32"))]
+                if self.services.worker_read.is_some() {
+                    let cmd = cmd.to_owned();
+                    self.read_picked_for_edit(path, move |app, path, bytes| {
+                        let mut source = picked_file_params(&path, &bytes);
+                        args["name"] = source["name"].take();
+                        args["data"] = source["data"].take();
+                        if let Err(e) = app.session.execute(&cmd, &args) {
+                            app.set_status(e.to_string());
+                        }
+                    });
+                    return;
+                }
                 let r = match self.services.read.as_ref().map(|r| r(&path)) {
                     Some(Ok(bytes)) => {
                         let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();

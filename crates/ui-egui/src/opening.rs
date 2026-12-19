@@ -1,13 +1,70 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Opening a presentation in the background (#350): reading and parsing a large PPTX no longer
 //! freezes the window. A modal shows the file being opened and the time so far, and Cancel (or
-//! Escape) gives the window back at once; the abandoned read finishes on its thread and is dropped.
+//! Escape) gives the window back at once and signals the worker to stop.
 
 use crate::i18n::{Message, tr, tr_format};
 use crate::SlideApp;
 use crate::control::{ControlResponse, response};
 use lantern_deck_engine::cmd::file::LoadedFile;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::AtomicUsize;
+
+#[derive(Default)]
+pub(crate) struct JobCancel(Arc<AtomicBool>);
+
+impl JobCancel {
+    pub(crate) fn cancel(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for JobCancel {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const JOB_LIMIT: usize = 16;
+#[cfg(not(target_arch = "wasm32"))]
+static JOBS: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(not(target_arch = "wasm32"))]
+struct JobSlot(&'static AtomicUsize);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl JobSlot {
+    fn acquire(jobs: &'static AtomicUsize, limit: usize) -> std::io::Result<Self> {
+        jobs.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < limit).then_some(n + 1))
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::WouldBlock))?;
+        Ok(Self(jobs))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for JobSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn start_cancellable_job<T: Send + 'static>(
+    name: &str,
+    work: impl FnOnce(&(dyn Fn() -> bool + Sync)) -> T + Send + 'static,
+) -> std::io::Result<(Receiver<T>, JobCancel)> {
+    let cancel = JobCancel::default();
+    let flag = Arc::clone(&cancel.0);
+    let rx = start_job(name, move || work(&|| flag.load(Ordering::Relaxed)))?;
+    Ok((rx, cancel))
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn start_job_with_wake<T: Send + 'static>(
@@ -15,11 +72,14 @@ pub(crate) fn start_job_with_wake<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     wake: impl FnOnce() + Send + 'static,
 ) -> std::io::Result<Receiver<T>> {
+    let slot = JobSlot::acquire(&JOBS, JOB_LIMIT)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let work = lantern_deck_engine::file_access::inherit_scope(work);
     let work = lantern_deck_engine::i18n::inherit_language(work);
     std::thread::Builder::new().name(name.into()).spawn(move || {
-        let _ = tx.send(work());
+        let result = work();
+        drop(slot);
+        let _ = tx.send(result);
         wake();
     })?;
     Ok(rx)
@@ -42,6 +102,7 @@ pub struct Opening {
     /// a click queued for the previous progress window's Cancel button.
     pub(crate) generation: u64,
     rx: Receiver<Result<PreparedOpen, String>>,
+    cancel: JobCancel,
     reply: Option<Sender<ControlResponse>>,
 }
 
@@ -53,11 +114,28 @@ pub(crate) struct PreparedOpen {
 impl PreparedOpen {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn new(file: LoadedFile) -> Self {
+        Self::prepare(file, &|| false)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn with_cancel(file: LoadedFile, cancelled: &dyn Fn() -> bool) -> Result<Self, String> {
+        let prepared = Self::prepare(file, cancelled);
+        if cancelled() {
+            return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).to_string());
+        }
+        Ok(prepared)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare(file: LoadedFile, cancelled: &dyn Fn() -> bool) -> Self {
         let used_fonts = lantern_deck_engine::fonts::used_fonts(&file.doc);
         // Catalog lookups happen off the UI thread. Embedded faces are installed on adoption
         // so a cancelled file never changes the fonts used by the editor.
         let db = lantern_deck_fonts::FontDb::global();
         for family in used_fonts.iter().filter(|family| !family.starts_with('.')) {
+            if cancelled() {
+                break;
+            }
             db.has_family(family);
         }
         Self { file, used_fonts }
@@ -74,7 +152,7 @@ impl Opening {
     #[cfg(test)]
     pub(crate) fn for_test(path: &str) -> Self {
         let (_tx, rx) = std::sync::mpsc::channel();
-        Opening { path: path.to_string(), started_ms: 0.0, generation: 0, rx, reply: None }
+        Opening { path: path.to_string(), started_ms: 0.0, generation: 0, rx, cancel: JobCancel::default(), reply: None }
     }
 }
 
@@ -105,18 +183,20 @@ impl SlideApp {
             return Err(format!("Still opening {}", o.name()));
         }
         let p = path.to_string();
-        let rx = start_job("lantern-deck-open", move || {
-            lantern_deck_engine::cmd::file::read_presentation_file(&p).map(PreparedOpen::new).map_err(|e| e.to_string())
+        let (rx, cancel) = start_cancellable_job("lantern-deck-open", move |cancelled| {
+            let file = lantern_deck_engine::cmd::file::read_presentation_file_cancellable(&p, cancelled).map_err(|e| e.to_string())?;
+            PreparedOpen::with_cancel(file, cancelled)
         })
         .map_err(|e| format!("{path}: couldn't start opening the file: {e}"))?;
         self.opening_generation = self.opening_generation.wrapping_add(1).max(1);
-        self.opening = Some(Opening { path: path.to_string(), started_ms: crate::now_ms(), generation: self.opening_generation, rx, reply });
+        self.opening = Some(Opening { path: path.to_string(), started_ms: crate::now_ms(), generation: self.opening_generation, rx, cancel, reply });
         Ok(())
     }
 
     /// Stop waiting for the file being opened; the presentation stays as it is.
     pub fn cancel_opening(&mut self) {
         if let Some(o) = self.opening.take() {
+            o.cancel.cancel();
             let message = format!("Stopped opening {}", o.name());
             self.set_status(message.clone());
             self.cancel_system_open();
@@ -207,6 +287,38 @@ mod tests {
     }
 
     #[test]
+    fn a_cancelled_worker_holds_its_slot_until_it_exits() {
+        static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+        let slot = JobSlot::acquire(&ACTIVE, 1).unwrap();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (exit_tx, exit_rx) = std::sync::mpsc::channel();
+        let (rx, cancel) = start_cancellable_job("test-cancel", move |cancelled| {
+            ready_tx.send(()).unwrap();
+            exit_rx.recv().unwrap();
+            drop(slot);
+            cancelled()
+        }).unwrap();
+        let timeout = std::time::Duration::from_secs(5);
+        ready_rx.recv_timeout(timeout).unwrap();
+        cancel.cancel();
+        assert!(JobSlot::acquire(&ACTIVE, 1).is_err());
+        exit_tx.send(()).unwrap();
+        assert!(rx.recv_timeout(timeout).unwrap());
+        assert!(JobSlot::acquire(&ACTIVE, 1).is_ok());
+    }
+
+    #[test]
+    fn a_legacy_deck_opens_in_the_background() {
+        let path = std::env::temp_dir().join(format!("lantern-deck-open-legacy-{}.deckcraft", std::process::id()));
+        std::fs::write(&path, include_bytes!("../../format/tests/golden/deck.deckcraft")).unwrap();
+        let mut app = SlideApp::new(Session::new(), crate::Services::default());
+        app.open_path_in_background(path.to_str().unwrap());
+        wait(&mut app);
+        assert_eq!(app.session.active().unwrap().path.as_deref(), path.to_str());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn opens_in_the_background_and_adds_the_document() {
         let path = saved_deck("ok", 3);
         let mut app = SlideApp::new(Session::new(), crate::Services::default());
@@ -253,7 +365,7 @@ mod tests {
         let mut app = SlideApp::new(Session::with_new(), crate::Services::default());
         // A read that never answers: the window stays until Cancel.
         let (_tx, rx) = std::sync::mpsc::channel();
-        app.opening = Some(Opening { path: "/decks/Big deck.pptx".into(), started_ms: crate::now_ms(), generation: 1, rx, reply: None });
+        app.opening = Some(Opening { path: "/decks/Big deck.pptx".into(), started_ms: crate::now_ms(), generation: 1, rx, cancel: JobCancel::default(), reply: None });
         let mut harness = egui_kittest::Harness::builder()
             .with_context_setup(crate::framework::install_headless)
             .with_size(egui::vec2(1000.0, 700.0))

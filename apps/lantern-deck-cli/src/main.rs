@@ -295,7 +295,7 @@ fn render(args: &[String]) -> Result<(), String> {
     let mut sample = false;
     let mut slide: Option<usize> = None;
     let mut all = false;
-    let mut scale = 2.0;
+    let mut scale: f64 = 2.0;
     let mut edit = false;
     let mut transparent = false;
     let mut out = None;
@@ -327,6 +327,9 @@ fn render(args: &[String]) -> Result<(), String> {
         }
     }
     let out = out.ok_or("render needs an output path")?;
+    if !scale.is_finite() {
+        return Err("--scale needs a finite number".into());
+    }
     let mut s = Session::new();
     open(&mut s, input.as_deref(), sample)?;
     let st = s.doc().map_err(|e| e.to_string())?;
@@ -338,7 +341,11 @@ fn render(args: &[String]) -> Result<(), String> {
     for i in list {
         let (png, w, h) = lantern_deck_engine::cmd::file::render_png_with(&st.doc, i, scale, edit, transparent);
         let path = if all { format!("{out}/slide-{:02}.png", i + 1) } else { out.clone() };
-        std::fs::write(&path, png).map_err(|e| format!("{path}: {e}"))?;
+        if all {
+            lantern_deck_engine::io::write_file_new(&path, &png)?;
+        } else {
+            lantern_deck_engine::io::write_file(&path, &png)?;
+        }
         outln!("{path} ({w}×{h})");
     }
     Ok(())
@@ -414,8 +421,8 @@ fn render_transition(args: &[String]) -> Result<(), String> {
     let n = doc.slides.len();
     let Some(sl) = doc.slides.get(i) else { return Err(format!("no slide {i} (the deck has {n})")) };
     let sw = doc.slide_size.width.max(1.0);
-    let w = width.unwrap_or(sw * 2.0).min(render::MAX_SIDE as f64);
-    let opts = render::RenderOpts { scale: w / sw, ..Default::default() };
+    let sh = doc.slide_size.height.max(1.0);
+    let opts = render::RenderOpts { scale: transition_scale(sw, sh, width), ..Default::default() };
     let tr = sl.transition.clone().unwrap_or_default();
     // Render both slides once and composite every frame from them (morph re-renders per frame).
     let prev = i.checked_sub(1);
@@ -423,7 +430,7 @@ fn render_transition(args: &[String]) -> Result<(), String> {
         let parts = render::uses_slide_parts(&tr.kind, &tr.option).then(|| render::SlideParts::render(doc, prev, i, &opts));
         (prev.map(|p| render::render_slide(doc, p, &opts)), render::render_slide(doc, i, &opts), parts)
     });
-    let aspect = sw / doc.slide_size.height.max(1.0);
+    let aspect = sw / sh;
     for (t, path) in ts.iter().zip(&paths) {
         let img = match &cached {
             Some((old, new, parts)) => {
@@ -431,10 +438,16 @@ fn render_transition(args: &[String]) -> Result<(), String> {
             }
             None => render::render_transition(doc, i, *t, &opts),
         };
-        std::fs::write(path, img.to_png_at(render::dpi_for_scale(opts.scale))).map_err(|e| format!("{path}: {e}"))?;
+        lantern_deck_engine::io::write_file(path, &img.to_png_at(render::dpi_for_scale(opts.scale)))?;
         outln!("{path} ({}×{}) {} {} t={t}", img.width, img.height, tr.kind, tr.option);
     }
     Ok(())
+}
+
+fn transition_scale(slide_width: f64, slide_height: f64, width: Option<f64>) -> f64 {
+    let max = f64::from(lantern_deck_engine::render::MAX_SIDE);
+    let width = width.unwrap_or(slide_width * 2.0).clamp(1.0, max);
+    (width / slide_width).min(max / slide_height)
 }
 
 /// Output path of each frame. A single frame goes to OUT; several get `-t<value>` (three decimals)
@@ -811,6 +824,29 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+
+    #[test]
+    fn render_all_keeps_existing_output() {
+        let dir = std::env::temp_dir().join(format!("lantern-deck-render-existing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let slide = dir.join("slide-01.png");
+        std::fs::write(&slide, b"existing").unwrap();
+        assert!(render(&args(&["--sample", "--all", "--scale", "0.01", dir.to_str().unwrap()])).is_err());
+        assert_eq!(std::fs::read(&slide).unwrap(), b"existing");
+        std::fs::remove_file(slide).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn render_transition_limits_portrait_and_landscape_dimensions() {
+        let max = f64::from(lantern_deck_engine::render::MAX_SIDE);
+        assert_eq!(transition_scale(100.0, 50.0, Some(f64::MAX)), max / 100.0);
+        assert_eq!(transition_scale(50.0, 100.0, Some(f64::MAX)), max / 100.0);
+        assert_eq!(transition_scale(100.0, 50.0, None), 2.0);
+        for width in ["NaN", "0.5"] {
+            assert!(render_transition(&args(&["--width", width])).unwrap_err().contains("--width"));
+        }
+    }
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()

@@ -180,7 +180,7 @@ impl UiFonts {
         if self.lookup.is_some() || self.pending.is_empty() {
             return;
         }
-        let text = std::mem::take(&mut self.pending);
+        let text = self.pending.clone();
         let have = self.faces.clone();
         let wake_ctx = ctx.clone();
         let viewport = ctx.viewport_id();
@@ -189,8 +189,17 @@ impl UiFonts {
             move || lookup_faces(&text, &have),
             move || wake_ctx.request_repaint_of(viewport),
         ) {
-            Ok(rx) => self.lookup = Some(rx),
-            Err(err) => log::warn!("cannot start interface font lookup worker: {err}"),
+            Ok(rx) => {
+                self.pending.clear();
+                self.lookup = Some(rx);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            Err(err) => {
+                self.pending.clear();
+                log::warn!("cannot start interface font lookup worker: {err}");
+            }
         }
     }
 

@@ -354,8 +354,11 @@ fn check_lang(doc: &lantern_deck_model::Presentation, p: &Value) -> String {
 }
 
 fn spelling(s: &mut Session, p: &Value) -> Result<Value> {
-    let st = s.doc()?;
-    let default = check_lang(&st.doc, p);
+    Ok(spelling_snapshot(&s.doc()?.doc, p))
+}
+
+pub fn spelling_snapshot(doc: &lantern_deck_model::Presentation, p: &Value) -> Value {
+    let default = check_lang(doc, p);
     let ignore: Vec<String> =
         p.get("ignore").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_lowercase).collect()).unwrap_or_default();
     let mut dicts: std::collections::HashMap<String, Option<Arc<crate::spell::Dictionary>>> = Default::default();
@@ -389,7 +392,7 @@ fn spelling(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
     };
-    for (i, sl) in st.doc.slides.iter().enumerate() {
+    for (i, sl) in doc.slides.iter().enumerate() {
         lantern_deck_model::walk(&sl.shapes, &mut |sh, _| {
             if let Some(t) = &sh.text {
                 for (pi, para) in t.paragraphs.iter().enumerate() {
@@ -411,7 +414,7 @@ fn spelling(s: &mut Session, p: &Value) -> Result<Value> {
             check(para, json!({"slide": i, "notes": true, "para": pi}), &mut out);
         }
     }
-    Ok(Value::Array(out))
+    Value::Array(out)
 }
 
 fn add_to_dictionary(_s: &mut Session, p: &Value) -> Result<Value> {
@@ -567,14 +570,18 @@ fn walk_text_mut(shapes: &mut [lantern_deck_model::Shape], depth: usize, f: &mut
 }
 
 fn dictionary_info(s: &mut Session, p: &Value) -> Result<Value> {
-    let lang = match s.doc() {
-        Ok(st) => check_lang(&st.doc, p),
-        Err(_) => str_param(p, "lang").unwrap_or("en-US").to_string(),
+    Ok(dictionary_info_snapshot(s.active().map(|st| st.doc.as_ref()), p))
+}
+
+pub fn dictionary_info_snapshot(doc: Option<&lantern_deck_model::Presentation>, p: &Value) -> Value {
+    let lang = match doc {
+        Some(doc) => check_lang(doc, p),
+        None => str_param(p, "lang").unwrap_or("en-US").to_string(),
     };
     let dirs = crate::spell::search_dirs();
     let found = crate::spell::find_in(&dirs, &lang).map(|(a, _)| a.with_extension("").display().to_string());
     let available = crate::spell::dictionary(&lang).is_some();
-    Ok(json!({"lang": lang, "available": available, "found": found, "folders": dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>()}))
+    json!({"lang": lang, "available": available, "found": found, "folders": dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>()})
 }
 
 fn start(s: &mut Session, from: usize) -> Result<Value> {

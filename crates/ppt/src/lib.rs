@@ -49,6 +49,14 @@ pub fn import(bytes: &[u8]) -> Result<Presentation, PptError> {
 /// [`import`], plus the slides the file lists but whose objects couldn't be found, so they are not
 /// in the presentation.
 pub fn import_checked(bytes: &[u8]) -> Result<(Presentation, Vec<String>), PptError> {
+    import_checked_cancellable(bytes, &|| false)
+}
+
+pub fn import_checked_cancellable(bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Vec<String>), PptError> {
+    let check = || {
+        if cancelled() { Err(PptError::Damaged(std::io::Error::from(std::io::ErrorKind::Interrupted).to_string())) } else { Ok(()) }
+    };
+    check()?;
     let file = cfb::CompoundFile::open(bytes).map_err(|e| match e {
         cfb::CfbError::NotCfb => PptError::NotPpt,
         other => PptError::Damaged(other.to_string()),
@@ -60,8 +68,12 @@ pub fn import_checked(bytes: &[u8]) -> Result<(Presentation, Vec<String>), PptEr
     let current_user = file.read_root_stream("Current User").unwrap_or_default();
     // A damaged or missing picture stream costs the pictures, not the presentation.
     let pictures = file.read_root_stream("Pictures").unwrap_or_default();
+    check()?;
     let d = doc::read(&current_user, &stream)?;
-    Ok((convert::convert(&d, &pictures), d.lost.clone()))
+    check()?;
+    let pres = convert::convert(&d, &pictures, cancelled);
+    check()?;
+    Ok((pres, d.lost))
 }
 
 #[cfg(test)]

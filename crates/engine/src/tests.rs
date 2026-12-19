@@ -4151,6 +4151,38 @@ fn undo_history_is_capped_by_memory_as_well_as_steps() {
     assert_eq!(s.doc().unwrap().history.undo.len(), 120);
 }
 
+#[test]
+fn undo_histories_share_one_budget_and_release_it_on_drop() {
+    static BUDGET: crate::UndoBudget = crate::UndoBudget {
+        used: std::sync::atomic::AtomicUsize::new(0),
+        limit: std::mem::size_of::<crate::HistoryEntry>() + 64,
+    };
+
+    fn record(session: &mut Session, redo: bool) {
+        let st = session.doc_mut().unwrap();
+        let entry = crate::HistoryEntry {
+            label: "test".into(),
+            doc: st.doc.clone(),
+            selection: st.selection.clone(),
+            vertex_kind: None,
+            reservation: None,
+        };
+        st.history.retain(entry, &st.doc, redo, &BUDGET);
+    }
+
+    let mut first = Session::with_new();
+    let mut second = Session::with_new();
+    record(&mut first, false);
+    record(&mut second, true);
+    assert_eq!(first.doc().unwrap().history.undo.len(), 1);
+    assert!(second.doc().unwrap().history.redo.is_empty());
+    drop(first);
+    record(&mut second, true);
+    assert_eq!(second.doc().unwrap().history.redo.len(), 1);
+    drop(second);
+    assert_eq!(BUDGET.used.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
 /// A slide's notes count toward the undo budget: small edits to a slide with large notes keep a
 /// copy of those notes per step, and must not slip past the budget as if the slide were empty.
 #[test]

@@ -1,5 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 pub type ReadFn = Box<dyn Fn(&str) -> Result<Vec<u8>, String>>;
+pub type WorkerReadFn = fn(&str, u64, &dyn Fn() -> bool) -> Result<Vec<u8>, String>;
 
 pub type WriteFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 
@@ -48,6 +49,8 @@ pub struct Services {
     /// Save dialog with a suggested name → path.
     pub pick_save: Option<PickFn>,
     pub read: Option<ReadFn>,
+    /// Desktop reader for picker paths. It runs on a bounded background worker.
+    pub worker_read: Option<WorkerReadFn>,
     pub write: Option<WriteFn>,
     /// Asynchronous open dialog (web). The callback receives the purpose and the request id
     /// from [`SlideApp::begin_external_file`]; the chosen file arrives through `inbox`.

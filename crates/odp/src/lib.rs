@@ -15,7 +15,7 @@ use std::io::{Cursor, Read};
 use thiserror::Error;
 
 pub use export::export;
-pub use import::import;
+pub use import::{import, import_cancellable};
 
 use lantern_deck_model::PhType;
 
