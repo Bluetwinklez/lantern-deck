@@ -1,18 +1,18 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Dialog, SlideApp, Ui, Value, check, field, json, num, seed_once, vec2};
-use crate::i18n::{Message, tr};
+use crate::i18n::{Message, tr, tr_format};
 
 /// Motion export settings as `file.export` params. Video shares the slide timeline with GIF.
 pub(super) fn motion_options(app: &SlideApp, ui: &mut Ui, d: &mut Dialog, video: bool) -> Result<Value, String> {
     use lantern_deck_engine::gif_export::{MAX_SECONDS, MIN_SECONDS};
     let n = app.session.active().map_or(0, |s| s.doc.slides.len());
     let width = if video { Ok(video_width(ui, d)) } else { gif_width(ui, d) };
-    field(ui, d, "Seconds per slide:", "gifSeconds", "5");
+    field(ui, d, tr(Message::SecondsPerSlide), "gifSeconds", "5");
     let n_text = n.max(1).to_string();
-    field(ui, d, "From slide:", "gifFrom", "1");
-    field(ui, d, "To slide:", "gifTo", &n_text);
-    let forever = !video && check(ui, d, "Loop forever", "gifLoop", true);
-    let hidden = check(ui, d, "Include hidden slides", "gifHidden", false);
+    field(ui, d, tr(Message::FromSlide), "gifFrom", "1");
+    field(ui, d, tr(Message::ToSlide), "gifTo", &n_text);
+    let forever = !video && check(ui, d, tr(Message::LoopForever), "gifLoop", true);
+    let hidden = check(ui, d, tr(Message::IncludeHiddenSlides), "gifHidden", false);
     let (animate_key, timings_key) = if video { ("videoAnimateTransitions", "videoSlideTimings") } else { ("gifAnimateTransitions", "gifSlideTimings") };
     let animate = check(ui, d, tr(Message::GifAnimateTransitions), animate_key, video);
     let use_timings = video && app.session.active().is_some_and(|s| s.doc.show.use_timings);
@@ -26,7 +26,7 @@ pub(super) fn motion_options(app: &SlideApp, ui: &mut Ui, d: &mut Dialog, video:
 
     let seconds = num(d, "gifSeconds", f64::NAN);
     if lantern_deck_engine::gif_export::check_seconds(seconds).is_err() {
-        return Err(format!("Seconds per slide: enter {MIN_SECONDS} to {MAX_SECONDS}"));
+        return Err(tr_format(Message::ExportSecondsRange, &[&MIN_SECONDS, &MAX_SECONDS]));
     }
     let mut p = json!({
         "width": width?, "secondsPerSlide": seconds, "loop": forever, "includeHidden": hidden,
@@ -34,7 +34,7 @@ pub(super) fn motion_options(app: &SlideApp, ui: &mut Ui, d: &mut Dialog, video:
     });
     let (from, to) = (num(d, "gifFrom", 1.0).round(), num(d, "gifTo", n as f64).round());
     if !(from >= 1.0 && from <= to && to <= n as f64) {
-        return Err(format!("Slides: choose a range from 1 to {n}"));
+        return Err(tr_format(Message::ExportSlideRange, &[&n]));
     }
     if from > 1.0 || to < n as f64 {
         p["slides"] = json!(((from as usize - 1)..(to as usize)).collect::<Vec<_>>());
@@ -58,15 +58,15 @@ fn gif_width(ui: &mut Ui, d: &mut Dialog) -> Result<Value, String> {
     use lantern_deck_engine::gif_export::{MAX_WIDTH, MIN_WIDTH, SIZE_PRESETS};
     let size = d.get("gifSize", "medium");
     let size_label = |k: &str| match k {
-        "small" => "Small (640 px wide)",
-        "large" => "Large (1280 px wide)",
-        "extraLarge" => "Extra Large (1920 px wide)",
-        "custom" => "Custom width",
-        _ => "Medium (960 px wide)",
+        "small" => tr(Message::Small640PxWide),
+        "large" => tr(Message::Large1280PxWide),
+        "extraLarge" => tr(Message::ExtraLarge1920PxWide),
+        "custom" => tr(Message::CustomWidth),
+        _ => tr(Message::Medium960PxWide),
     };
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new("Size:"));
+        let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new(tr(Message::SizeLabel)));
         let combo = egui::ComboBox::from_id_salt("gif_size").selected_text(size_label(&size)).show_ui(ui, |ui| {
             for k in SIZE_PRESETS.iter().map(|(k, _)| *k).chain(["custom"]) {
                 if ui.selectable_label(size == k, size_label(k)).clicked() {
@@ -77,10 +77,10 @@ fn gif_width(ui: &mut Ui, d: &mut Dialog) -> Result<Value, String> {
         let _ = combo.response.labelled_by(field.id);
     });
     if size == "custom" {
-        field(ui, d, "Width (pixels):", "gifWidth", "960");
+        field(ui, d, tr(Message::WidthPixels), "gifWidth", "960");
         let w = num(d, "gifWidth", 960.0).round();
         if !(f64::from(MIN_WIDTH)..=f64::from(MAX_WIDTH)).contains(&w) {
-            return Err(format!("Width: enter {MIN_WIDTH} to {MAX_WIDTH} pixels"));
+            return Err(tr_format(Message::ExportWidthRange, &[&MIN_WIDTH, &MAX_WIDTH]));
         }
         Ok(json!(w as u32))
     } else {

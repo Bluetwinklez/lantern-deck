@@ -1,11 +1,12 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{Color32, CornerRadius, Dialog, SchemeSlot, Sense, SlideApp, Stroke, Tokens, Ui, Value, buttons, json, theme, vec2};
 
 fn seed_theme_colors(d: &mut Dialog) {
     if d.fields.contains_key("seeded") {
         return;
     }
-    let name = d.params.get("name").and_then(Value::as_str).unwrap_or("Custom");
+    let name = d.params.get("name").and_then(Value::as_str).unwrap_or(tr(Message::Custom));
     d.fields.insert("schemeName".into(), name.to_string());
     let obj = d.params.get("colors").and_then(Value::as_object);
     for slot in SchemeSlot::THEME {
@@ -27,7 +28,7 @@ fn theme_color_row(ui: &mut Ui, d: &mut Dialog, slot: SchemeSlot) {
         let resp = ui.add(egui::TextEdit::singleline(&mut v).desired_width(84.0).id_salt(("theme-hex", key)));
         let shown = v.clone();
         resp.widget_info(move || {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("{} hex", slot.label()));
+            let mut info = egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr_format(Message::ThemeColorHex, &[&slot.label()]));
             info.current_text_value = Some(shown.clone());
             info
         });
@@ -38,13 +39,13 @@ fn theme_color_row(ui: &mut Ui, d: &mut Dialog, slot: SchemeSlot) {
 fn theme_color_payload(d: &mut Dialog) -> Result<Value, String> {
     let name = d.get("schemeName", "").trim().to_string();
     if name.is_empty() {
-        return Err("Enter a scheme name.".into());
+        return Err(tr(Message::EnterASchemeName).into());
     }
     let mut colors = serde_json::Map::new();
     for slot in SchemeSlot::THEME {
         let raw = d.get(slot.xml_name(), "");
         let Some(rgb) = lantern_deck_color::Rgba::from_hex(raw.trim()) else {
-            return Err(format!("{} needs a colour like #RRGGBB.", slot.label()));
+            return Err(tr_format(Message::ThemeColorInvalid, &[&slot.label()]));
         };
         colors.insert(slot.xml_name().into(), Value::String(format!("#{}", rgb.hex())));
     }
@@ -71,18 +72,18 @@ pub(super) fn theme_colors_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialo
     ui.add_space(6.0);
     let mut name = d.get("schemeName", "");
     ui.horizontal(|ui| {
-        ui.label("Name:");
+        ui.label(tr(Message::NameLabel));
         let resp = ui.add(egui::TextEdit::singleline(&mut name).desired_width(280.0).id_salt("schemeName"));
         let shown = name.clone();
         resp.widget_info(move || {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Scheme name");
+            let mut info = egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(Message::SchemeName));
             info.current_text_value = Some(shown.clone());
             info
         });
     });
     d.fields.insert("schemeName".into(), name);
-    ui.label(egui::RichText::new("Applies to this presentation's theme colours.").size(11.0).color(Tokens::get(ui.ctx()).text_dim));
-    let (ok, cancel) = buttons(ui, "Save");
+    ui.label(egui::RichText::new(tr(Message::AppliesToThisPresentationSThemeColours)).size(11.0).color(Tokens::get(ui.ctx()).text_dim));
+    let (ok, cancel) = buttons(ui, tr(Message::Save));
     if ok {
         match theme_color_payload(d) {
             Ok(payload) => return app.run("design.colors", payload).is_ok(),

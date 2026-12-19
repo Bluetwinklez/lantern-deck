@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{Dialog, exact_of, field_of};
 
 /// A Slide Size field set to `pt`: two decimals of the unit shown, the exact points kept beside.
@@ -22,8 +23,8 @@ pub(super) fn slide_dim_points(d: &Dialog, key: &str, ppu: f64, default: f64) ->
 /// The unit's abbreviation in a field label, "Width (cm):".
 pub(super) fn unit_abbr(unit: lantern_deck_geom::Unit) -> &'static str {
     match unit {
-        lantern_deck_geom::Unit::Inches => "in",
-        lantern_deck_geom::Unit::Centimeters => "cm",
+        lantern_deck_geom::Unit::Inches => tr(Message::InchesAbbreviation),
+        lantern_deck_geom::Unit::Centimeters => tr(Message::CentimetersAbbreviation),
         lantern_deck_geom::Unit::Points => "pt",
         lantern_deck_geom::Unit::Pixels => "px",
     }

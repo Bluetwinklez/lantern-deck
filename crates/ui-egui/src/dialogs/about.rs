@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{Color32, CornerRadius, Rect, Sense, SlideApp, Stroke, Tokens, Ui, pos2, theme, vec2};
 
 /// Room the About credits need for their table; the About tab keeps its compact size.
@@ -24,14 +25,14 @@ pub fn about(_app: &mut SlideApp, ui: &mut Ui) {
         ui.label(egui::RichText::new(crate::flavor::app_name()).font(theme::bold(22.0)));
         ui.label(egui::RichText::new(version_line()).color(t.text_dim));
         ui.add_space(6.0);
-        ui.label("Presentations and slide shows, rebuilt from scratch in pure Rust.");
-        ui.label("An open-source, clean-room project. Not affiliated with Microsoft.");
+        ui.label(tr(Message::AboutPresentationApp));
+        ui.label(tr(Message::AboutProjectNotice));
         ui.add_space(6.0);
-        ui.hyperlink_to("Report an issue", lantern_deck_engine::links::DISCORD);
-        ui.hyperlink_to("https://github.com/Bluetwinklez/lantern-deck", lantern_deck_engine::links::APP_PAGE);
-        ui.hyperlink_to("Source on GitHub", lantern_deck_engine::links::GITHUB);
+        ui.hyperlink_to(tr(Message::ReportAnIssue), lantern_deck_engine::links::DISCORD);
+        ui.hyperlink_to(tr(Message::Releases), lantern_deck_engine::links::APP_PAGE);
+        ui.hyperlink_to(tr(Message::SourceCode), lantern_deck_engine::links::GITHUB);
         ui.add_space(6.0);
-        ui.label(egui::RichText::new("MIT OR Apache-2.0 · © 2026 ArtCraft Team and the DeckCraft contributors").size(11.0).color(t.text_faint));
+        ui.label(egui::RichText::new(tr(Message::CopyrightNotice)).size(11.0).color(t.text_faint));
     });
 }
 
@@ -39,7 +40,7 @@ pub fn about(_app: &mut SlideApp, ui: &mut Ui) {
 /// from `[workspace.package] version` (the single source of truth, `cargo xtask version`); the
 /// release workflow sets `LANTERN_DECK_BUILD_SHA` / `LANTERN_DECK_BUILD_DATE` at build time.
 pub fn version_line() -> String {
-    let mut s = format!("Version {}", crate::flavor::version());
+    let mut s = tr_format(Message::AboutVersion, &[&crate::flavor::version()]);
     let sha = option_env!("LANTERN_DECK_BUILD_SHA").map(|s| s.get(..9).unwrap_or(s)).filter(|s| !s.is_empty());
     let date = option_env!("LANTERN_DECK_BUILD_DATE").filter(|s| !s.is_empty());
     match (sha, date) {
@@ -93,7 +94,7 @@ mod about_credits_tests {
             );
         h.run_steps(4);
         assert_eq!(tab_of(&h), "about");
-        for label in ["Contributors", "Models", "About", "Models", "Contributors"] {
+        for label in [tr(Message::Contributors), tr(Message::Models), tr(Message::About), tr(Message::Models), tr(Message::Contributors)] {
             h.get_by_label(label).click();
             h.run_steps(3);
             assert_eq!(tab_of(&h), label.to_lowercase(), "clicking {label} switches the tab");
@@ -108,7 +109,7 @@ mod about_credits_tests {
             let mut block = egui::Rect::NOTHING;
             let mut whole = egui::Rect::NOTHING;
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
-                tabs = ui.label("About").rect;
+                tabs = ui.label(tr(Message::About)).rect;
                 block = credits_block(ui, models);
                 whole = ui.min_rect();
             });

@@ -1,3 +1,4 @@
+use crate::i18n::{Message, tr};
 use super::{Color32, Dialog, SlideApp, Ui, buttons, check, field, json, num, theme};
 
 fn format_spacing(v: f64) -> String {
@@ -10,20 +11,20 @@ fn format_spacing(v: f64) -> String {
 /// Grid Options: spacing, snap and whether the grid and guides are drawn. OK applies one
 /// `view.gridOptions` call; Cancel leaves the presentation as it was.
 pub(super) fn grid_options(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    ui.label(egui::RichText::new("Snap").font(theme::bold(13.0)));
-    let snap = check(ui, d, "Snap objects to grid", "snap", app.session.prefs.snap_to_grid);
-    let smart = check(ui, d, "Snap objects to other objects", "smart", app.session.prefs.smart_guides);
+    ui.label(egui::RichText::new(tr(Message::Snap)).font(theme::bold(13.0)));
+    let snap = check(ui, d, tr(Message::SnapObjectsToGrid), "snap", app.session.prefs.snap_to_grid);
+    let smart = check(ui, d, tr(Message::SnapObjectsToOtherObjects), "smart", app.session.prefs.smart_guides);
     let spacing_default = format_spacing(app.session.prefs.grid_spacing);
-    field(ui, d, "Spacing (pt):", "spacing", &spacing_default);
+    field(ui, d, tr(Message::SpacingPt), "spacing", &spacing_default);
     ui.add_space(6.0);
-    ui.label(egui::RichText::new("Display").font(theme::bold(13.0)));
-    let gridlines = check(ui, d, "Display grid on screen", "gridlines", app.ui.gridlines);
-    let guides = check(ui, d, "Display drawing guides on screen", "guides", app.ui.guides);
+    ui.label(egui::RichText::new(tr(Message::Display)).font(theme::bold(13.0)));
+    let gridlines = check(ui, d, tr(Message::DisplayGridOnScreen), "gridlines", app.ui.gridlines);
+    let guides = check(ui, d, tr(Message::DisplayDrawingGuidesOnScreen), "guides", app.ui.guides);
     if let Some(err) = d.fields.get("error").cloned().filter(|s| !s.is_empty()) {
         ui.add_space(4.0);
         ui.label(egui::RichText::new(err).color(Color32::from_rgb(0xB0, 0x30, 0x30)));
     }
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let spacing = num(d, "spacing", app.session.prefs.grid_spacing);
         match app.run("view.gridOptions", json!({"spacing": spacing, "snap": snap, "smartGuides": smart, "gridlines": gridlines, "guides": guides})) {

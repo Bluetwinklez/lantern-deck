@@ -3,6 +3,7 @@
 //! build.rs from contributors/contributors.json; nothing is
 //! read at run time.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::cmp::Ordering;
 
 use egui::RichText;
@@ -49,9 +50,9 @@ impl NameMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            NameMode::Username => "Username",
-            NameMode::DisplayName => "Display name",
-            NameMode::RealName => "Real name",
+            NameMode::Username => tr(Message::Username),
+            NameMode::DisplayName => tr(Message::DisplayName),
+            NameMode::RealName => tr(Message::RealName),
         }
     }
 }
@@ -88,16 +89,16 @@ impl SortKey {
     /// Menu label and table header.
     pub fn label(self) -> (&'static str, &'static str) {
         match self {
-            SortKey::Name => ("Name (A–Z)", "Name"),
-            SortKey::Prs => ("Merged PRs", "PRs"),
-            SortKey::Commits => ("Commits", "Commits"),
-            SortKey::LinesAdded => ("Lines added", "+LOC"),
-            SortKey::LinesDeleted => ("Lines deleted", "−LOC"),
-            SortKey::LinesDelta => ("Line delta", "ΔLOC"),
-            SortKey::BinaryAdded => ("Binary assets added", "+Bin"),
-            SortKey::BinaryDeleted => ("Binary assets removed", "−Bin"),
-            SortKey::FirstCommit => ("First commit", "First"),
-            SortKey::LastCommit => ("Last commit", "Last"),
+            SortKey::Name => (tr(Message::NameAZ), tr(Message::Name)),
+            SortKey::Prs => (tr(Message::MergedPrs), tr(Message::Prs)),
+            SortKey::Commits => (tr(Message::Commits), tr(Message::Commits)),
+            SortKey::LinesAdded => (tr(Message::LinesAdded), tr(Message::AddedLoc)),
+            SortKey::LinesDeleted => (tr(Message::LinesDeleted), tr(Message::RemovedLoc)),
+            SortKey::LinesDelta => (tr(Message::LineDelta), tr(Message::DeltaLoc)),
+            SortKey::BinaryAdded => (tr(Message::BinaryAssetsAdded), tr(Message::AddedBin)),
+            SortKey::BinaryDeleted => (tr(Message::BinaryAssetsRemoved), tr(Message::RemovedBin)),
+            SortKey::FirstCommit => (tr(Message::FirstCommit), tr(Message::First)),
+            SortKey::LastCommit => (tr(Message::LastCommit), tr(Message::Last)),
         }
     }
 
@@ -123,18 +124,20 @@ impl Contributor {
 
     /// One line with everything we know, for tooltips.
     pub fn summary(&self) -> String {
-        format!(
-            "@{}: {} PRs, {} commits, +{} / −{} lines (Δ {}), +{} / −{} binary assets, {} – {}",
-            self.login,
-            self.prs,
-            self.commits,
-            group(self.lines_added),
-            group(self.lines_deleted),
-            signed(self.lines_delta()),
-            self.binary_added,
-            self.binary_deleted,
-            day(self.first_commit),
-            day(self.last_commit),
+        tr_format(
+            Message::ContributorSummary,
+            &[
+                &self.login,
+                &self.prs,
+                &self.commits,
+                &group(self.lines_added),
+                &group(self.lines_deleted),
+                &signed(self.lines_delta()),
+                &self.binary_added,
+                &self.binary_deleted,
+                &day(self.first_commit),
+                &day(self.last_commit),
+            ],
         )
     }
 }
@@ -215,14 +218,14 @@ pub fn contributors_ui(ui: &mut egui::Ui) {
     let id = egui::Id::unique("credits_view");
     let mut v = ui.data_mut(|d| d.get_temp::<View>(id)).unwrap_or_default();
     ui.horizontal_wrapped(|ui| {
-        ui.label("Show");
+        ui.label(tr(Message::Show));
         for m in NameMode::ALL {
             if ui.selectable_label(v.names == m, m.label()).clicked() {
                 v.names = m;
             }
         }
         ui.separator();
-        let field = ui.label("Sort");
+        let field = ui.label(tr(Message::Sort));
         let combo = egui::ComboBox::from_id_salt("credits_sort").selected_text(v.key.label().0).show_ui(ui, |ui| {
             for k in SortKey::ALL {
                 if ui.selectable_label(v.key == k, k.label().0).clicked() {
@@ -232,22 +235,22 @@ pub fn contributors_ui(ui: &mut egui::Ui) {
             }
         });
         let _ = combo.response.labelled_by(field.id);
-        if ui.button(if v.ascending { "▲" } else { "▼" }).on_hover_text("Reverse the order").clicked() {
+        if ui.button(if v.ascending { "▲" } else { "▼" }).on_hover_text(tr(Message::ReverseTheOrder)).clicked() {
             v.ascending = !v.ascending;
         }
         ui.separator();
-        if ui.selectable_label(!v.table, "Grab bag").clicked() {
+        if ui.selectable_label(!v.table, tr(Message::GrabBag)).clicked() {
             v.table = false;
         }
-        if ui.selectable_label(v.table, "Table").clicked() {
+        if ui.selectable_label(v.table, tr(Message::Table)).clicked() {
             v.table = true;
         }
     });
     let list = sorted(CONTRIBUTORS, v.names, v.key, v.ascending);
-    ui.label(RichText::new(format!("{} contributors · {} commits", list.len(), group(TOTAL_COMMITS))).small().weak());
+    ui.label(RichText::new(tr_format(Message::ContributorCounts, &[&list.len(), &group(TOTAL_COMMITS)])).small().weak());
     ui.separator();
     if list.is_empty() {
-        ui.label("No contributor data was built into this copy.");
+        ui.label(tr(Message::NoContributorDataWasBuiltIntoThisCopy));
     } else if v.table {
         // The table scrolls vertically itself, under a fixed header; it only scrolls sideways
         // once its columns are dragged wider than the dialog.
@@ -414,12 +417,19 @@ fn table(ui: &mut egui::Ui, list: &[&Contributor], v: &mut View) {
 /// About ▸ Models: AI models credited in Co-Authored-By trailers.
 pub fn models_ui(ui: &mut egui::Ui) {
     if MODELS.is_empty() {
-        ui.label("No model credits were built into this copy.");
+        ui.label(tr(Message::NoModelCreditsWereBuiltIntoThisCopy));
         return;
     }
     let assisted: u64 = MODELS.iter().map(|m| m.commits).max().unwrap_or(0).max(1);
     let h = row_height(ui);
-    let titles = ["Company", "Model", "Version", "Commits", "% of all commits", "Lines +/−"];
+    let titles = [
+        tr(Message::Company),
+        tr(Message::Model),
+        tr(Message::Version),
+        tr(Message::Commits),
+        tr(Message::PercentOfAllCommits),
+        tr(Message::LinesAddedAndRemoved),
+    ];
     // Company, Model and Version read as text; the counts line up on the right.
     let right = [false, false, false, true, true, true];
     let rows: Vec<[String; 6]> = MODELS

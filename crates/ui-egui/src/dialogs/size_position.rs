@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{Dialog, SlideApp, Ui, Value, buttons, check, edited, exact_of, field_of, json, num_text, parse_shown, text_row};
 
 fn put_dim(d: &mut Dialog, key: &str, exact: f64, shown: String) {
@@ -134,38 +135,38 @@ fn reconcile_size_fields(d: &mut Dialog) {
 
 fn shown_points(d: &Dialog, key: &str, label: &str) -> Result<f64, String> {
     if edited(d, key) {
-        let n = parse_shown(&field_of(d, key)).ok_or_else(|| format!("{label} must be a number"))?;
+        let n = parse_shown(&field_of(d, key)).ok_or_else(|| tr_format(Message::NumberExpected, &[&label]))?;
         return Ok(n * 72.0);
     }
-    exact_of(d, key).ok_or_else(|| format!("{label} must be a number"))
+    exact_of(d, key).ok_or_else(|| tr_format(Message::NumberExpected, &[&label]))
 }
 
 fn shown_number(d: &Dialog, key: &str, label: &str) -> Result<f64, String> {
     if edited(d, key) {
-        return parse_shown(&field_of(d, key)).ok_or_else(|| format!("{label} must be a number"));
+        return parse_shown(&field_of(d, key)).ok_or_else(|| tr_format(Message::NumberExpected, &[&label]));
     }
-    exact_of(d, key).ok_or_else(|| format!("{label} must be a number"))
+    exact_of(d, key).ok_or_else(|| tr_format(Message::NumberExpected, &[&label]))
 }
 
 fn size_position_value(d: &Dialog) -> Result<Value, String> {
-    let x = shown_points(d, "x", "Horizontal")?;
-    let y = shown_points(d, "y", "Vertical")?;
-    let rot = shown_number(d, "rot", "Rotation")?;
+    let x = shown_points(d, "x", tr(Message::Horizontal))?;
+    let y = shown_points(d, "y", tr(Message::Vertical))?;
+    let rot = shown_number(d, "rot", tr(Message::Rotation))?;
     let base_w = parse_shown(&field_of(d, "baseW")).unwrap_or(1.0);
     let base_h = parse_shown(&field_of(d, "baseH")).unwrap_or(1.0);
     let mut w = if edited(d, "w") {
-        shown_points(d, "w", "Width")?
+        shown_points(d, "w", tr(Message::Width))?
     } else if edited(d, "scaleW") {
-        base_w * shown_number(d, "scaleW", "Scale width")? / 100.0
+        base_w * shown_number(d, "scaleW", tr(Message::ScaleWidth))? / 100.0
     } else {
-        shown_points(d, "w", "Width")?
+        shown_points(d, "w", tr(Message::Width))?
     };
     let mut h = if edited(d, "h") {
-        shown_points(d, "h", "Height")?
+        shown_points(d, "h", tr(Message::Height))?
     } else if edited(d, "scaleH") {
-        base_h * shown_number(d, "scaleH", "Scale height")? / 100.0
+        base_h * shown_number(d, "scaleH", tr(Message::ScaleHeight))? / 100.0
     } else {
-        shown_points(d, "h", "Height")?
+        shown_points(d, "h", tr(Message::Height))?
     };
     if field_of(d, "lock") == "1" {
         let ar = if base_h > 0.0 { base_w / base_h } else { 1.0 };
@@ -181,20 +182,20 @@ fn size_position_value(d: &Dialog) -> Result<Value, String> {
 
 pub(super) fn size_position_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     seed_size_position(app, d);
-    ui.label(egui::RichText::new("Size").strong());
-    text_row(ui, d, "Height (in):", "h");
-    text_row(ui, d, "Width (in):", "w");
-    text_row(ui, d, "Rotation (°):", "rot");
-    text_row(ui, d, "Scale height (%):", "scaleH");
-    text_row(ui, d, "Scale width (%):", "scaleW");
-    check(ui, d, "Lock aspect ratio", "lock", false);
+    ui.label(egui::RichText::new(tr(Message::Size)).strong());
+    text_row(ui, d, tr(Message::HeightIn), "h");
+    text_row(ui, d, tr(Message::WidthIn), "w");
+    text_row(ui, d, tr(Message::RotationLabel), "rot");
+    text_row(ui, d, tr(Message::ScaleHeightLabel), "scaleH");
+    text_row(ui, d, tr(Message::ScaleWidthLabel), "scaleW");
+    check(ui, d, tr(Message::LockAspectRatio), "lock", false);
     ui.add_space(8.0);
-    ui.label(egui::RichText::new("Position").strong());
-    ui.label("From the top-left corner of the slide");
-    text_row(ui, d, "Horizontal (in):", "x");
-    text_row(ui, d, "Vertical (in):", "y");
+    ui.label(egui::RichText::new(tr(Message::Position)).strong());
+    ui.label(tr(Message::FromTheTopLeftCornerOfTheSlide));
+    text_row(ui, d, tr(Message::HorizontalIn), "x");
+    text_row(ui, d, tr(Message::VerticalIn), "y");
     reconcile_size_fields(d);
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         match size_position_value(d) {
             Ok(p) => return app.run("shape.sizePosition", p).is_ok(),

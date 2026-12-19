@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     Align2, Backstage, CONTENT_W, Color32, CornerRadius, Icon, Outcome, Page, Rect, RichText, Sense, SlideApp, Stroke, StrokeKind, Tokens, Ui, Value,
     arrow_link, dim, heading, icons, json, pos2, search, theme, vec2,
@@ -36,13 +37,15 @@ fn new_tiles(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize, blank: 
     let q = query.trim().to_lowercase();
     let themes: Vec<lantern_deck_model::Theme> =
         lantern_deck_model::theme::builtin_themes().into_iter().filter(|th| q.is_empty() || th.name.to_lowercase().contains(&q)).collect();
-    let sample = q.is_empty() || "sample deck northern lights".contains(&q);
+    let sample_label = tr(Message::SampleNorthernLights);
+    let sample_search = sample_label.to_lowercase();
+    let sample = q.is_empty() || sample_search.contains(&q) || sample_search.replace(':', "").contains(&q);
     if themes.is_empty() && !sample {
         return false;
     }
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
-        if blank && tile(ui, "Blank Presentation", None, false).clicked() {
+        if blank && tile(ui, tr(Message::BlankPresentation), None, false).clicked() {
             let _ = app.run("file.new", json!({}));
         }
         let mut shown = 0;
@@ -57,7 +60,7 @@ fn new_tiles(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize, blank: 
         }
         if sample && shown < limit {
             let th = lantern_deck_model::theme::builtin_themes().into_iter().find(|t| t.name == "Lantern Deck");
-            if tile(ui, "Sample deck: Northern Lights", th.as_ref(), false).clicked()
+            if tile(ui, sample_label, th.as_ref(), false).clicked()
                 && let Err(e) = lantern_deck_engine::sample::open_sample(&mut app.session)
             {
                 app.set_status(e.to_string());
@@ -98,14 +101,14 @@ pub fn split_path(path: &str) -> (String, String) {
 fn recent_list(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize) {
     let t = Tokens::get(ui.ctx());
     if app.ui.recent.is_empty() {
-        dim(ui, "Presentations you open show up here. Use Open to browse for one.");
+        dim(ui, tr(Message::RecentEmpty));
         return;
     }
     let q = query.trim().to_lowercase();
     let list: Vec<String> =
         app.ui.recent.iter().filter(|p| q.is_empty() || split_path(p).0.to_lowercase().contains(&q)).take(limit).cloned().collect();
     if list.is_empty() {
-        dim(ui, &format!("No recent presentations match “{}”.", query.trim()));
+        dim(ui, &tr_format(Message::RecentNoMatches, &[&query.trim()]));
         return;
     }
     let width = ui.available_width().min(CONTENT_W);
@@ -129,22 +132,22 @@ fn recent_list(app: &mut SlideApp, ui: &mut Ui, query: &str, limit: usize) {
             p.text(pos2(rect.left() + 44.0, rect.center().y + 9.0), Align2::LEFT_CENTER, &folder, theme::font(11.0), t.text_dim);
             // A missing file says so before it is clicked (#172).
             if missing {
-                p.text(pos2(visible_right - 82.0, rect.center().y), Align2::RIGHT_CENTER, "(missing)", theme::font(11.0), t.text_dim);
+                p.text(pos2(visible_right - 82.0, rect.center().y), Align2::RIGHT_CENTER, tr(Message::Missing), theme::font(11.0), t.text_dim);
             }
         }
-        let resp = if missing { resp.on_hover_text(format!("{path} — this file can't be found")) } else { resp.on_hover_text(&path) };
+        let resp = if missing { resp.on_hover_text(tr_format(Message::MissingRecentFile, &[&path])) } else { resp.on_hover_text(&path) };
         // Remove from the list: a real labelled widget on top of the row, with a code-drawn icon
         // (a text glyph would need a font that has it).
         let x = ui.allocate_rect(
             Rect::from_min_max(pos2(visible_right - 32.0, rect.top() + 5.0), pos2(visible_right, rect.bottom() - 5.0)),
             Sense::click(),
         );
-        x.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Remove from Recent"));
+        x.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::RemoveFromRecent)));
         if x.hovered() {
             ui.painter().rect_filled(x.rect, CornerRadius::same(3), t.hover);
         }
         icons::paint(ui.painter(), Rect::from_center_size(x.rect.center(), vec2(14.0, 14.0)), Icon::Close, t.text_dim, false);
-        if x.on_hover_text("Remove from Recent").clicked() {
+        if x.on_hover_text(tr(Message::RemoveFromRecent)).clicked() {
             app.forget_recent(&path);
         }
         if resp.clicked() {
@@ -211,13 +214,13 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
         crate::dialogs::paint_logo(ui.painter(), r);
-        ui.label(RichText::new("Lantern Deck").font(theme::bold(24.0)).color(t.text));
+        ui.label(RichText::new(tr(Message::LanternDeck)).font(theme::bold(24.0)).color(t.text));
     });
     ui.add_space(18.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("New").font(theme::bold(16.0)).color(t.text));
+        ui.label(RichText::new(tr(Message::New)).font(theme::bold(16.0)).color(t.text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if arrow_link(ui, "More themes") {
+            if arrow_link(ui, tr(Message::MoreThemes)) {
                 out.page = Some(Page::New);
             }
         });
@@ -226,9 +229,9 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
     new_tiles(app, ui, "", 5, true);
     ui.add_space(22.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Templates").font(theme::bold(16.0)).color(t.text));
+        ui.label(RichText::new(tr(Message::Templates)).font(theme::bold(16.0)).color(t.text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if arrow_link(ui, "More templates") {
+            if arrow_link(ui, tr(Message::MoreTemplates)) {
                 out.page = Some(Page::New);
             }
         });
@@ -237,9 +240,9 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
     template_tiles(app, ui, "", 3);
     ui.add_space(22.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Recent").font(theme::bold(16.0)).color(t.text));
+        ui.label(RichText::new(tr(Message::Recent)).font(theme::bold(16.0)).color(t.text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            search(ui, &mut bs.query, "Search for a file", 280.0);
+            search(ui, &mut bs.query, tr(Message::SearchForAFile), 280.0);
         });
     });
     ui.add_space(6.0);
@@ -247,19 +250,19 @@ pub(super) fn home(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: &mu
     if app.ui.recent.len() > 8 {
         ui.add_space(6.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            if arrow_link(ui, "More presentations") {
+            if arrow_link(ui, tr(Message::MorePresentations)) {
                 out.page = Some(Page::Open);
             }
         });
     }
     ui.add_space(30.0);
-    ui.hyperlink_to("Report an issue", lantern_deck_engine::links::DISCORD);
+    ui.hyperlink_to(tr(Message::ReportAnIssue), lantern_deck_engine::links::DISCORD);
 }
 
 /// New: a blank presentation, then every theme and starter template, with a search box.
 pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     let t = Tokens::get(ui.ctx());
-    if tile(ui, "Blank Presentation", None, true).clicked() {
+    if tile(ui, tr(Message::BlankPresentation), None, true).clicked() {
         let _ = app.run("file.new", json!({}));
     }
     ui.add_space(8.0);
@@ -267,19 +270,19 @@ pub(super) fn new_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     let (r, _) = ui.allocate_exact_size(vec2(w, 1.0), Sense::hover());
     ui.painter().line_segment([r.left_center(), r.right_center()], Stroke::new(1.0, t.separator));
     ui.add_space(14.0);
-    search(ui, &mut bs.query, "Search for themes and templates", 380.0);
+    search(ui, &mut bs.query, tr(Message::SearchForThemesAndTemplates), 380.0);
     ui.add_space(14.0);
     let q = bs.query.clone();
     let themes = new_tiles(app, ui, &q, usize::MAX, false);
     let templates = if q.trim().is_empty() || !lantern_deck_engine::templates::matching(&q).is_empty() {
         ui.add_space(18.0);
-        heading(ui, "Templates");
+        heading(ui, tr(Message::Templates));
         template_tiles(app, ui, &q, usize::MAX)
     } else {
         false
     };
     if !themes && !templates {
-        dim(ui, &format!("No themes or templates match “{}”.", q.trim()));
+        dim(ui, &tr_format(Message::ThemesNoMatches, &[&q.trim()]));
     }
 }
 
@@ -289,16 +292,16 @@ pub(super) fn open_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(230.0);
-            place_row(ui, Icon::Recent, "Recent", true, 220.0);
-            if place_row(ui, Icon::OpenFolder, "Browse", false, 220.0).on_hover_text("Open a presentation from a folder (Ctrl+O)").clicked() {
+            place_row(ui, Icon::Recent, tr(Message::Recent), true, 220.0);
+            if place_row(ui, Icon::OpenFolder, tr(Message::Browse), false, 220.0).on_hover_text(tr(Message::BrowsePresentationHint)).clicked() {
                 let _ = app.run("app.openDialog", json!({}));
             }
             if app.session.recovery_dir.is_some() {
                 ui.add_space(24.0);
-                if ui.button("Recover Unsaved Presentations").clicked() {
+                if ui.button(tr(Message::RecoverUnsavedPresentations)).clicked() {
                     match app.run("file.recovery.open", json!({})) {
                         Ok(v) if v.get("opened").and_then(Value::as_array).is_some_and(|a| a.is_empty()) => {
-                            app.set_status("There are no unsaved presentations to recover");
+                            app.set_status(tr(Message::NoUnsavedToRecover));
                         }
                         _ => {}
                     }
@@ -310,9 +313,9 @@ pub(super) fn open_page(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
         ui.painter().line_segment([r.center_top(), r.center_bottom()], Stroke::new(1.0, t.separator));
         ui.add_space(24.0);
         ui.vertical(|ui| {
-            search(ui, &mut bs.query, "Search for a file", 380.0);
+            search(ui, &mut bs.query, tr(Message::SearchForAFile), 380.0);
             ui.add_space(12.0);
-            heading(ui, "Presentations");
+            heading(ui, tr(Message::Presentations));
             let q = bs.query.clone();
             recent_list(app, ui, &q, usize::MAX);
         });

@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{Dialog, SlideApp, Tokens, Ui, Value, buttons, check, field, json};
 
 fn album_items(d: &Dialog) -> Option<Vec<Value>> {
@@ -14,9 +15,9 @@ fn store_album_items(d: &mut Dialog, items: &[Value]) {
 fn album_item_label(v: &Value) -> String {
     if let Some(text) = v.get("text").and_then(Value::as_str) {
         let text = text.trim();
-        if text.is_empty() { "Text Box".to_string() } else { format!("Text: {text}") }
+        if text.is_empty() { tr(Message::TextBox).to_string() } else { tr_format(Message::AlbumBoxText, &[&text]) }
     } else {
-        v.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Picture").to_string()
+        v.get("name").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(tr(Message::Picture)).to_string()
     }
 }
 
@@ -24,7 +25,7 @@ fn pick_album_picture(app: &mut SlideApp) -> Option<Value> {
     let path = if let Some(pick) = app.services.pick_open.as_mut() {
         pick("picture")
     } else {
-        app.set_status("Pass pictures to insert.photoAlbum");
+        app.set_status(tr(Message::AlbumPictureInputHint));
         None
     };
     let path = path?;
@@ -49,16 +50,16 @@ fn pick_album_picture(app: &mut SlideApp) -> Option<Value> {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            app.set_status("The web build inserts album pictures from data passed to insert.photoAlbum");
+            app.set_status(tr(Message::WebAlbumPictureHint));
             return None;
         }
     };
     if loaded.is_empty() {
-        app.set_status("That file is empty");
+        app.set_status(tr(Message::ThatFileIsEmpty));
         return None;
     }
     if loaded.len() > 32 * 1024 * 1024 {
-        app.set_status("That picture is larger than 32 MB");
+        app.set_status(tr(Message::ThatPictureIsLargerThan32Mb));
         return None;
     }
     let name = std::path::Path::new(&path).file_name().and_then(std::ffi::OsStr::to_str).filter(|s| !s.is_empty()).unwrap_or("picture").to_string();
@@ -155,13 +156,13 @@ pub(super) fn photo_album_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
     ui.set_min_width(440.0);
     egui::ScrollArea::vertical().max_height(520.0).id_salt("album_body").show(ui, |ui| {
         ui.set_min_width(420.0);
-        ui.label("Pictures in album");
+        ui.label(tr(Message::PicturesInAlbum));
         let items = album_items(d).unwrap_or_default();
         let mut sel = d.get("sel", "0").parse::<usize>().unwrap_or(0);
         // Fixed height so adding pictures does not push Create past the window.
         egui::ScrollArea::vertical().max_height(120.0).min_scrolled_height(120.0).auto_shrink([false, false]).id_salt("album_list").show(ui, |ui| {
             if items.is_empty() {
-                ui.label(egui::RichText::new("No pictures yet").color(Tokens::get(ui.ctx()).text_dim));
+                ui.label(egui::RichText::new(tr(Message::NoPicturesYet)).color(Tokens::get(ui.ctx()).text_dim));
             }
             for (i, item) in items.iter().enumerate() {
                 if ui.selectable_label(sel == i, album_item_label(item)).clicked() {
@@ -171,7 +172,7 @@ pub(super) fn photo_album_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
         });
         d.fields.insert("sel".into(), sel.to_string());
         ui.horizontal(|ui| {
-            if ui.button("Add Pictures…").clicked()
+            if ui.button(tr(Message::AddPictures)).clicked()
                 && let Some(item) = pick_album_picture(app)
             {
                 match album_items(d) {
@@ -181,20 +182,20 @@ pub(super) fn photo_album_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
                         store_album_items(d, &list);
                         d.fields.insert("sel".into(), next.to_string());
                     }
-                    Some(_) => app.set_status("A photo album holds at most 48 pictures or text boxes"),
-                    None => app.set_status("The picture list is invalid"),
+                    Some(_) => app.set_status(tr(Message::AlbumLimit)),
+                    None => app.set_status(tr(Message::ThePictureListIsInvalid)),
                 }
             }
-            if ui.button("New Text Box").clicked() {
-                let text = d.get("boxText", "Text Box");
+            if ui.button(tr(Message::NewTextBox)).clicked() {
+                let text = d.get("boxText", tr(Message::TextBox));
                 let text = text.trim();
                 if text.is_empty() {
-                    app.set_status("Type the text for the new text box");
+                    app.set_status(tr(Message::TypeTheTextForTheNewTextBox));
                 } else if text.chars().count() > 400 {
-                    app.set_status("Text is longer than 400 characters");
+                    app.set_status(tr(Message::TextIsLongerThan400Characters));
                 } else if let Some(mut list) = album_items(d) {
                     if list.len() >= 48 {
-                        app.set_status("A photo album holds at most 48 pictures or text boxes");
+                        app.set_status(tr(Message::AlbumLimit));
                     } else {
                         list.push(json!({"text": text}));
                         let next = list.len().saturating_sub(1);
@@ -203,7 +204,7 @@ pub(super) fn photo_album_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
                     }
                 }
             }
-            if ui.button("Remove").clicked()
+            if ui.button(tr(Message::Remove)).clicked()
                 && let Some(mut list) = album_items(d)
                 && let Some(i) = d.get("sel", "0").parse::<usize>().ok()
                 && i < list.len()
@@ -214,84 +215,84 @@ pub(super) fn photo_album_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
                 d.fields.insert("sel".into(), next.to_string());
             }
         });
-        field(ui, d, "Text box:", "boxText", "Text Box");
+        field(ui, d, tr(Message::TextBoxLabel), "boxText", tr(Message::TextBox));
         let picture = selected_album_picture(d, &items);
         ui.label(album_picture_status(&items, sel));
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(picture, |ui| {
-                if ui.button("Rotate Left").clicked() {
+                if ui.button(tr(Message::RotateLeft)).clicked() {
                     with_selected_picture(d, |obj| {
                         let cur = obj.get("rot").and_then(Value::as_f64).unwrap_or(0.0);
                         let next = ((cur - 90.0) % 360.0 + 360.0) % 360.0;
                         obj.insert("rot".into(), json!(next));
                     });
                 }
-                if ui.button("Rotate Right").clicked() {
+                if ui.button(tr(Message::RotateRight)).clicked() {
                     with_selected_picture(d, |obj| {
                         let cur = obj.get("rot").and_then(Value::as_f64).unwrap_or(0.0);
                         let next = ((cur + 90.0) % 360.0 + 360.0) % 360.0;
                         obj.insert("rot".into(), json!(next));
                     });
                 }
-                if ui.button("More Brightness").clicked() {
+                if ui.button(tr(Message::MoreBrightness)).clicked() {
                     nudge_picture(d, "brightness", 0.1);
                 }
-                if ui.button("Less Brightness").clicked() {
+                if ui.button(tr(Message::LessBrightness)).clicked() {
                     nudge_picture(d, "brightness", -0.1);
                 }
-                if ui.button("More Contrast").clicked() {
+                if ui.button(tr(Message::MoreContrast)).clicked() {
                     nudge_picture(d, "contrast", 0.1);
                 }
-                if ui.button("Less Contrast").clicked() {
+                if ui.button(tr(Message::LessContrast)).clicked() {
                     nudge_picture(d, "contrast", -0.1);
                 }
             });
         });
         ui.add_space(4.0);
-        ui.label("Picture layout");
+        ui.label(tr(Message::PictureLayout));
         album_choice(
             ui,
             d,
             "album_layout",
-            "Picture layout",
+            tr(Message::PictureLayout),
             "layout",
             "1",
             &[
-                ("fit", "Fit to slide"),
-                ("1", "1 picture"),
-                ("2", "2 pictures"),
-                ("4", "4 pictures"),
-                ("1title", "1 picture with title"),
-                ("2title", "2 pictures with title"),
-                ("4title", "4 pictures with title"),
+                ("fit", tr(Message::FitToSlide)),
+                ("1", tr(Message::OnePicture)),
+                ("2", tr(Message::TwoPictures)),
+                ("4", tr(Message::FourPictures)),
+                ("1title", tr(Message::OnePictureWithTitle)),
+                ("2title", tr(Message::TwoPicturesWithTitle)),
+                ("4title", tr(Message::FourPicturesWithTitle)),
             ],
         );
-        ui.label("Frame shape");
+        ui.label(tr(Message::FrameShape));
         album_choice(
             ui,
             d,
             "album_frame",
-            "Frame shape",
+            tr(Message::FrameShape),
             "frame",
             "rect",
-            &[("none", "None"), ("rect", "Rectangle"), ("rounded", "Rounded"), ("simple", "Simple, white")],
+            &[("none", tr(Message::None)), ("rect", tr(Message::Rectangle)), ("rounded", tr(Message::Rounded)), ("simple", tr(Message::SimpleWhite))],
         );
-        check(ui, d, "Captions under pictures", "captions", false);
-        check(ui, d, "ALL pictures black and white", "grayscale", false);
-        ui.label("Album theme");
-        album_choice(ui, d, "album_theme", "Album theme", "theme", "Lantern Deck", &ALBUM_THEMES.iter().map(|n| (*n, *n)).collect::<Vec<_>>());
+        check(ui, d, tr(Message::CaptionsUnderPictures), "captions", false);
+        check(ui, d, tr(Message::AllPicturesBlackAndWhite), "grayscale", false);
+        ui.label(tr(Message::AlbumTheme));
+        album_choice(ui, d, "album_theme", tr(Message::AlbumTheme), "theme", "Lantern Deck", &ALBUM_THEMES.iter().map(|n| (*n, *n)).collect::<Vec<_>>());
     });
     let captions = d.fields.get("captions").is_some_and(|v| v == "1");
     let grayscale = d.fields.get("grayscale").is_some_and(|v| v == "1");
     let editing = d.fields.get("editing").is_some_and(|v| v == "1");
-    let (ok, cancel) = buttons(ui, if editing { "Update" } else { "Create" });
+    let (ok, cancel) = buttons(ui, if editing { tr(Message::Update) } else { tr(Message::Create) });
     if ok {
         let Some(list) = album_items(d) else {
-            app.set_status("The picture list is invalid");
+            app.set_status(tr(Message::ThePictureListIsInvalid));
             return false;
         };
         if list.is_empty() {
-            app.set_status("Add a picture or a text box first");
+            app.set_status(tr(Message::AddAPictureOrATextBoxFirst));
             return false;
         }
         let layout = d.get("layout", "1");
@@ -320,15 +321,15 @@ pub(super) fn photo_album_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
 
 fn album_picture_status(items: &[Value], sel: usize) -> String {
     let Some(item) = items.get(sel) else {
-        return "Select a picture to rotate it or change brightness and contrast".into();
+        return tr(Message::AlbumPictureSelectionHint).into();
     };
     if item.get("data").is_none() && item.get("path").is_none() {
-        return "Text boxes have no picture options".into();
+        return tr(Message::TextBoxesHaveNoPictureOptions).into();
     }
     let rot = item.get("rot").and_then(Value::as_f64).unwrap_or(0.0);
     let brightness = item.get("brightness").and_then(Value::as_f64).unwrap_or(0.0);
     let contrast = item.get("contrast").and_then(Value::as_f64).unwrap_or(0.0);
-    format!("Rotation {rot:.0}°, brightness {brightness:.1}, contrast {contrast:.1}")
+    tr_format(Message::AlbumPictureAdjustments, &[&format!("{:.0}", rot), &format!("{:.1}", brightness), &format!("{:.1}", contrast)])
 }
 
 fn nudge_picture(d: &mut Dialog, key: &str, delta: f64) {

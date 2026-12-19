@@ -1,12 +1,13 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{DATE_KINDS, Dialog, SlideApp, Tokens, Ui, buttons, check, json};
 
-const DATE_LANGS: &[(&str, &str)] = &[
-    ("en-US", "English (United States)"),
-    ("en-GB", "English (United Kingdom)"),
-    ("fr-FR", "French (France)"),
-    ("ja-JP", "Japanese"),
-    ("sv-SE", "Swedish"),
+const DATE_LANGS: &[(&str, Message)] = &[
+    ("en-US", Message::EnglishUnitedStates),
+    ("en-GB", Message::EnglishUnitedKingdom),
+    ("fr-FR", Message::FrenchFrance),
+    ("ja-JP", Message::Japanese),
+    ("sv-SE", Message::Swedish),
 ];
 
 /// Samples `field_text` can compute for `lang`. Named months and AM/PM exist for English only;
@@ -31,7 +32,7 @@ pub(super) fn date_rows(lang: &str) -> Vec<(&'static str, String)> {
 /// whether the dialog should close.
 pub(super) fn date_time_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.set_min_width(440.0);
-    ui.label("Available formats:");
+    ui.label(tr(Message::AvailableFormats));
     let lang = d.get("language", "en-US");
     let rows = date_rows(&lang);
     if !rows.iter().any(|(k, _)| *k == d.get("format", "datetime1"))
@@ -47,30 +48,30 @@ pub(super) fn date_time_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
             }
         }
     });
-    let lang_label = DATE_LANGS.iter().find(|(k, _)| *k == lang).map(|(_, l)| *l).unwrap_or("English (United States)");
+    let lang_label = DATE_LANGS.iter().find(|(k, _)| *k == lang).map_or(Message::EnglishUnitedStates, |(_, label)| *label);
     ui.horizontal(|ui| {
-        ui.label("Language:");
-        let opened = egui::ComboBox::from_id_salt("date-lang").selected_text(lang_label).width(240.0).show_ui(ui, |ui| {
+        ui.label(tr(Message::LanguageLabel));
+        let opened = egui::ComboBox::from_id_salt("date-lang").selected_text(tr(lang_label)).width(240.0).show_ui(ui, |ui| {
             for (k, l) in DATE_LANGS {
-                if ui.selectable_label(lang == *k, *l).clicked() {
+                if ui.selectable_label(lang == *k, tr(*l)).clicked() {
                     d.fields.insert("language".into(), (*k).to_string());
                 }
             }
         });
-        let shown = lang_label.to_string();
+        let shown = tr(lang_label).to_string();
         opened.response.widget_info(move || {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Language");
+            let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::Language));
             info.current_text_value = Some(shown.clone());
             info
         });
     });
     ui.label(
-        egui::RichText::new("Month names and AM/PM are listed for English. Other languages list the numeric date and 24-hour time.")
+        egui::RichText::new(tr(Message::DateTimeFormatsHelp))
             .size(11.0)
             .color(Tokens::get(ui.ctx()).text_dim),
     );
-    let update = check(ui, d, "Update automatically", "update", true);
-    let (ok, cancel) = buttons(ui, "OK");
+    let update = check(ui, d, tr(Message::UpdateAutomatically), "update", true);
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let lang = d.get("language", "en-US");
         let mut format = d.get("format", "datetime1");

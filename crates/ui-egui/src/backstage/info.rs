@@ -1,38 +1,47 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::files::task;
 use super::{Backstage, Icon, Outcome, Page, RichText, Sense, SlideApp, Tokens, Ui, Value, dim, heading, json, theme, vec2};
-use crate::i18n::{Message, english, tr};
+use crate::i18n::{Message, english, tr, tr_format};
 
 /// Save As and Change File Type: (id for [`SlideApp::export_as`], label, detail).
-pub const SAVE_TYPES: [(&str, &str, &str); 10] = [
-    ("pptx", "Open XML Presentation (*.pptx)", "Opens in other apps that support PPTX"),
-    ("ldeck", "Lantern Deck Presentation (*.ldeck)", "Lantern Deck's own format: everything is kept"),
-    ("odp", english(Message::ExportOdp), english(Message::OdpSaveDetail)),
-    ("pdf", "PDF (*.pdf)", "A fixed copy that keeps its layout on any device"),
-    ("outline", "Outline (*.txt)", "The slide titles and bullet text as plain text"),
-    ("rtf", "Outline/RTF (*.rtf)", "The slide titles and bullet text for word processors"),
-    ("png", "PNG Picture (*.png)", "The current slide as a picture"),
-    ("jpeg", "JPEG Picture (*.jpg)", "The current slide as a compressed picture"),
-    ("pngAll", "PNG Pictures, all slides (*.png)", "Every slide as its own picture"),
-    ("jpegAll", "JPEG Pictures, all slides (*.jpg)", "Every slide as its own compressed picture"),
+const SAVE_TYPE_MESSAGES: [(&str, Message, Message); 10] = [
+    ("pptx", Message::SaveTypeOpenXml, Message::SaveTypeOpenXmlDetail),
+    ("ldeck", Message::SaveTypeLantern, Message::SaveTypeLanternDetail),
+    ("odp", Message::ExportOdp, Message::OdpSaveDetail),
+    ("pdf", Message::SaveTypePdf, Message::SaveTypePdfDetail),
+    ("outline", Message::SaveTypeOutline, Message::SaveTypeOutlineDetail),
+    ("rtf", Message::SaveTypeRtf, Message::SaveTypeRtfDetail),
+    ("png", Message::SaveTypePng, Message::SaveTypePngDetail),
+    ("jpeg", Message::SaveTypeJpeg, Message::SaveTypeJpegDetail),
+    ("pngAll", Message::SaveTypeAllPng, Message::SaveTypeAllPngDetail),
+    ("jpegAll", Message::SaveTypeAllJpeg, Message::SaveTypeAllJpegDetail),
 ];
 
+// English file descriptions for the desktop host's native picker.
+pub const SAVE_TYPES: [(&str, &str, &str); 10] = {
+    let mut types = [("", "", ""); SAVE_TYPE_MESSAGES.len()];
+    let mut i = 0;
+    while i < types.len() {
+        let (id, label, detail) = SAVE_TYPE_MESSAGES[i];
+        types[i] = (id, english(label), english(detail));
+        i += 1;
+    }
+    types
+};
+
 pub(super) fn save_types() -> [(&'static str, &'static str, &'static str); 10] {
-    SAVE_TYPES.map(|(id, label, detail)| match id {
-        "odp" => (id, tr(Message::ExportOdp), tr(Message::OdpSaveDetail)),
-        _ => (id, label, detail),
-    })
+    SAVE_TYPE_MESSAGES.map(|(id, label, detail)| (id, tr(label), tr(detail)))
 }
 
 /// Info page properties: (`file.properties` key, label, hint).
-pub(super) const PROPERTIES: [(&str, &str, &str); 7] = [
-    ("title", "Title", "Add a title"),
-    ("subject", "Subject", "Specify the subject"),
-    ("keywords", "Tags", "Add a tag"),
-    ("category", "Categories", "Add a category"),
-    ("company", "Company", "Specify the company"),
-    ("comments", "Comments", "Add comments"),
-    ("author", "Author", "Add an author"),
+pub(super) const PROPERTIES: [(&str, Message, Message); 7] = [
+    ("title", Message::Title, Message::AddATitle),
+    ("subject", Message::Subject, Message::SpecifyTheSubject),
+    ("keywords", Message::Tags, Message::AddATag),
+    ("category", Message::Categories, Message::AddACategory),
+    ("company", Message::Company, Message::SpecifyTheCompany),
+    ("comments", Message::Comments, Message::AddComments),
+    ("author", Message::Author, Message::AddAnAuthor),
 ];
 
 /// Info: the presentation's name and location, Inspect and Manage on the left, its properties
@@ -40,7 +49,7 @@ pub(super) const PROPERTIES: [(&str, &str, &str); 7] = [
 pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     let t = Tokens::get(ui.ctx());
     let Ok(v) = app.session.execute("file.info", &json!({})) else {
-        dim(ui, "No presentation is open.");
+        dim(ui, tr(Message::NoPresentationIsOpen));
         return;
     };
     let path = v.get("path").and_then(Value::as_str).map(str::to_string);
@@ -49,18 +58,18 @@ pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     ui.label(RichText::new(&title).font(theme::font(24.0)).color(t.accent));
     match &path {
         Some(p) => dim(ui, p),
-        None => dim(ui, "Not saved yet"),
+        None => dim(ui, tr(Message::NotSavedYet)),
     }
     if let Some(p) = &path {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button("Copy path").clicked() {
+            if ui.button(tr(Message::CopyPath)).clicked() {
                 ui.ctx().copy_text(p.clone());
-                app.set_status("Copied the path");
+                app.set_status(tr(Message::CopiedThePath));
             }
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(dir) = std::path::Path::new(p).parent().and_then(std::path::Path::to_str)
-                && ui.button("Open file location").clicked()
+                && ui.button(tr(Message::OpenFileLocation)).clicked()
             {
                 app.open_url(&format!("file:///{}", dir.replace('\\', "/").trim_start_matches('/')));
             }
@@ -73,25 +82,25 @@ pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
             if task(
                 ui,
                 Icon::Accessibility,
-                "Check for Issues",
-                "Inspect Presentation",
-                "Before you share it, check the presentation for things people with disabilities might find hard to read.",
+                tr(Message::CheckForIssues),
+                tr(Message::InspectPresentation),
+                tr(Message::InspectPresentationHint),
                 true,
             ) {
                 let _ = app.run("app.dialog", json!({"id": "accessibility"}));
             }
             let (detail, can_revert) = match (dirty, path.is_some()) {
-                (false, _) => ("There are no unsaved changes.", false),
-                (true, true) => ("This presentation has unsaved changes. Revert goes back to the saved file.", true),
-                (true, false) => ("This presentation has never been saved.", false),
+                (false, _) => (tr(Message::ThereAreNoUnsavedChanges), false),
+                (true, true) => (tr(Message::RevertUnsavedHint), true),
+                (true, false) => (tr(Message::ThisPresentationHasNeverBeenSaved), false),
             };
-            if task(ui, Icon::ResetSlide, "Revert", "Manage Presentation", detail, can_revert) {
+            if task(ui, Icon::ResetSlide, tr(Message::Revert), tr(Message::ManagePresentation), detail, can_revert) {
                 let _ = app.run("file.revert", json!({}));
             }
         });
         ui.add_space(30.0);
         ui.vertical(|ui| {
-            heading(ui, "Properties");
+            heading(ui, tr(Message::Properties));
             let props = v.get("properties").cloned().unwrap_or_default();
             let size = v.get("bytes").and_then(Value::as_u64).map(format_bytes);
             egui::Grid::new("backstage_props").num_columns(2).spacing(vec2(18.0, 7.0)).show(ui, |ui| {
@@ -101,16 +110,16 @@ pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                     ui.end_row();
                 };
                 if let Some(s) = size {
-                    row(ui, "Size", s);
+                    row(ui, tr(Message::Size), s);
                 }
-                row(ui, "Slides", v.get("slides").and_then(Value::as_u64).unwrap_or(0).to_string());
-                row(ui, "Hidden slides", v.get("hiddenSlides").and_then(Value::as_u64).unwrap_or(0).to_string());
+                row(ui, tr(Message::Slides), v.get("slides").and_then(Value::as_u64).unwrap_or(0).to_string());
+                row(ui, tr(Message::HiddenSlides), v.get("hiddenSlides").and_then(Value::as_u64).unwrap_or(0).to_string());
                 for (i, (key, label, hint)) in PROPERTIES.iter().enumerate() {
                     let saved = props.get(*key).and_then(Value::as_str).unwrap_or("").to_string();
                     let Some(draft) = bs.props.get_mut(i) else { continue };
-                    let l = ui.label(RichText::new(*label).color(t.text_dim));
+                    let l = ui.label(RichText::new(tr(*label)).color(t.text_dim));
                     let id = ui.make_persistent_id(("backstage_prop", *key));
-                    let resp = ui.add(egui::TextEdit::singleline(draft).id(id).hint_text(*hint).desired_width(300.0)).labelled_by(l.id);
+                    let resp = ui.add(egui::TextEdit::singleline(draft).id(id).hint_text(tr(*hint)).desired_width(300.0)).labelled_by(l.id);
                     if resp.lost_focus() && *draft != saved {
                         // Commit first: a click on another field takes the focus before this one is drawn.
                         let mut p = serde_json::Map::new();
@@ -123,7 +132,7 @@ pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                     }
                     ui.end_row();
                 }
-                row(ui, "Location", path.clone().unwrap_or_else(|| "Not saved yet".into()));
+                row(ui, tr(Message::Location), path.clone().unwrap_or_else(|| tr(Message::NotSavedYet).into()));
             });
         });
     });
@@ -150,9 +159,9 @@ pub(super) fn commit_props(app: &mut SlideApp, bs: &Backstage) {
 /// `1234567` → `1.2 MB`.
 pub fn format_bytes(b: u64) -> String {
     match b {
-        0..1024 => format!("{b} bytes"),
-        1024..1_048_576 => format!("{:.1} KB", b as f64 / 1024.0),
-        _ => format!("{:.1} MB", b as f64 / 1_048_576.0),
+        0..1024 => tr_format(Message::SizeBytes, &[&b]),
+        1024..1_048_576 => tr_format(Message::SizeKilobytes, &[&format!("{:.1}", b as f64 / 1024.0)]),
+        _ => tr_format(Message::SizeMegabytes, &[&format!("{:.1}", b as f64 / 1_048_576.0)]),
     }
 }
 
@@ -162,7 +171,7 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: 
     let t = Tokens::get(ui.ctx());
     let (title, path) = app.session.active().map(|d| (d.title(), d.path.clone())).unwrap_or_default();
     ui.label(RichText::new(&title).font(theme::font(15.0)).color(t.text));
-    dim(ui, path.as_deref().unwrap_or("Not saved yet"));
+    dim(ui, path.as_deref().unwrap_or(tr(Message::NotSavedYet)));
     ui.add_space(14.0);
     let types = save_types();
     let current = types.iter().find(|s| s.0 == bs.file_type).map_or(types[0].1, |s| s.1);
@@ -180,18 +189,18 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: 
                 }
             })
             .response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Save as type"));
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::SaveAsType)));
         // A page that keeps the files (`host_save`) saves; plain web downloads.
         let web = app.services.pick_save.is_none() && app.services.host_save.is_none();
-        let label = if web { "Download" } else { "Save" };
+        let label = if web { tr(Message::Download) } else { tr(Message::Save) };
         let save = ui.add(egui::Button::new(RichText::new(label).color(t.accent_text)).fill(t.accent).min_size(vec2(84.0, 26.0)));
         if save
             .on_hover_text(if web {
-                "Download the file"
+                tr(Message::DownloadTheFile)
             } else if app.services.host_save.is_some() {
-                "Save to the page"
+                tr(Message::SaveToThePage)
             } else {
-                "Choose where to save"
+                tr(Message::ChooseWhereToSave)
             })
             .clicked()
         {
@@ -225,38 +234,38 @@ pub(super) fn about(app: &mut SlideApp, ui: &mut Ui) {
     ui.with_layout(layout, |ui| {
         ui.vertical(|ui| {
             ui.set_width(480.0);
-            heading(ui, "Product Information");
+            heading(ui, tr(Message::ProductInformation));
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
                 crate::dialogs::paint_logo(ui.painter(), r);
-                ui.label(RichText::new("Lantern Deck").font(theme::bold(24.0)).color(t.text));
+                ui.label(RichText::new(tr(Message::LanternDeck)).font(theme::bold(24.0)).color(t.text));
             });
             dim(ui, &crate::dialogs::version_line());
-            dim(ui, "Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.");
+            dim(ui, tr(Message::OpenSourceNotice));
             ui.add_space(14.0);
-            if task(ui, Icon::Help, "Credits", "Credits", "The people and models who built Lantern Deck.", true) {
+            if task(ui, Icon::Help, tr(Message::Credits), tr(Message::Credits), tr(Message::CreditsDescription), true) {
                 let _ = app.run("app.about", json!({}));
             }
-            ui.hyperlink_to("Report an issue", lantern_deck_engine::links::DISCORD);
-            ui.hyperlink_to("Source on GitHub", lantern_deck_engine::links::GITHUB);
+            ui.hyperlink_to(tr(Message::ReportAnIssue), lantern_deck_engine::links::DISCORD);
+            ui.hyperlink_to(tr(Message::SourceCode), lantern_deck_engine::links::GITHUB);
         });
         ui.add_space(40.0);
         ui.vertical(|ui| {
             ui.set_width(340.0);
-            heading(ui, "Appearance");
+            heading(ui, tr(Message::Appearance));
             let dark = app.ui.brightness == theme::Brightness::Dark;
             egui::ComboBox::from_id_salt("backstage_appearance")
                 .width(260.0)
-                .selected_text(if dark { "Dark" } else { "Light" })
+                .selected_text(if dark { tr(Message::Dark) } else { tr(Message::Light) })
                 .show_ui(ui, |ui| {
-                    for (on, label) in [(false, "Light"), (true, "Dark")] {
+                    for (on, label) in [(false, tr(Message::Light)), (true, tr(Message::Dark))] {
                         if ui.selectable_label(dark == on, label).clicked() {
                             let _ = app.run("view.dark", json!({"on": on}));
                         }
                     }
                 })
                 .response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Appearance"));
+                .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::Appearance)));
         });
     });
 }

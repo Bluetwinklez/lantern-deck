@@ -5,7 +5,7 @@ use super::{
     Align2, Backstage, Color32, CornerRadius, ExportTask, Icon, PrintScope, Rect, RichText, Sense, SlideApp, Stroke, StrokeKind, Tokens, Ui, Value,
     bullets, dim, heading, icon_button, json, pos2, theme, vec2,
 };
-use crate::i18n::{Message, tr};
+use crate::i18n::{Message, tr, tr_format};
 
 /// The slides the Print page prints, in order (0-based).
 pub fn print_slides(doc: &lantern_deck_model::Presentation, bs: &Backstage, current: usize) -> Result<Vec<usize>, String> {
@@ -54,22 +54,32 @@ pub fn print_page_size(bs: &Backstage, doc: &lantern_deck_model::Presentation) -
     (w as f32, h as f32)
 }
 
-const LAYOUTS: [(&str, &str); 8] = [
-    ("slides", "Full Page Slides"),
-    ("notes", "Notes Pages"),
-    ("h1", "Handouts (1 slide per page)"),
-    ("h2", "Handouts (2 slides per page)"),
-    ("h3", "Handouts (3 slides per page)"),
-    ("h4", "Handouts (4 slides per page)"),
-    ("h6", "Handouts (6 slides per page)"),
-    ("h9", "Handouts (9 slides per page)"),
+const LAYOUTS: [(&str, Message); 8] = [
+    ("slides", Message::FullPageSlides),
+    ("notes", Message::NotesPages),
+    ("h1", Message::HandoutsOne),
+    ("h2", Message::HandoutsTwo),
+    ("h3", Message::HandoutsThree),
+    ("h4", Message::HandoutsFour),
+    ("h6", Message::HandoutsSix),
+    ("h9", Message::HandoutsNine),
 ];
+
+fn paper_label(id: &str, fallback: &'static str) -> &'static str {
+    match id {
+        "letter" => tr(Message::LetterPaper),
+        "a4" => tr(Message::A4Paper),
+        "legal" => tr(Message::LegalPaper),
+        "a3" => tr(Message::A3Paper),
+        _ => fallback,
+    }
+}
 
 /// Print: the Print button and settings on the left, a preview of each page on the right.
 pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
     let t = Tokens::get(ui.ctx());
     let Some((doc, current)) = app.session.active().map(|d| (d.doc.clone(), d.selection.slide)) else {
-        dim(ui, "No presentation is open.");
+        dim(ui, tr(Message::NoPresentationIsOpen));
         return;
     };
     let slides = print_slides(&doc, bs, current);
@@ -77,7 +87,7 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
         ui.vertical(|ui| {
             ui.set_width(250.0);
             let ok = slides.as_ref().is_ok_and(|s| !s.is_empty());
-            if square_button(ui, Icon::Print, "Print", ok).clicked()
+            if square_button(ui, Icon::Print, tr(Message::Print), ok).clicked()
                 && let Ok(s) = &slides
             {
                 app.print_pdf(print_params(bs, s));
@@ -86,21 +96,21 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
             dim(
                 ui,
                 if app.services.pick_save.is_some() {
-                    "Lantern Deck prints through a PDF: it opens in your PDF viewer, where you choose the printer."
+                    tr(Message::DesktopPrintHint)
                 } else {
-                    "Lantern Deck prints through a PDF: it downloads, ready to print from your browser or PDF viewer."
+                    tr(Message::BrowserPrintHint)
                 },
             );
             ui.add_space(14.0);
-            heading(ui, "Settings");
+            heading(ui, tr(Message::Settings));
             let scope = match bs.print_scope {
-                PrintScope::All => "Print All Slides",
-                PrintScope::Current => "Print Current Slide",
-                PrintScope::Custom => "Custom Range",
+                PrintScope::All => tr(Message::PrintAllSlides),
+                PrintScope::Current => tr(Message::PrintCurrentSlide),
+                PrintScope::Custom => tr(Message::CustomRange),
             };
             let combo = egui::ComboBox::from_id_salt("backstage_print_scope").width(240.0).selected_text(scope).show_ui(ui, |ui| {
                 for (s, label) in
-                    [(PrintScope::All, "Print All Slides"), (PrintScope::Current, "Print Current Slide"), (PrintScope::Custom, "Custom Range")]
+                    [(PrintScope::All, tr(Message::PrintAllSlides)), (PrintScope::Current, tr(Message::PrintCurrentSlide)), (PrintScope::Custom, tr(Message::CustomRange))]
                 {
                     if ui.selectable_label(bs.print_scope == s, label).clicked() {
                         bs.print_scope = s;
@@ -108,11 +118,11 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                     }
                 }
             });
-            combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Print range"));
+            combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::PrintRange)));
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                let l = ui.label("Slides:");
-                let r = ui.add(egui::TextEdit::singleline(&mut bs.print_range).hint_text("e.g. 1-3, 5").desired_width(176.0)).labelled_by(l.id);
+                let l = ui.label(tr(Message::SlidesLabel));
+                let r = ui.add(egui::TextEdit::singleline(&mut bs.print_range).hint_text(tr(Message::PrintRangeExample)).desired_width(176.0)).labelled_by(l.id);
                 if r.changed() {
                     // Typing a range picks Custom Range, as in PowerPoint.
                     bs.print_scope = if bs.print_range.trim().is_empty() { PrintScope::All } else { PrintScope::Custom };
@@ -120,55 +130,58 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                 }
             });
             ui.add_space(4.0);
-            let layout = LAYOUTS.iter().find(|l| l.0 == bs.print_layout).map_or("Full Page Slides", |l| l.1);
-            let combo = egui::ComboBox::from_id_salt("backstage_print_layout").width(240.0).selected_text(layout).show_ui(ui, |ui| {
+            let layout = LAYOUTS.iter().find(|l| l.0 == bs.print_layout).map_or(Message::FullPageSlides, |l| l.1);
+            let combo = egui::ComboBox::from_id_salt("backstage_print_layout").width(240.0).selected_text(tr(layout)).show_ui(ui, |ui| {
                 for (id, label) in LAYOUTS {
-                    if ui.selectable_label(bs.print_layout == id, label).clicked() {
+                    if ui.selectable_label(bs.print_layout == id, tr(label)).clicked() {
                         bs.print_layout = id;
                         bs.preview_page = 0;
                     }
                 }
             });
-            combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Print layout"));
+            combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::PrintLayout)));
             ui.add_space(4.0);
             // PowerPoint prints full-page slides on slide-shaped pages; paper and orientation are
             // for notes pages and handouts.
             ui.add_enabled_ui(bs.print_layout != "slides", |ui| {
-                let paper = lantern_deck_engine::cmd::file::PAPERS.iter().find(|p| p.0 == bs.print_paper).map_or("Letter", |p| p.1);
+                let paper = lantern_deck_engine::cmd::file::PAPERS
+                    .iter()
+                    .find(|p| p.0 == bs.print_paper)
+                    .map_or(tr(Message::Letter), |&(id, label, _)| paper_label(id, label));
                 egui::ComboBox::from_id_salt("backstage_print_paper")
                     .width(240.0)
                     .selected_text(paper)
                     .show_ui(ui, |ui| {
                         for (id, label, _) in lantern_deck_engine::cmd::file::PAPERS {
-                            if ui.selectable_label(bs.print_paper == id, label).clicked() {
+                            if ui.selectable_label(bs.print_paper == id, paper_label(id, label)).clicked() {
                                 bs.print_paper = id;
                             }
                         }
                     })
                     .response
-                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Paper size"));
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::PaperSize)));
                 ui.add_space(4.0);
-                let orient = if bs.print_landscape { "Landscape Orientation" } else { "Portrait Orientation" };
+                let orient = if bs.print_landscape { tr(Message::LandscapeOrientation) } else { tr(Message::PortraitOrientation) };
                 egui::ComboBox::from_id_salt("backstage_print_orientation")
                     .width(240.0)
                     .selected_text(orient)
                     .show_ui(ui, |ui| {
-                        for (land, label) in [(false, "Portrait Orientation"), (true, "Landscape Orientation")] {
+                        for (land, label) in [(false, tr(Message::PortraitOrientation)), (true, tr(Message::LandscapeOrientation))] {
                             if ui.selectable_label(bs.print_landscape == land, label).clicked() {
                                 bs.print_landscape = land;
                             }
                         }
                     })
                     .response
-                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Orientation"));
+                    .widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::Orientation)));
             });
             ui.add_space(4.0);
-            if ui.checkbox(&mut bs.print_hidden, "Print Hidden Slides").changed() {
+            if ui.checkbox(&mut bs.print_hidden, tr(Message::PrintHiddenSlides)).changed() {
                 bs.preview_page = 0;
             }
-            ui.checkbox(&mut bs.print_frame, "Frame Slides");
+            ui.checkbox(&mut bs.print_frame, tr(Message::FrameSlides));
             ui.add_space(6.0);
-            if ui.link("Edit Header & Footer").clicked() {
+            if ui.link(tr(Message::EditHeaderFooter)).clicked() {
                 let _ = app.run("app.dialog", json!({"id": "headerFooter"}));
             }
         });
@@ -178,7 +191,7 @@ pub(super) fn print(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
         ui.add_space(20.0);
         ui.vertical(|ui| match &slides {
             Err(e) => dim(ui, e),
-            Ok(s) if s.is_empty() => dim(ui, "Nothing to print: every slide in the range is hidden."),
+            Ok(s) if s.is_empty() => dim(ui, tr(Message::NothingToPrint)),
             Ok(s) => preview(app, ui, bs, &doc, s),
         });
     });
@@ -274,12 +287,12 @@ fn preview(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, doc: &std::sync:
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        let prev = icon_button(ui, Icon::ChevronLeft, "Previous Page", bs.preview_page > 0);
+        let prev = icon_button(ui, Icon::ChevronLeft, tr(Message::PreviousPage), bs.preview_page > 0);
         if prev {
             bs.preview_page = bs.preview_page.saturating_sub(1);
         }
-        ui.label(format!("{} of {}", bs.preview_page + 1, pages.len()));
-        if icon_button(ui, Icon::ChevronRight, "Next Page", bs.preview_page < last) {
+        ui.label(tr_format(Message::PrintPageNumber, &[&(bs.preview_page + 1), &pages.len()]));
+        if icon_button(ui, Icon::ChevronRight, tr(Message::NextPage), bs.preview_page < last) {
             bs.preview_page = (bs.preview_page + 1).min(last);
         }
     });
@@ -293,10 +306,10 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
         ui.vertical(|ui| {
             ui.set_width(250.0);
             for (task, icon, label) in [
-                (ExportTask::Pdf, Icon::File, "Create PDF Document"),
-                (ExportTask::Handouts, Icon::Notes, "Create Handouts"),
+                (ExportTask::Pdf, Icon::File, tr(Message::CreatePdfDocument)),
+                (ExportTask::Handouts, Icon::Notes, tr(Message::CreateHandouts)),
                 (ExportTask::Motion, Icon::Video, tr(Message::ExportMotion)),
-                (ExportTask::FileType, Icon::Export, "Change File Type"),
+                (ExportTask::FileType, Icon::Export, tr(Message::ChangeFileType)),
             ] {
                 if place_row(ui, icon, label, bs.export == task, 244.0).clicked() {
                     bs.export = task;
@@ -310,33 +323,33 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
             ui.set_max_width(560.0);
             match bs.export {
                 ExportTask::Pdf => {
-                    ui.label(RichText::new("Create a PDF Document").font(theme::font(16.0)).color(t.text));
+                    ui.label(RichText::new(tr(Message::CreateAPdfDocument)).font(theme::font(16.0)).color(t.text));
                     bullets(
                         ui,
-                        &["Keeps the layout, fonts and pictures", "Opens on any device with a PDF viewer", "The presentation keeps its own file"],
+                        &[tr(Message::KeepsTheLayoutFontsAndPictures), tr(Message::OpensOnAnyDeviceWithAPdfViewer), tr(Message::ThePresentationKeepsItsOwnFile)],
                     );
-                    ui.checkbox(&mut bs.pdf_hidden, "Include hidden slides");
+                    ui.checkbox(&mut bs.pdf_hidden, tr(Message::IncludeHiddenSlides));
                     ui.add_space(10.0);
-                    if square_button(ui, Icon::File, "Create PDF", true).clicked() {
+                    if square_button(ui, Icon::File, tr(Message::CreatePdf), true).clicked() {
                         app.export_as("pdf", json!({"includeHidden": bs.pdf_hidden}));
                     }
                 }
                 ExportTask::Handouts => {
-                    ui.label(RichText::new("Create Handouts").font(theme::font(16.0)).color(t.text));
-                    bullets(ui, &["Several slides on each page of a PDF", "Three a page leaves lines for notes", "Print them for your audience"]);
+                    ui.label(RichText::new(tr(Message::CreateHandouts)).font(theme::font(16.0)).color(t.text));
+                    bullets(ui, &[tr(Message::SeveralSlidesOnEachPageOfAPdf), tr(Message::ThreeAPageLeavesLinesForNotes), tr(Message::PrintThemForYourAudience)]);
                     let combo = egui::ComboBox::from_id_salt("backstage_handouts")
                         .width(240.0)
-                        .selected_text(format!("{} slides per page", bs.handouts_per_page))
+                        .selected_text(tr_format(Message::HandoutsPerPage, &[&bs.handouts_per_page]))
                         .show_ui(ui, |ui| {
                             for n in [1u8, 2, 3, 4, 6, 9] {
-                                if ui.selectable_label(bs.handouts_per_page == n, format!("{n} slides per page")).clicked() {
+                                if ui.selectable_label(bs.handouts_per_page == n, tr_format(Message::HandoutsPerPage, &[&n])).clicked() {
                                     bs.handouts_per_page = n;
                                 }
                             }
                         });
-                    combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Slides per page"));
+                    combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::SlidesPerPage)));
                     ui.add_space(10.0);
-                    if square_button(ui, Icon::Notes, "Create Handouts", true).clicked() {
+                    if square_button(ui, Icon::Notes, tr(Message::CreateHandouts), true).clicked() {
                         app.export_as("pdf", json!({"layout": "handouts", "perPage": bs.handouts_per_page}));
                     }
                 }
@@ -354,7 +367,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                     }
                 }
                 ExportTask::FileType => {
-                    ui.label(RichText::new("Change File Type").font(theme::font(16.0)).color(t.text));
+                    ui.label(RichText::new(tr(Message::ChangeFileType)).font(theme::font(16.0)).color(t.text));
                     ui.add_space(8.0);
                     for (id, label, detail) in save_types().iter().filter(|s| s.0 != "pdf") {
                         let selected = bs.file_type == *id;
@@ -375,11 +388,11 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                     ui.add_space(12.0);
                     let png = matches!(bs.file_type, "png" | "pngAll");
                     if png {
-                        ui.checkbox(&mut bs.png_transparent, "Transparent background")
-                            .on_hover_text("Leave the slide background out: only what is on the slide is drawn");
+                        ui.checkbox(&mut bs.png_transparent, tr(Message::TransparentBackground))
+                            .on_hover_text(tr(Message::TransparentBackgroundHint));
                         ui.add_space(8.0);
                     }
-                    if square_button(ui, Icon::SaveAs, "Save As", true).clicked() {
+                    if square_button(ui, Icon::SaveAs, tr(Message::SaveAs), true).clicked() {
                         let extra = if png && bs.png_transparent { json!({"transparentBackground": true}) } else { json!({}) };
                         app.export_as(bs.file_type, extra);
                     }

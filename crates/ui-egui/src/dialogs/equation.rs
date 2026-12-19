@@ -5,16 +5,18 @@ use super::{Dialog, buttons};
 use crate::i18n::{Message, tr};
 use crate::{SlideApp, theme};
 
-const TEMPLATES: [(&str, &str); 8] = [
-    ("a/b", r"\frac{a}{b}"),
-    ("√x", r"\sqrt{x}"),
-    ("x²", r"x^{2}"),
-    ("xᵢ", r"x_{i}"),
-    ("∑", r"\sum_{i=1}^{n} x_i"),
-    ("∫", r"\int_{a}^{b} f(x)\,dx"),
-    ("Matrix", r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"),
-    ("±", r"\pm "),
-];
+fn templates() -> [(&'static str, &'static str); 8] {
+    [
+        ("a/b", r"\frac{a}{b}"),
+        ("√x", r"\sqrt{x}"),
+        ("x²", r"x^{2}"),
+        ("xᵢ", r"x_{i}"),
+        ("∑", r"\sum_{i=1}^{n} x_i"),
+        ("∫", r"\int_{a}^{b} f(x)\,dx"),
+        (tr(Message::Matrix), r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"),
+        ("±", r"\pm "),
+    ]
+}
 
 pub(super) fn equation_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.label(tr(Message::EquationPrompt));
@@ -23,7 +25,7 @@ pub(super) fn equation_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -
     ui.add_space(4.0);
     ui.horizontal_wrapped(|ui| {
         ui.label(tr(Message::EquationTemplates));
-        for (label, snippet) in TEMPLATES {
+        for (label, snippet) in templates() {
             if ui.small_button(label).clicked() {
                 if !v.is_empty() && !v.ends_with(' ') {
                     v.push(' ');

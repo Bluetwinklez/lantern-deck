@@ -22,7 +22,7 @@ use super::theme_fonts::theme_fonts_dialog;
 use super::trim::{seconds_text_to_ms, trim_seed};
 use super::zoom::zoom_dialog;
 use super::{Dialog, SlideApp, Tokens, Ui, Value, buttons, check, field, field_of, json, num, theme, vec2};
-use crate::i18n::{Message, tr};
+use crate::i18n::{Message, tr, tr_format};
 
 /// Returns true when the dialog should close.
 pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
@@ -72,8 +72,8 @@ pub(super) fn body(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "themeFonts" => theme_fonts_dialog(app, ui, d),
         "dateTime" => date_time_dialog(app, ui, d),
         _ => {
-            ui.label(format!("“{}” is not available yet.", d.id));
-            let (ok, cancel) = buttons(ui, "OK");
+            ui.label(tr_format(Message::DialogUnavailable, &[&d.id]));
+            let (ok, cancel) = buttons(ui, tr(Message::Ok));
             ok || cancel
         }
     }
@@ -111,9 +111,9 @@ fn dlg_narration_setup(app: &mut SlideApp, ui: &mut Ui) -> bool {
 }
 
 fn dlg_table(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    field(ui, d, "Number of columns:", "cols", "5");
-    field(ui, d, "Number of rows:", "rows", "2");
-    let (ok, cancel) = buttons(ui, "Insert");
+    field(ui, d, tr(Message::NumberOfColumns), "cols", "5");
+    field(ui, d, tr(Message::NumberOfRows), "rows", "2");
+    let (ok, cancel) = buttons(ui, tr(Message::Insert));
     if ok {
         let (r, c) = (num(d, "rows", 2.0) as usize, num(d, "cols", 5.0) as usize);
         run(app, "insert.table", json!({"rows": r, "cols": c}));
@@ -132,9 +132,9 @@ fn dlg_slide_size(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         put_slide_dim(d, "w", cur.width, ppu);
         put_slide_dim(d, "h", cur.height, ppu);
     }
-    let label = ui.label("Slides sized for:");
+    let label = ui.label(tr(Message::SlidesSizedFor));
     let preset = d.get("preset", "");
-    let combo = egui::ComboBox::from_id_salt("sizes").selected_text(if preset.is_empty() { "Custom" } else { &preset }).show_ui(ui, |ui| {
+    let combo = egui::ComboBox::from_id_salt("sizes").selected_text(if preset.is_empty() { tr(Message::Custom) } else { &preset }).show_ui(ui, |ui| {
         for (label, w, h) in lantern_deck_model::defaults::SLIDE_SIZES {
             if ui.selectable_label(preset == *label, *label).clicked() {
                 d.fields.insert("preset".into(), label.to_string());
@@ -146,21 +146,21 @@ fn dlg_slide_size(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let _ = combo.response.labelled_by(label.id);
     let abbr = unit_abbr(len);
     let (w_seed, h_seed) = (field_of(d, "w"), field_of(d, "h"));
-    field(ui, d, &format!("Width ({abbr}):"), "w", &w_seed);
-    field(ui, d, &format!("Height ({abbr}):"), "h", &h_seed);
+    field(ui, d, &tr_format(Message::SlideWidthUnit, &[&abbr]), "w", &w_seed);
+    field(ui, d, &tr_format(Message::SlideHeightUnit, &[&abbr]), "h", &h_seed);
     let (w, h) = (slide_dim_points(d, "w", ppu, cur.width), slide_dim_points(d, "h", ppu, cur.height));
     ui.horizontal(|ui| {
-        ui.label("Orientation:");
-        let portrait = ui.radio(h > w, "Portrait").clicked();
-        let landscape = ui.radio(w >= h, "Landscape").clicked();
+        ui.label(tr(Message::OrientationLabel));
+        let portrait = ui.radio(h > w, tr(Message::Portrait)).clicked();
+        let landscape = ui.radio(w >= h, tr(Message::Landscape)).clicked();
         // Picking the other orientation swaps the width and height fields.
         if portrait && w > h || landscape && h > w {
             put_slide_dim(d, "w", h, ppu);
             put_slide_dim(d, "h", w, ppu);
         }
     });
-    let maximize = check(ui, d, "Maximize content (else ensure fit)", "max", false);
-    let (ok, cancel) = buttons(ui, "OK");
+    let maximize = check(ui, d, tr(Message::MaximizeContentElseEnsureFit), "max", false);
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let (w, h) = (slide_dim_points(d, "w", ppu, cur.width), slide_dim_points(d, "h", ppu, cur.height));
         run(app, "design.slideSize", json!({"w": w, "h": h, "scale": if maximize { "maximize" } else { "ensureFit" }}));
@@ -170,8 +170,8 @@ fn dlg_slide_size(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 
 fn dlg_header_footer(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let hf = app.session.active().map(|s| s.doc.header_footer.clone()).unwrap_or_default();
-    let date = check(ui, d, "Date and time", "date", hf.date);
-    field(ui, d, "  Fixed date (empty = update automatically):", "dateText", &hf.date_text);
+    let date = check(ui, d, tr(Message::DateAndTimeOption), "date", hf.date);
+    field(ui, d, tr(Message::FixedDateHint), "dateText", &hf.date_text);
     // The format applies to an automatic date; a fixed one is the text as typed.
     let automatic = d.get("dateText", &hf.date_text).is_empty();
     let fmt_now = if hf.date_format.is_empty() { "datetime1".to_string() } else { hf.date_format.clone() };
@@ -181,7 +181,7 @@ fn dlg_header_footer(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let label = rows.iter().find(|(k, _)| *k == fmt).map(|(_, s)| s.clone()).unwrap_or_else(|| fmt.clone());
     ui.add_enabled_ui(date && automatic, |ui| {
         ui.horizontal(|ui| {
-            ui.label("  Format:");
+            ui.label(tr(Message::DateFormatLabel));
             egui::ComboBox::from_id_salt("hf-date-format").selected_text(label).width(200.0).show_ui(ui, |ui| {
                 for (kind, sample) in &rows {
                     if ui.selectable_label(fmt == *kind, sample).clicked() {
@@ -191,17 +191,17 @@ fn dlg_header_footer(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             });
         });
     });
-    let num_on = check(ui, d, "Slide number", "num", hf.slide_number);
-    let foot = check(ui, d, "Footer", "footer", hf.footer);
-    field(ui, d, "  Footer text:", "footerText", &hf.footer_text);
-    let hide = check(ui, d, "Don't show on title slide", "hide", hf.hide_on_title);
+    let num_on = check(ui, d, tr(Message::SlideNumber), "num", hf.slide_number);
+    let foot = check(ui, d, tr(Message::Footer), "footer", hf.footer);
+    field(ui, d, tr(Message::FooterTextLabel), "footerText", &hf.footer_text);
+    let hide = check(ui, d, tr(Message::DonTShowOnTitleSlide), "hide", hf.hide_on_title);
     ui.add_space(6.0);
     let mut apply_all = false;
     let mut apply = false;
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        apply_all = ui.button("Apply to All").clicked();
-        apply = ui.button("Apply").clicked();
-        if ui.button("Cancel").clicked() {
+        apply_all = ui.button(tr(Message::ApplyToAll)).clicked();
+        apply = ui.button(tr(Message::Apply)).clicked();
+        if ui.button(tr(Message::Cancel)).clicked() {
             d.fields.insert("cancel".into(), "1".into());
         }
     });
@@ -231,13 +231,13 @@ fn dlg_hyperlink(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let slide_default = seed.slide.to_string();
     let mode = d.get("mode", seed.mode);
     ui.horizontal(|ui| {
-        if ui.selectable_label(mode == "url", "Web Page or File").clicked() {
+        if ui.selectable_label(mode == "url", tr(Message::WebPageOrFile)).clicked() {
             d.fields.insert("mode".into(), "url".into());
         }
-        if ui.selectable_label(mode == "slide", "This Document").clicked() {
+        if ui.selectable_label(mode == "slide", tr(Message::ThisDocument)).clicked() {
             d.fields.insert("mode".into(), "slide".into());
         }
-        if ui.selectable_label(mode == "email", "Email Address").clicked() {
+        if ui.selectable_label(mode == "email", tr(Message::EmailAddress)).clicked() {
             d.fields.insert("mode".into(), "email".into());
         }
     });
@@ -257,11 +257,11 @@ fn dlg_hyperlink(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 }
             });
         }
-        "email" => field(ui, d, "Email address:", "email", &seed.email),
-        _ => field(ui, d, "Address:", "url", &seed.url),
+        "email" => field(ui, d, tr(Message::EmailAddressLabel), "email", &seed.email),
+        _ => field(ui, d, tr(Message::Address), "url", &seed.url),
     }
-    field(ui, d, "ScreenTip:", "tip", &seed.tip);
-    let (ok, cancel) = buttons(ui, "OK");
+    field(ui, d, tr(Message::Screentip), "tip", &seed.tip);
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let mode_now = d.get("mode", seed.mode);
         let url = d.get("url", &seed.url);
@@ -278,27 +278,27 @@ fn dlg_hyperlink(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 fn dlg_setup_show(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let sh = app.session.active().map(|s| s.doc.show.clone()).unwrap_or_default();
     let ty = d.get("type", &sh.show_type);
-    ui.label("Show type");
+    ui.label(tr(Message::ShowType));
     for (l, v) in [
-        ("Presented by a speaker (full screen)", "speaker"),
-        ("Browsed by an individual (window)", "browsed"),
-        ("Browsed at a kiosk (full screen)", "kiosk"),
+        (tr(Message::PresentedByASpeakerFullScreen), "speaker"),
+        (tr(Message::BrowsedByAnIndividualWindow), "browsed"),
+        (tr(Message::BrowsedAtAKioskFullScreen), "kiosk"),
     ] {
         if ui.radio(ty == v, l).clicked() {
             d.fields.insert("type".into(), v.into());
         }
     }
-    let lp = check(ui, d, "Loop continuously until 'Esc'", "loop", sh.loop_until_esc);
-    let nn = check(ui, d, "Show without narration", "nn", sh.without_narration);
-    let na = check(ui, d, "Show without animation", "na", sh.without_animation);
-    let ut = check(ui, d, "Use timings, if present", "ut", sh.use_timings);
-    let kc = check(ui, d, "Keep mouse cursor visible", "kc", app.ui.show_keep_cursor);
+    let lp = check(ui, d, tr(Message::LoopContinuouslyUntilEsc), "loop", sh.loop_until_esc);
+    let nn = check(ui, d, tr(Message::ShowWithoutNarration), "nn", sh.without_narration);
+    let na = check(ui, d, tr(Message::ShowWithoutAnimation), "na", sh.without_animation);
+    let ut = check(ui, d, tr(Message::UseTimingsIfPresent), "ut", sh.use_timings);
+    let kc = check(ui, d, tr(Message::KeepMouseCursorVisible), "kc", app.ui.show_keep_cursor);
     let names: Vec<String> = app.session.active().map(|s| s.doc.custom_shows.iter().map(|c| c.name.clone()).collect()).unwrap_or_default();
     let chosen = d.fields.entry("custom".into()).or_insert_with(|| sh.custom_show.clone().unwrap_or_default()).clone();
-    let field = ui.label("Slides");
-    let label = if chosen.is_empty() { "All slides".to_string() } else { chosen.clone() };
+    let field = ui.label(tr(Message::Slides));
+    let label = if chosen.is_empty() { tr(Message::AllSlides).to_string() } else { chosen.clone() };
     let combo = egui::ComboBox::from_id_salt("setup_custom").selected_text(label).show_ui(ui, |ui| {
-        if ui.selectable_label(chosen.is_empty(), "All slides").clicked() {
+        if ui.selectable_label(chosen.is_empty(), tr(Message::AllSlides)).clicked() {
             d.fields.insert("custom".into(), String::new());
         }
         for n in &names {
@@ -308,7 +308,7 @@ fn dlg_setup_show(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
     });
     let _ = combo.response.labelled_by(field.id);
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let ty = d.get("type", "speaker");
         let custom = d.fields.get("custom").cloned().unwrap_or_default();
@@ -325,21 +325,25 @@ fn dlg_quit(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         return true;
     }
-    let what = if names.len() == 1 { format!("“{}”", names[0]) } else { format!("{} presentations", names.len()) };
-    ui.label(egui::RichText::new(format!("Do you want to save the changes you made to {what}?")).strong());
-    ui.label("Your changes will be lost if you don't save them.");
+    let what = if names.len() == 1 {
+        tr_format(Message::QuitSavePresentation, &[&names[0]])
+    } else {
+        tr_format(Message::QuitSavePresentationCount, &[&names.len()])
+    };
+    ui.label(egui::RichText::new(tr_format(Message::QuitSavePrompt, &[&what])).strong());
+    ui.label(tr(Message::DiscardChangesWarning));
     ui.add_space(8.0);
     let mut done = false;
     ui.horizontal(|ui| {
         let t = Tokens::get(ui.ctx());
-        if ui.add(egui::Button::new("Don't Save").min_size(vec2(84.0, 24.0))).clicked() {
+        if ui.add(egui::Button::new(tr(Message::DonTSave)).min_size(vec2(84.0, 24.0))).clicked() {
             let _ = app.session.execute("file.recovery.discard", &json!({}));
             app.quit_confirmed = true;
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             done = true;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let save = ui.add(egui::Button::new(egui::RichText::new("Save").color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
+            let save = ui.add(egui::Button::new(egui::RichText::new(tr(Message::Save)).color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
             if save.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 if app.background_enabled() {
                     app.begin_quit_save(ui.ctx());
@@ -351,7 +355,7 @@ fn dlg_quit(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
                 }
                 done = true;
             }
-            if ui.add(egui::Button::new("Cancel").min_size(vec2(72.0, 24.0))).clicked() {
+            if ui.add(egui::Button::new(tr(Message::Cancel)).min_size(vec2(72.0, 24.0))).clicked() {
                 done = true;
             }
         });
@@ -364,19 +368,19 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let uid = d.fields.get("uid").and_then(|uid| uid.parse::<u64>().ok());
     let Some(doc) = app.session.active().filter(|doc| Some(doc.uid) == uid) else { return true };
     let name = doc.title();
-    ui.label(egui::RichText::new(format!("Do you want to save the changes you made to “{name}”?")).strong());
-    ui.label("Your changes will be lost if you don't save them.");
+    ui.label(egui::RichText::new(tr_format(Message::CloseSavePrompt, &[&name])).strong());
+    ui.label(tr(Message::DiscardChangesWarning));
     ui.add_space(8.0);
     let mut done = false;
     ui.horizontal(|ui| {
         let t = Tokens::get(ui.ctx());
-        if ui.add(egui::Button::new("Don't Save").min_size(vec2(84.0, 24.0))).clicked() {
+        if ui.add(egui::Button::new(tr(Message::DonTSave)).min_size(vec2(84.0, 24.0))).clicked() {
             let _ = app.run_immediate("file.close", json!({}));
             done = true;
             return;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let save = ui.add(egui::Button::new(egui::RichText::new("Save").color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
+            let save = ui.add(egui::Button::new(egui::RichText::new(tr(Message::Save)).color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
             if save.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 if app.background_enabled() {
                     app.begin_close_save();
@@ -393,7 +397,7 @@ fn dlg_close(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 }
                 done = true;
             }
-            if ui.add(egui::Button::new("Cancel").min_size(vec2(72.0, 24.0))).clicked() {
+            if ui.add(egui::Button::new(tr(Message::Cancel)).min_size(vec2(72.0, 24.0))).clicked() {
                 done = true;
             }
         });
@@ -430,24 +434,24 @@ fn dlg_save_conflict(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let after = crate::app::background::AfterSave::from_name(d.fields.get("after").map(String::as_str).unwrap_or_default());
     let name = std::path::Path::new(&target).file_name().map_or_else(|| target.clone(), |n| n.to_string_lossy().into_owned());
     ui.set_max_width(420.0);
-    ui.label(egui::RichText::new(format!("“{name}” already exists.")).strong());
-    ui.label("This presentation is in an older file format, and saving it uses that name. Replace the existing file, or open it instead?");
+    ui.label(egui::RichText::new(tr_format(Message::ExistingFile, &[&name])).strong());
+    ui.label(tr(Message::SaveConflictHint));
     ui.add_space(8.0);
     let mut done = false;
     ui.horizontal(|ui| {
-        if ui.add(egui::Button::new("Open Existing").min_size(vec2(100.0, 24.0))).clicked() {
+        if ui.add(egui::Button::new(tr(Message::OpenExisting)).min_size(vec2(100.0, 24.0))).clicked() {
             app.open_path_in_background(&target);
             done = true;
             return;
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let t = Tokens::get(ui.ctx());
-            let replace = ui.add(egui::Button::new(egui::RichText::new("Replace").color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
+            let replace = ui.add(egui::Button::new(egui::RichText::new(tr(Message::Replace)).color(t.accent_text)).fill(t.accent).min_size(vec2(72.0, 24.0)));
             if replace.clicked() {
                 app.save_replacing_sibling(after);
                 done = true;
             }
-            if ui.add(egui::Button::new("Cancel").min_size(vec2(72.0, 24.0))).clicked() {
+            if ui.add(egui::Button::new(tr(Message::Cancel)).min_size(vec2(72.0, 24.0))).clicked() {
                 done = true;
             }
         });
@@ -457,9 +461,9 @@ fn dlg_save_conflict(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 
 fn dlg_comment(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let mut v = d.get("text", "");
-    ui.add(egui::TextEdit::multiline(&mut v).hint_text("Comment").desired_rows(4).desired_width(320.0));
+    ui.add(egui::TextEdit::multiline(&mut v).hint_text(tr(Message::Comment)).desired_rows(4).desired_width(320.0));
     d.fields.insert("text".into(), v.clone());
-    let (ok, cancel) = buttons(ui, "Post");
+    let (ok, cancel) = buttons(ui, tr(Message::Post));
     if ok && !v.trim().is_empty() {
         run(app, "comment.add", json!({"text": v}));
         app.ui.pane = Some("comments".into());
@@ -473,7 +477,7 @@ fn dlg_bullets(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let numbered = cur.get("numbering").and_then(Value::as_bool).unwrap_or(false);
     let tab = d.get("tab", if numbered { "numbered" } else { "bulleted" });
     ui.horizontal(|ui| {
-        for (k, l) in [("bulleted", "Bulleted"), ("numbered", "Numbered")] {
+        for (k, l) in [("bulleted", tr(Message::Bulleted)), ("numbered", tr(Message::Numbered))] {
             if ui.selectable_label(tab == k, l).clicked() {
                 d.fields.insert("tab".into(), k.into());
             }
@@ -510,26 +514,26 @@ fn dlg_bullets(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
     });
     if tab == "bulleted" {
-        field(ui, d, "Custom character:", "custom", "");
+        field(ui, d, tr(Message::CustomCharacter), "custom", "");
     } else {
-        field(ui, d, "Start at:", "start", "1");
+        field(ui, d, tr(Message::StartAt), "start", "1");
     }
-    field(ui, d, "Size (% of text):", "size", "100");
+    field(ui, d, tr(Message::SizeOfText), "size", "100");
     let colors = [
-        ("", "Automatic"),
-        ("tx1", "Text"),
-        ("accent1", "Accent 1"),
-        ("accent2", "Accent 2"),
-        ("accent3", "Accent 3"),
-        ("accent4", "Accent 4"),
-        ("accent5", "Accent 5"),
-        ("accent6", "Accent 6"),
+        ("", tr(Message::Automatic)),
+        ("tx1", tr(Message::Text)),
+        ("accent1", tr(Message::Accent1)),
+        ("accent2", tr(Message::Accent2)),
+        ("accent3", tr(Message::Accent3)),
+        ("accent4", tr(Message::Accent4)),
+        ("accent5", tr(Message::Accent5)),
+        ("accent6", tr(Message::Accent6)),
     ];
     let color = d.get("color", "");
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new("Color:"));
+        let field = ui.add_sized(vec2(120.0, 20.0), egui::Label::new(tr(Message::ColorLabel)));
         let combo = egui::ComboBox::from_id_salt("bullet-color")
-            .selected_text(colors.iter().find(|c| c.0 == color).map_or("Automatic", |c| c.1))
+            .selected_text(colors.iter().find(|c| c.0 == color).map_or(tr(Message::Automatic), |c| c.1))
             .show_ui(ui, |ui| {
                 for (k, l) in colors {
                     if ui.selectable_label(color == k, l).clicked() {
@@ -540,11 +544,11 @@ fn dlg_bullets(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         let _ = combo.response.labelled_by(field.id);
     });
     ui.horizontal(|ui| {
-        if ui.button("None").on_hover_text("Remove bullets and numbering").clicked() {
+        if ui.button(tr(Message::None)).on_hover_text(tr(Message::RemoveBulletsAndNumbering)).clicked() {
             d.fields.insert("none".into(), "1".into());
         }
     });
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     let none = d.fields.contains_key("none");
     if none {
         run(app, if tab == "numbered" { "format.numbering" } else { "format.bullets" }, json!({"on": false}));
@@ -600,7 +604,7 @@ fn dlg_action(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Some(Action::Slide { slide }) => ("slide", slides.iter().position(|(id, _)| id == slide).unwrap_or(0).to_string()),
     };
     ui.horizontal(|ui| {
-        for (k, l) in [("click", "Mouse Click"), ("hover", "Mouse Over")] {
+        for (k, l) in [("click", tr(Message::MouseClick)), ("hover", tr(Message::MouseOver))] {
             if ui.selectable_label(tab == k, l).clicked() && tab != k {
                 d.fields.clear();
                 d.fields.insert("tab".into(), k.into());
@@ -608,7 +612,7 @@ fn dlg_action(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
     });
     ui.separator();
-    ui.label(if tab == "hover" { "Action on mouse over" } else { "Action on click" });
+    ui.label(if tab == "hover" { tr(Message::ActionOnMouseOver) } else { tr(Message::ActionOnClick) });
     let kind = d.get("kind", cur_kind);
     let hyperlink = !matches!(kind.as_str(), "none" | "program" | "playMedia");
     let pick = |d: &mut Dialog, ui: &mut Ui, k: &str, l: &str| {
@@ -616,24 +620,24 @@ fn dlg_action(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             d.fields.insert("kind".into(), k.into());
         }
     };
-    pick(d, ui, "none", "None");
+    pick(d, ui, "none", tr(Message::None));
     ui.horizontal(|ui| {
-        let field = ui.radio(hyperlink, "Hyperlink to:");
+        let field = ui.radio(hyperlink, tr(Message::HyperlinkTo));
         if field.clicked() && !hyperlink {
             d.fields.insert("kind".into(), "next".into());
         }
         let targets = [
-            ("next", "Next Slide"),
-            ("previous", "Previous Slide"),
-            ("first", "First Slide"),
-            ("last", "Last Slide"),
-            ("lastViewed", "Last Slide Viewed"),
-            ("endShow", "End Show"),
-            ("customShow", "Custom Show…"),
-            ("slide", "Slide…"),
-            ("url", "URL…"),
+            ("next", tr(Message::NextSlide)),
+            ("previous", tr(Message::PreviousSlide)),
+            ("first", tr(Message::FirstSlide)),
+            ("last", tr(Message::LastSlide)),
+            ("lastViewed", tr(Message::LastSlideViewed)),
+            ("endShow", tr(Message::EndShow)),
+            ("customShow", tr(Message::CustomShowAction)),
+            ("slide", tr(Message::Slide)),
+            ("url", tr(Message::Url)),
         ];
-        let shown = targets.iter().find(|t| t.0 == kind).map_or("Next Slide", |t| t.1);
+        let shown = targets.iter().find(|t| t.0 == kind).map_or(tr(Message::NextSlide), |t| t.1);
         ui.add_enabled_ui(hyperlink, |ui| {
             let combo = egui::ComboBox::from_id_salt("action-target").selected_text(shown).show_ui(ui, |ui| {
                 for (k, l) in targets {
@@ -647,7 +651,7 @@ fn dlg_action(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     });
     let kind = d.get("kind", cur_kind);
     match kind.as_str() {
-        "url" => field(ui, d, "Address:", "arg", if cur_kind == "url" { &cur_arg } else { "https://" }),
+        "url" => field(ui, d, tr(Message::Address), "arg", if cur_kind == "url" { &cur_arg } else { "https://" }),
         "slide" => {
             let sel = d.get("arg", if cur_kind == "slide" { &cur_arg } else { "0" }).parse::<usize>().unwrap_or(0);
             egui::ScrollArea::vertical().max_height(140.0).show(ui, |ui| {
@@ -660,7 +664,7 @@ fn dlg_action(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         "customShow" => {
             if shows.is_empty() {
-                ui.label("This presentation has no custom shows (Slide Show ▸ Custom Slide Show).");
+                ui.label(tr(Message::NoCustomShows));
             }
             let sel = d.get("arg", if cur_kind == "customShow" { &cur_arg } else { shows.first().map_or("", String::as_str) });
             for n in &shows {
@@ -671,13 +675,13 @@ fn dlg_action(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         _ => {}
     }
-    pick(d, ui, "program", "Run program:");
+    pick(d, ui, "program", tr(Message::RunProgram));
     if d.get("kind", cur_kind) == "program" {
-        field(ui, d, "Program:", "arg", if cur_kind == "program" { &cur_arg } else { "" });
+        field(ui, d, tr(Message::Program), "arg", if cur_kind == "program" { &cur_arg } else { "" });
     }
-    pick(d, ui, "playMedia", "Play the shape's media");
-    let hl = check(ui, d, "Highlight click", "highlight", cur.as_ref().is_none_or(|h| h.highlight_click));
-    let (ok, cancel) = buttons(ui, "OK");
+    pick(d, ui, "playMedia", tr(Message::PlayShapeMedia));
+    let hl = check(ui, d, tr(Message::HighlightClick), "highlight", cur.as_ref().is_none_or(|h| h.highlight_click));
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let kind = d.get("kind", cur_kind);
         let arg = d.get("arg", &cur_arg);
@@ -705,12 +709,12 @@ fn dlg_alt_text(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             (cur, deco)
         })
         .unwrap_or_default();
-    ui.label("How would you describe this object and its context to someone who is blind or has low vision?");
+    ui.label(tr(Message::AltTextPrompt));
     let mut v = d.get("text", &cur);
-    ui.add(egui::TextEdit::multiline(&mut v).hint_text("Alt text").desired_rows(4).desired_width(340.0));
+    ui.add(egui::TextEdit::multiline(&mut v).hint_text(tr(Message::AltTextOption)).desired_rows(4).desired_width(340.0));
     d.fields.insert("text".into(), v.clone());
-    let deco = check(ui, d, "Mark as decorative", "deco", deco_now);
-    let (ok, cancel) = buttons(ui, "OK");
+    let deco = check(ui, d, tr(Message::MarkAsDecorative), "deco", deco_now);
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         run(app, "shape.altText", json!({"text": v, "decorative": deco}));
     }
@@ -718,11 +722,11 @@ fn dlg_alt_text(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 }
 
 fn dlg_outline(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    ui.label("Paste or type an outline. Unindented lines become slide titles; tab-indented lines become bullets.");
+    ui.label(tr(Message::OutlineInstructions));
     let mut v = d.get("text", "");
-    ui.add(egui::TextEdit::multiline(&mut v).hint_text("Outline").desired_rows(10).desired_width(380.0).code_editor());
+    ui.add(egui::TextEdit::multiline(&mut v).hint_text(tr(Message::Outline)).desired_rows(10).desired_width(380.0).code_editor());
     d.fields.insert("text".into(), v.clone());
-    let (ok, cancel) = buttons(ui, "Insert");
+    let (ok, cancel) = buttons(ui, tr(Message::Insert));
     if ok {
         run(app, "slide.fromOutline", json!({"text": v}));
     }
@@ -744,16 +748,16 @@ fn dlg_reuse_slides(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         })
         .unwrap_or_default();
     let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(path.clone());
-    ui.label(format!("Insert slides from {name} after the current slide:"));
+    ui.label(tr_format(Message::ReuseSlidesPrompt, &[&name]));
     // Unticked slides are remembered by index; everything starts ticked.
     let off = |d: &Dialog, i: usize| d.fields.get(&format!("off{i}")).is_some_and(|v| v == "1");
     ui.horizontal(|ui| {
-        if ui.small_button("Select All").clicked() {
+        if ui.small_button(tr(Message::SelectAll)).clicked() {
             for (i, _) in &slides {
                 d.fields.remove(&format!("off{i}"));
             }
         }
-        if ui.small_button("Select None").clicked() {
+        if ui.small_button(tr(Message::SelectNone)).clicked() {
             for (i, _) in &slides {
                 d.fields.insert(format!("off{i}"), "1".into());
             }
@@ -762,7 +766,7 @@ fn dlg_reuse_slides(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
         for (i, title) in &slides {
             let mut on = !off(d, *i);
-            let label = if title.trim().is_empty() { format!("{}  (no title)", i + 1) } else { format!("{}  {}", i + 1, title.trim()) };
+            let label = if title.trim().is_empty() { tr_format(Message::UntitledSlide, &[&(i + 1)]) } else { format!("{}  {}", i + 1, title.trim()) };
             if ui.checkbox(&mut on, label).changed() {
                 if on {
                     d.fields.remove(&format!("off{i}"));
@@ -773,16 +777,16 @@ fn dlg_reuse_slides(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
     });
     let mut keep = d.params.get("keep").and_then(Value::as_bool).unwrap_or(false);
-    if ui.checkbox(&mut keep, "Keep source formatting").changed()
+    if ui.checkbox(&mut keep, tr(Message::KeepSourceFormatting)).changed()
         && let Some(o) = d.params.as_object_mut()
     {
         o.insert("keep".into(), json!(keep));
     }
     let picked: Vec<usize> = slides.iter().map(|(i, _)| *i).filter(|i| !off(d, *i)).collect();
-    let (ok, cancel) = buttons(ui, "Insert");
+    let (ok, cancel) = buttons(ui, tr(Message::Insert));
     if ok {
         if picked.is_empty() {
-            app.set_status("Tick at least one slide to insert".to_string());
+            app.set_status(tr(Message::TickAtLeastOneSlideToInsert).to_string());
             return false;
         }
         // A failed insert keeps the dialog (and the ticked slides) open; the error is in the status bar.
@@ -794,8 +798,8 @@ fn dlg_reuse_slides(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 
 fn dlg_rename_section(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let cur = d.params.get("name").and_then(Value::as_str).unwrap_or("").to_string();
-    field(ui, d, "Name:", "name", &cur);
-    let (ok, cancel) = buttons(ui, "Rename");
+    field(ui, d, tr(Message::NameLabel), "name", &cur);
+    let (ok, cancel) = buttons(ui, tr(Message::Rename));
     if ok {
         let name = d.get("name", "");
         match d.id.as_str() {
@@ -810,19 +814,19 @@ fn dlg_rename_section(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 /// Export… selects a file format and its options for [`SlideApp::export_as`].
 /// Returns true when the dialog should close.
 fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    ui.label("Export the presentation as:");
+    ui.label(tr(Message::ExportThePresentationAs));
     let fmt = d.get("fmt", "pdf");
     for (l, f) in [
-        ("PDF document (.pdf)", "pdf"),
-        ("PNG images (current slide)", "png"),
-        ("PNG images (all slides)", "pngAll"),
-        ("JPEG image (current slide)", "jpeg"),
-        ("JPEG images (all slides)", "jpegAll"),
-        ("PowerPoint Presentation (.pptx)", "pptx"),
-        (crate::i18n::tr(crate::i18n::Message::ExportOdp), "odp"),
-        ("Outline (.txt)", "outline"),
-        ("Animated GIF (.gif)", "gif"),
-        ("Outline/RTF (.rtf)", "rtf"),
+        (tr(Message::ExportPdfDocument), "pdf"),
+        (tr(Message::ExportCurrentPng), "png"),
+        (tr(Message::ExportAllPng), "pngAll"),
+        (tr(Message::ExportCurrentJpeg), "jpeg"),
+        (tr(Message::ExportAllJpeg), "jpegAll"),
+        (tr(Message::ExportOpenXml), "pptx"),
+        (tr(Message::ExportOdp), "odp"),
+        (tr(Message::ExportOutline), "outline"),
+        (tr(Message::ExportGif), "gif"),
+        (tr(Message::ExportRtf), "rtf"),
     ] {
         if ui.radio(fmt == f, l).clicked() {
             d.fields.insert("fmt".into(), f.into());
@@ -839,28 +843,28 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if fmt == "pdf" {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let field = ui.label("Print layout:");
+            let field = ui.label(tr(Message::PrintLayoutLabel));
             let combo = egui::ComboBox::from_id_salt("pdf_layout")
                 .selected_text(match pdf_layout.as_str() {
-                    "notes" => "Notes Pages",
-                    "h1" => "Handouts (1 slide per page)",
-                    "h2" => "Handouts (2 slides per page)",
-                    "h3" => "Handouts (3 slides per page)",
-                    "h4" => "Handouts (4 slides per page)",
-                    "h6" => "Handouts (6 slides per page)",
-                    "h9" => "Handouts (9 slides per page)",
-                    _ => "Full Page Slides",
+                    "notes" => tr(Message::NotesPages),
+                    "h1" => tr(Message::HandoutsOne),
+                    "h2" => tr(Message::HandoutsTwo),
+                    "h3" => tr(Message::HandoutsThree),
+                    "h4" => tr(Message::HandoutsFour),
+                    "h6" => tr(Message::HandoutsSix),
+                    "h9" => tr(Message::HandoutsNine),
+                    _ => tr(Message::FullPageSlides),
                 })
                 .show_ui(ui, |ui| {
                     for (k, l) in [
-                        ("slides", "Full Page Slides"),
-                        ("notes", "Notes Pages"),
-                        ("h1", "Handouts (1 slide per page)"),
-                        ("h2", "Handouts (2 slides per page)"),
-                        ("h3", "Handouts (3 slides per page)"),
-                        ("h4", "Handouts (4 slides per page)"),
-                        ("h6", "Handouts (6 slides per page)"),
-                        ("h9", "Handouts (9 slides per page)"),
+                        ("slides", tr(Message::FullPageSlides)),
+                        ("notes", tr(Message::NotesPages)),
+                        ("h1", tr(Message::HandoutsOne)),
+                        ("h2", tr(Message::HandoutsTwo)),
+                        ("h3", tr(Message::HandoutsThree)),
+                        ("h4", tr(Message::HandoutsFour)),
+                        ("h6", tr(Message::HandoutsSix)),
+                        ("h9", tr(Message::HandoutsNine)),
                     ] {
                         if ui.selectable_label(pdf_layout == k, l).clicked() {
                             d.fields.insert("pdfLayout".into(), k.into());
@@ -870,7 +874,7 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             let _ = combo.response.labelled_by(field.id);
         });
         let mut hidden = d.get("pdfHidden", "false") == "true";
-        if ui.checkbox(&mut hidden, "Include hidden slides").changed() {
+        if ui.checkbox(&mut hidden, tr(Message::IncludeHiddenSlides)).changed() {
             d.fields.insert("pdfHidden".into(), hidden.to_string());
         }
     }
@@ -879,8 +883,8 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         ui.add_space(4.0);
         let mut clear = d.get("pngTransparent", "false") == "true";
         if ui
-            .checkbox(&mut clear, "Transparent background")
-            .on_hover_text("Leave the slide background out: only what is on the slide is drawn")
+            .checkbox(&mut clear, tr(Message::TransparentBackground))
+            .on_hover_text(tr(Message::TransparentBackgroundHint))
             .changed()
         {
             d.fields.insert("pngTransparent".into(), clear.to_string());
@@ -899,7 +903,7 @@ fn dlg_export(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         };
         json!({"layout": layout, "perPage": per, "includeHidden": d.get("pdfHidden", "false") == "true"})
     };
-    let (ok, cancel) = buttons(ui, "Export");
+    let (ok, cancel) = buttons(ui, tr(Message::Export));
     if ok {
         let motion_params = match motion_params {
             Ok(v) => v,
@@ -925,7 +929,7 @@ fn dlg_replace_fonts(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let mut from = d.get("from", used.first().map(String::as_str).unwrap_or(""));
     let mut to = d.get("to", "");
     egui::Grid::new("replace_fonts").num_columns(2).spacing(vec2(10.0, 8.0)).show(ui, |ui| {
-        let field = ui.label("Replace:");
+        let field = ui.label(tr(Message::ReplaceLabel));
         let combo = egui::ComboBox::from_id_salt("rf_from").width(240.0).selected_text(from.clone()).show_ui(ui, |ui| {
             for f in &used {
                 ui.selectable_value(&mut from, f.clone(), f);
@@ -933,9 +937,9 @@ fn dlg_replace_fonts(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         });
         let _ = combo.response.labelled_by(field.id);
         ui.end_row();
-        ui.label("With:");
+        ui.label(tr(Message::With));
         ui.vertical(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut to).desired_width(240.0).hint_text("Font name"));
+            ui.add(egui::TextEdit::singleline(&mut to).desired_width(240.0).hint_text(tr(Message::FontName)));
             let needle = to.trim().to_lowercase();
             egui::ScrollArea::vertical().max_height(140.0).id_salt("rf_list").show(ui, |ui| {
                 for f in crate::ribbon::font_families(app).iter().filter(|f| needle.is_empty() || f.to_lowercase().contains(&needle)).take(200) {
@@ -952,10 +956,10 @@ fn dlg_replace_fonts(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     }
     d.fields.insert("from".into(), from.clone());
     d.fields.insert("to".into(), to.clone());
-    let (ok, cancel) = buttons(ui, "Replace");
+    let (ok, cancel) = buttons(ui, tr(Message::Replace));
     if ok && !from.is_empty() && !to.trim().is_empty() {
         let n = app.run("font.replace", json!({"from": from, "to": to.trim()})).ok().and_then(|v| v["replaced"].as_u64()).unwrap_or(0);
-        let msg = if n == 0 { format!("“{from}” isn't used explicitly.") } else { format!("Replaced “{from}” with “{}”.", to.trim()) };
+        let msg = if n == 0 { tr_format(Message::FontNotUsed, &[&from]) } else { tr_format(Message::FontReplaced, &[&from, &to.trim()]) };
         d.fields.insert("result".into(), msg);
         d.fields.remove("from");
         // Stay open, like PowerPoint, so several fonts can be replaced in a row.
@@ -965,14 +969,14 @@ fn dlg_replace_fonts(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 }
 
 fn dlg_symbol(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
-    ui.label("Click a symbol to insert it at the insertion point.");
+    ui.label(tr(Message::SymbolInstructions));
     let groups: [(&str, &str); 6] = [
-        ("Punctuation", "–—‘’“”…•·§¶†‡‰′″‹›«»¡¿"),
-        ("Currency", "$€£¥¢₹₩₽₺₿"),
-        ("Math", "±×÷≠≈≤≥∞√∑∏∫∂∆∇∈∉∩∪⊂⊃∀∃¬∧∨⇒⇔°′"),
-        ("Greek", "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΦΨΩ"),
-        ("Arrows", "←↑→↓↔↕⇐⇑⇒⇓↖↗↘↙⟵⟶"),
-        ("Shapes", "■□▪▫▲△▶▷▼▽◀◁◆◇○●◎★☆✓✔✗✘♠♣♥♦"),
+        (tr(Message::Punctuation), "–—‘’“”…•·§¶†‡‰′″‹›«»¡¿"),
+        (tr(Message::Currency), "$€£¥¢₹₩₽₺₿"),
+        (tr(Message::Math), "±×÷≠≈≤≥∞√∑∏∫∂∆∇∈∉∩∪⊂⊃∀∃¬∧∨⇒⇔°′"),
+        (tr(Message::Greek), "αβγδεζηθικλμνξοπρστυφχψωΓΔΘΛΞΠΣΦΨΩ"),
+        (tr(Message::Arrows), "←↑→↓↔↕⇐⇑⇒⇓↖↗↘↙⟵⟶"),
+        (tr(Message::Shapes), "■□▪▫▲△▶▷▼▽◀◁◆◇○●◎★☆✓✔✗✘♠♣♥♦"),
     ];
     for (g, chars) in groups {
         ui.label(egui::RichText::new(g).font(theme::bold(12.0)));
@@ -987,26 +991,26 @@ fn dlg_symbol(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
             }
         });
     }
-    let (ok, cancel) = buttons(ui, "Close");
+    let (ok, cancel) = buttons(ui, tr(Message::Close));
     ok || cancel
 }
 
 fn dlg_paste_special(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    const OPTS: [(&str, &str); 4] = [
-        ("destinationTheme", "Use Destination Theme"),
-        ("keepSource", "Keep Source Formatting"),
-        ("picture", "Picture (PNG)"),
-        ("text", "Keep Text Only"),
+    const OPTS: [(&str, Message); 4] = [
+        ("destinationTheme", Message::UseDestinationTheme),
+        ("keepSource", Message::KeepSourceFormattingOption),
+        ("picture", Message::PicturePng),
+        ("text", Message::KeepTextOnly),
     ];
     let has_shapes = !app.session.clipboard.shapes.is_empty();
     let mut cur = d.get("as", "destinationTheme");
-    ui.label("As:");
+    ui.label(tr(Message::As));
     for (id, label) in OPTS {
         let ok = has_shapes || matches!(id, "destinationTheme" | "text");
-        ui.add_enabled_ui(ok, |ui| ui.radio_value(&mut cur, id.to_string(), label));
+        ui.add_enabled_ui(ok, |ui| ui.radio_value(&mut cur, id.to_string(), tr(label)));
     }
     d.fields.insert("as".into(), cur.clone());
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         run(app, "edit.pasteSpecial", json!({"as": cur}));
     }
@@ -1022,26 +1026,22 @@ fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let info = app.session.execute("review.dictionary", &json!({})).unwrap_or_default();
     let available = info.get("available").and_then(Value::as_bool).unwrap_or(false);
     match info.get("found").and_then(Value::as_str) {
-        Some(f) if available => ui.label(egui::RichText::new(format!("Dictionary: {}", f.rsplit(['/', '\\']).next().unwrap_or(f))).small().weak()),
+        Some(f) if available => ui.label(egui::RichText::new(tr_format(Message::DictionaryName, &[&f.rsplit(['/', '\\']).next().unwrap_or(f)])).small().weak()),
         _ if available => {
-            ui.label(egui::RichText::new(format!("Dictionary: {}", info.get("lang").and_then(Value::as_str).unwrap_or(""))).small().weak())
+            ui.label(egui::RichText::new(tr_format(Message::DictionaryName, &[&info.get("lang").and_then(Value::as_str).unwrap_or("")])).small().weak())
         }
-        _ => ui.label(
-            egui::RichText::new(format!(
-                "No {} dictionary is installed, so only common misspellings are found. Put a Hunspell .aff/.dic pair in {}.",
-                info.get("lang").and_then(Value::as_str).unwrap_or("en-US"),
-                info.get("folders")
-                    .and_then(Value::as_array)
-                    .and_then(|a| a.get(1).or(a.first()))
-                    .and_then(Value::as_str)
-                    .unwrap_or("a dictionaries folder")
-            ))
-            .small()
-            .weak(),
-        ),
+        _ => {
+            let lang = info.get("lang").and_then(Value::as_str).unwrap_or("en-US");
+            let folder = info.get("folders")
+                .and_then(Value::as_array)
+                .and_then(|a| a.get(1).or(a.first()))
+                .and_then(Value::as_str)
+                .unwrap_or(tr(Message::DictionariesFolder));
+            ui.label(egui::RichText::new(tr_format(Message::NoDictionary, &[&lang, &folder])).small().weak())
+        }
     };
     if list.is_empty() {
-        ui.label("The spelling check is complete. No issues found.");
+        ui.label(tr(Message::SpellingComplete));
     }
     let mut add_ignore = None;
     egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
@@ -1050,15 +1050,15 @@ fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             let slide = item.get("slide").cloned().unwrap_or_default();
             let shape = item.get("shape").cloned().unwrap_or_default();
             ui.horizontal(|ui| {
-                ui.label(format!("Slide {}: “{w}”", slide.as_u64().unwrap_or(0) + 1));
-                if ui.small_button("Go to").clicked() {
+                ui.label(tr_format(Message::SpellingSlideWord, &[&(slide.as_u64().unwrap_or(0) + 1), &w]));
+                if ui.small_button(tr(Message::GoTo)).clicked() {
                     let _ = app.run("slide.go", json!({"index": slide}));
                     let _ = app.run("edit.select", json!({"ids": [shape]}));
                 }
-                if ui.small_button("Ignore All").clicked() {
+                if ui.small_button(tr(Message::IgnoreAll)).clicked() {
                     add_ignore = Some(w.to_string());
                 }
-                if ui.small_button("Add to Dictionary").clicked()
+                if ui.small_button(tr(Message::AddToDictionary)).clicked()
                     && let Err(e) = app.session.execute("review.addToDictionary", &json!({"word": w}))
                 {
                     app.set_status(e.to_string());
@@ -1072,8 +1072,8 @@ fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             if item.get("repeated").and_then(Value::as_bool).unwrap_or(false) && !item.get("notes").and_then(Value::as_bool).unwrap_or(false) {
                 ui.horizontal(|ui| {
                     ui.add_space(16.0);
-                    ui.label(egui::RichText::new("Repeated word").weak());
-                    if ui.small_button("Delete Repeated Word").clicked() {
+                    ui.label(egui::RichText::new(tr(Message::RepeatedWord)).weak());
+                    if ui.small_button(tr(Message::DeleteRepeatedWord)).clicked() {
                         let from = item.get("deleteFrom").and_then(Value::as_u64).unwrap_or(0) as usize;
                         let end = item.get("end").and_then(Value::as_u64).unwrap_or(0) as usize;
                         let para = item.get("para").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -1101,9 +1101,9 @@ fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             if !sug.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(16.0);
-                    ui.label(egui::RichText::new("Change to:").weak());
+                    ui.label(egui::RichText::new(tr(Message::ChangeTo)).weak());
                     for to in &sug {
-                        let r = ui.small_button(to.as_str()).on_hover_text("Click to change this one; Shift-click to change all");
+                        let r = ui.small_button(to.as_str()).on_hover_text(tr(Message::SpellingChangeHint));
                         if r.clicked() {
                             let all = ui.input(|i| i.modifiers.shift);
                             if item.get("notes").and_then(Value::as_bool).unwrap_or(false) {
@@ -1152,7 +1152,7 @@ fn dlg_spelling(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if let Some(w) = add_ignore {
         d.fields.insert("ignore".into(), format!("{ignored}{w}\n"));
     }
-    let (ok, cancel) = buttons(ui, "Close");
+    let (ok, cancel) = buttons(ui, tr(Message::Close));
     ok || cancel
 }
 
@@ -1160,18 +1160,16 @@ fn dlg_accessibility(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
     let v = app.session.execute("review.accessibility", &json!({})).unwrap_or_default();
     let list = v.as_array().cloned().unwrap_or_default();
     if list.is_empty() {
-        ui.label("No accessibility issues found. People with disabilities should not have difficulty reading this document.");
+        ui.label(tr(Message::AccessibilityComplete));
     }
     egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
         for item in &list {
             ui.horizontal(|ui| {
-                ui.label(format!(
-                    "Slide {}: {}{}",
-                    item.get("slide").and_then(Value::as_u64).unwrap_or(0) + 1,
-                    item.get("issue").and_then(Value::as_str).unwrap_or(""),
-                    item.get("name").and_then(Value::as_str).map(|n| format!(" — {n}")).unwrap_or_default()
-                ));
-                if ui.small_button("Go to").clicked() {
+                let slide = item.get("slide").and_then(Value::as_u64).unwrap_or(0) + 1;
+                let issue = item.get("issue").and_then(Value::as_str).unwrap_or("");
+                let name = item.get("name").and_then(Value::as_str).map(|name| format!(" — {name}")).unwrap_or_default();
+                ui.label(tr_format(Message::AccessibilitySlideIssue, &[&slide, &issue, &name]));
+                if ui.small_button(tr(Message::GoTo)).clicked() {
                     let _ = app.run("slide.go", json!({"index": item.get("slide").cloned().unwrap_or_default()}));
                     if let Some(id) = item.get("shape") {
                         let _ = app.run("edit.select", json!({"ids": [id]}));
@@ -1180,7 +1178,7 @@ fn dlg_accessibility(app: &mut SlideApp, ui: &mut Ui, _d: &mut Dialog) -> bool {
             });
         }
     });
-    let (ok, cancel) = buttons(ui, "Close");
+    let (ok, cancel) = buttons(ui, tr(Message::Close));
     ok || cancel
 }
 
@@ -1193,17 +1191,17 @@ fn dlg_language(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let has_sel = lantern_deck_engine::cmd::has_text_or_shapes(&app.session).is_ok();
     let mut all = !has_sel || d.get("scope", "") == "all";
     ui.horizontal(|ui| {
-        ui.label("Apply to:");
-        if ui.add_enabled(has_sel, egui::RadioButton::new(!all, "Selected text")).clicked() {
+        ui.label(tr(Message::ApplyTo));
+        if ui.add_enabled(has_sel, egui::RadioButton::new(!all, tr(Message::SelectedText))).clicked() {
             d.fields.insert("scope".into(), "sel".into());
             all = false;
         }
-        if ui.radio(all, "Whole presentation").clicked() {
+        if ui.radio(all, tr(Message::WholePresentation)).clicked() {
             d.fields.insert("scope".into(), "all".into());
             all = true;
         }
     });
-    ui.label(if all { "Mark all text in the presentation as:" } else { "Mark selected text as:" });
+    ui.label(if all { tr(Message::MarkAllTextInThePresentationAs) } else { tr(Message::MarkSelectedTextAs) });
     egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
         // The selection's own language first when the list doesn't have it.
         let own = (!crate::squiggles::LANGS.iter().any(|(_, t)| t.eq_ignore_ascii_case(&cur))).then(|| (cur.clone(), cur.clone()));
@@ -1213,18 +1211,18 @@ fn dlg_language(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             // the tag is the explicit fallback (egui 0.37 aborts on a missing glyph).
             let name = crate::squiggles::display_lang_name(ui.ctx(), &tag);
             let installed = lantern_deck_engine::spell::dictionary(&tag).is_some();
-            let label = if installed { format!("{name}  (dictionary)") } else { name };
+            let label = if installed { tr_format(Message::LanguageWithDictionary, &[&name]) } else { name };
             if ui.selectable_label(lang.eq_ignore_ascii_case(&tag), label).clicked() {
                 d.fields.insert("lang".into(), tag);
             }
         }
     });
     ui.add_space(4.0);
-    ui.label(egui::RichText::new("Spelling is checked for languages marked (dictionary).").small().weak());
-    if ui.checkbox(&mut no_proof, "Do not check spelling or grammar").changed() {
+    ui.label(egui::RichText::new(tr(Message::DictionaryLanguageHint)).small().weak());
+    if ui.checkbox(&mut no_proof, tr(Message::DoNotCheckSpellingOrGrammar)).changed() {
         d.fields.insert("noProof".into(), if no_proof { "1".into() } else { String::new() });
     }
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let lang = d.get("lang", &cur);
         run(app, if all { "format.languageAll" } else { "format.language" }, json!({"lang": lang, "noProof": no_proof}));
@@ -1237,12 +1235,12 @@ fn dlg_custom_show(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let mut started = false;
     for s in &shows {
         ui.horizontal(|ui| {
-            ui.label(format!("{} ({} slides)", s.name, s.slides.len()));
-            if ui.small_button("Show").clicked() {
+            ui.label(tr_format(Message::CustomShowSlideCount, &[&s.name, &s.slides.len()]));
+            if ui.small_button(tr(Message::Show)).clicked() {
                 run(app, "show.start", json!({"custom": s.name}));
                 started = true;
             }
-            if ui.small_button("Delete").clicked() {
+            if ui.small_button(tr(Message::Delete)).clicked() {
                 let _ = app.run("show.customShow", json!({"name": s.name, "delete": true}));
             }
         });
@@ -1250,24 +1248,24 @@ fn dlg_custom_show(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if started {
         return true;
     }
-    field(ui, d, "New show name:", "name", "Custom Show 1");
-    field(ui, d, "Slides (e.g. 1,3,5):", "slides", "1");
-    let (ok, cancel) = buttons(ui, "Create");
+    field(ui, d, tr(Message::NewShowName), "name", tr(Message::CustomShow1));
+    field(ui, d, tr(Message::SlidesEG135), "slides", "1");
+    let (ok, cancel) = buttons(ui, tr(Message::Create));
     if ok {
         let idx: Vec<usize> =
             d.get("slides", "").split(',').filter_map(|s| s.trim().parse::<usize>().ok()).filter(|v| *v > 0).map(|v| v - 1).collect();
-        run(app, "show.customShow", json!({"name": d.get("name", "Custom Show"), "slides": idx}));
+        run(app, "show.customShow", json!({"name": d.get("name", tr(Message::CustomShowName)), "slides": idx}));
     }
     ok || cancel
 }
 
 fn dlg_trim(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let seed = trim_seed(app.session.active());
-    field(ui, d, "Start time (s):", "start", &seed.start);
-    field(ui, d, "End trim (s):", "end", &seed.end);
-    field(ui, d, "Fade in (s):", "fin", &seed.fade_in);
-    field(ui, d, "Fade out (s):", "fout", &seed.fade_out);
-    let (ok, cancel) = buttons(ui, "OK");
+    field(ui, d, tr(Message::StartTimeS), "start", &seed.start);
+    field(ui, d, tr(Message::EndTrimS), "end", &seed.end);
+    field(ui, d, tr(Message::FadeInS), "fin", &seed.fade_in);
+    field(ui, d, tr(Message::FadeOutS), "fout", &seed.fade_out);
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         run(
             app,
@@ -1284,26 +1282,26 @@ fn dlg_trim(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 }
 
 fn dlg_smartart(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    ui.label("Pick a graphic; type one item per line.");
+    ui.label(tr(Message::DiagramInstructions));
     let kind = d.get("kind", "process");
     ui.horizontal_wrapped(|ui| {
         for (k, l) in [
-            ("list", "Basic List"),
-            ("process", "Basic Process"),
-            ("cycle", "Basic Cycle"),
-            ("hierarchy", "Hierarchy"),
-            ("pyramid", "Pyramid"),
-            ("matrix", "Matrix"),
+            ("list", tr(Message::BasicList)),
+            ("process", tr(Message::BasicProcess)),
+            ("cycle", tr(Message::BasicCycle)),
+            ("hierarchy", tr(Message::Hierarchy)),
+            ("pyramid", tr(Message::Pyramid)),
+            ("matrix", tr(Message::Matrix)),
         ] {
             if ui.selectable_label(kind == k, l).clicked() {
                 d.fields.insert("kind".into(), k.into());
             }
         }
     });
-    let mut v = d.get("text", "Plan\nBuild\nLaunch");
-    ui.add(egui::TextEdit::multiline(&mut v).hint_text("Diagram items").desired_rows(5).desired_width(320.0));
+    let mut v = d.get("text", tr(Message::DiagramExample));
+    ui.add(egui::TextEdit::multiline(&mut v).hint_text(tr(Message::DiagramItems)).desired_rows(5).desired_width(320.0));
     d.fields.insert("text".into(), v.clone());
-    let (ok, cancel) = buttons(ui, "Insert");
+    let (ok, cancel) = buttons(ui, tr(Message::Insert));
     if ok {
         run(app, "insert.smartArt", json!({"kind": kind, "items": v.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>()}));
         app.ui.pane = Some("smartart".into());
@@ -1314,7 +1312,7 @@ fn dlg_smartart(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 fn dlg_about(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let tab = d.get("tab", "about");
     ui.horizontal(|ui| {
-        for (k, l) in [("about", "About"), ("contributors", "Contributors"), ("models", "Models")] {
+        for (k, l) in [("about", tr(Message::About)), ("contributors", tr(Message::Contributors)), ("models", tr(Message::Models))] {
             if ui.selectable_label(tab == k, l).clicked() {
                 d.fields.insert("tab".into(), k.into());
             }
@@ -1327,29 +1325,29 @@ fn dlg_about(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         }
         _ => about(app, ui),
     }
-    let (ok, cancel) = buttons(ui, "Close");
+    let (ok, cancel) = buttons(ui, tr(Message::Close));
     ok || cancel
 }
 
 fn dlg_autocorrect(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let pr = &mut app.session.prefs;
-    ui.checkbox(&mut pr.ac_two_initials, "Correct TWo INitial CApitals");
-    ui.checkbox(&mut pr.ac_sentence_caps, "Capitalize first letter of sentences");
-    ui.checkbox(&mut pr.ac_days, "Capitalize names of days");
-    ui.checkbox(&mut pr.ac_caps_lock, "Correct accidental use of cAPS LOCK key");
-    ui.checkbox(&mut pr.ac_fractions, "Replace fractions (1/2) with fraction characters (½)");
-    ui.checkbox(&mut pr.ac_ordinals, "Ordinals (1st) with superscript");
-    ui.checkbox(&mut pr.ac_lists, "Automatic bulleted and numbered lists");
-    ui.checkbox(&mut pr.autocorrect, "Replace text as you type");
+    ui.checkbox(&mut pr.ac_two_initials, tr(Message::CorrectTwoInitialCapitals));
+    ui.checkbox(&mut pr.ac_sentence_caps, tr(Message::CapitalizeFirstLetterOfSentences));
+    ui.checkbox(&mut pr.ac_days, tr(Message::CapitalizeNamesOfDays));
+    ui.checkbox(&mut pr.ac_caps_lock, tr(Message::CorrectAccidentalUseOfCapsLockKey));
+    ui.checkbox(&mut pr.ac_fractions, tr(Message::AutocorrectFractions));
+    ui.checkbox(&mut pr.ac_ordinals, tr(Message::Ordinals1stWithSuperscript));
+    ui.checkbox(&mut pr.ac_lists, tr(Message::AutomaticBulletedAndNumberedLists));
+    ui.checkbox(&mut pr.autocorrect, tr(Message::ReplaceTextAsYouType));
     ui.add_space(4.0);
     let mut from = d.get("from", "");
     let mut to = d.get("to", "");
     ui.horizontal(|ui| {
-        let l = ui.label("Replace");
+        let l = ui.label(tr(Message::Replace));
         ui.add(egui::TextEdit::singleline(&mut from).desired_width(90.0)).labelled_by(l.id);
-        let l = ui.label("With");
+        let l = ui.label(tr(Message::WithOption));
         ui.add(egui::TextEdit::singleline(&mut to).desired_width(130.0)).labelled_by(l.id);
-        if ui.add_enabled(!from.trim().is_empty(), egui::Button::new("Add")).clicked() {
+        if ui.add_enabled(!from.trim().is_empty(), egui::Button::new(tr(Message::Add))).clicked() {
             run(app, "text.autocorrect", json!({"add": [from.trim(), to]}));
             from.clear();
             to.clear();
@@ -1365,14 +1363,14 @@ fn dlg_autocorrect(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             for (k, v) in entries.iter().filter(|(k, _)| q.is_empty() || k.to_lowercase().starts_with(&q)) {
                 ui.label(k);
                 ui.label(v);
-                if ui.small_button("Delete").clicked() {
+                if ui.small_button(tr(Message::Delete)).clicked() {
                     run(app, "text.autocorrect", json!({"remove": k}));
                 }
                 ui.end_row();
             }
         });
     });
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     ok || cancel
 }
 
@@ -1382,10 +1380,10 @@ fn dlg_preferences(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if d.params.get("before").is_none() {
         d.params = json!({ "before": preferences_snapshot(app) });
     }
-    ui.label(egui::RichText::new("General").font(theme::bold(13.0)));
+    ui.label(egui::RichText::new(tr(Message::General)).font(theme::bold(13.0)));
     interface_language(app, ui);
     let mut dark = app.ui.brightness == theme::Brightness::Dark;
-    if ui.checkbox(&mut dark, "Dark appearance").changed() {
+    if ui.checkbox(&mut dark, tr(Message::DarkAppearance)).changed() {
         let _ = app.run("view.dark", json!({"on": dark}));
     }
     // While the pointer holds the slider its value only waits in the dialog: applying it
@@ -1397,12 +1395,12 @@ fn dlg_preferences(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     // the slider's own text and kept only its accessible name, which left a bare "1.00".
     let r = ui
         .horizontal(|ui| {
-            ui.label("Interface size:");
+            ui.label(tr(Message::InterfaceSize));
             ui.add(egui::Slider::new(&mut scale, 0.75..=1.75))
         })
         .inner;
     let enabled = r.enabled();
-    r.widget_info(|| egui::WidgetInfo::slider(enabled, f64::from(scale), "Interface size"));
+    r.widget_info(|| egui::WidgetInfo::slider(enabled, f64::from(scale), tr(Message::InterfaceSizeAccessible)));
     if r.is_pointer_button_down_on() {
         if r.changed() || pending.is_some() {
             d.fields.insert("uiScale".into(), scale.to_string());
@@ -1415,20 +1413,20 @@ fn dlg_preferences(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     }
     // PowerPoint takes the unit from the system's measurement setting; Lantern Deck asks here.
     ui.horizontal(|ui| {
-        ui.label("Measurement units:");
+        ui.label(tr(Message::MeasurementUnits));
         let units = &mut app.session.prefs.units;
-        ui.radio_value(units, lantern_deck_geom::Unit::Inches, "Inches");
-        ui.radio_value(units, lantern_deck_geom::Unit::Centimeters, "Centimeters");
+        ui.radio_value(units, lantern_deck_geom::Unit::Inches, tr(Message::Inches));
+        ui.radio_value(units, lantern_deck_geom::Unit::Centimeters, tr(Message::Centimeters));
     });
     // Off by default. Help ▸ Check for Updates works either way.
-    ui.checkbox(&mut app.session.prefs.update_check_at_start, "Check for updates when Lantern Deck starts");
-    ui.label(egui::RichText::new("Editing").font(theme::bold(13.0)));
-    ui.checkbox(&mut app.session.prefs.smart_guides, "Show smart guides");
-    ui.checkbox(&mut app.session.prefs.snap_to_grid, "Snap objects to grid");
-    ui.checkbox(&mut app.session.prefs.smart_quotes, "Replace straight quotes with smart quotes");
+    ui.checkbox(&mut app.session.prefs.update_check_at_start, tr(Message::CheckForUpdatesWhenLanternDeckStarts));
+    ui.label(egui::RichText::new(tr(Message::Editing)).font(theme::bold(13.0)));
+    ui.checkbox(&mut app.session.prefs.smart_guides, tr(Message::ShowSmartGuides));
+    ui.checkbox(&mut app.session.prefs.snap_to_grid, tr(Message::SnapObjectsToGrid));
+    ui.checkbox(&mut app.session.prefs.smart_quotes, tr(Message::ReplaceStraightQuotesWithSmartQuotes));
     ui.horizontal(|ui| {
-        ui.checkbox(&mut app.session.prefs.autocorrect, "AutoCorrect as you type");
-        if ui.button("AutoCorrect Options…").clicked() {
+        ui.checkbox(&mut app.session.prefs.autocorrect, tr(Message::AutocorrectAsYouType));
+        if ui.button(tr(Message::AutocorrectOptions)).clicked() {
             *d = Dialog::new("autocorrect");
         }
     });
@@ -1436,12 +1434,12 @@ fn dlg_preferences(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         return false;
     }
     ui.horizontal(|ui| {
-        let label = ui.label("Your name (comments):");
+        let label = ui.label(tr(Message::YourNameComments));
         // Name the field for assistive technology; a bare text edit next to a label is an
         // unnamed input in egui 0.37's accessibility tree.
         let _ = ui.add(egui::TextEdit::singleline(&mut app.session.prefs.author)).labelled_by(label.id);
     });
-    let (ok, cancel) = buttons(ui, "Done");
+    let (ok, cancel) = buttons(ui, tr(Message::Done));
     if cancel {
         restore_preferences(app, d);
     }

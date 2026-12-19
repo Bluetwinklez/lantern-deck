@@ -1,3 +1,4 @@
+use crate::i18n::{Message, tr};
 use super::{Dialog, SlideApp, Ui, buttons};
 
 /// Preset percents in the Zoom dialog, largest first.
@@ -23,8 +24,8 @@ pub(super) fn zoom_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
     }
     let mut mode = d.get("mode", "percent");
     let mut percent = d.get("percent", "100");
-    ui.label("Zoom to");
-    if ui.radio(mode == "fit", "Fit").clicked() {
+    ui.label(tr(Message::ZoomTo));
+    if ui.radio(mode == "fit", tr(Message::Fit)).clicked() {
         mode = "fit".into();
     }
     for pct in ZOOM_PRESETS {
@@ -35,7 +36,7 @@ pub(super) fn zoom_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
         }
     }
     ui.horizontal(|ui| {
-        let l = ui.label("Percent:");
+        let l = ui.label(tr(Message::Percent));
         let edit = ui.add(egui::TextEdit::singleline(&mut percent).desired_width(72.0)).labelled_by(l.id);
         if edit.changed() {
             mode = "percent".into();
@@ -44,7 +45,7 @@ pub(super) fn zoom_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
     });
     d.fields.insert("mode".into(), mode.clone());
     d.fields.insert("percent".into(), percent.clone());
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         if mode == "fit" {
             app.ui.zoom = None;
@@ -53,7 +54,7 @@ pub(super) fn zoom_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
         match parse_zoom_percent(&percent) {
             Some(scale) => app.ui.zoom = Some(scale),
             None => {
-                app.set_status("Enter a zoom percent");
+                app.set_status(tr(Message::EnterAZoomPercent));
                 return false;
             }
         }

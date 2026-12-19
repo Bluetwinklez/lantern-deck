@@ -6,6 +6,7 @@ mod en;
 mod uk;
 
 use std::cell::Cell;
+use std::fmt::{Display, Write};
 
 use serde::{Deserialize, Serialize};
 
@@ -96,6 +97,26 @@ pub(crate) fn tr(message: Message) -> &'static str {
     ACTIVE.get().translate(message)
 }
 
+/// Substitute numbered fields in catalog templates. Each translation can order them independently.
+/// Inserted values are written directly, so braces in filenames and other user text stay literal.
+pub(crate) fn tr_format(message: Message, values: &[&dyn Display]) -> String {
+    let mut parts = tr(message).split('{');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        if let Some((index, tail)) = part.split_once('}')
+            && let Ok(index) = index.parse::<usize>()
+            && let Some(value) = values.get(index)
+        {
+            write!(text, "{value}").expect("writing to a String cannot fail");
+            text.push_str(tail);
+        } else {
+            text.push('{');
+            text.push_str(part);
+        }
+    }
+    text
+}
+
 pub(crate) fn command_label(id: &str, english: &'static str) -> &'static str {
     match id {
         "show.monitor" => tr(Message::ShowMonitor),
@@ -106,7 +127,7 @@ pub(crate) fn command_label(id: &str, english: &'static str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{Language, LanguagePreference, LanguageScope, Message, tr};
+    use super::{Language, LanguagePreference, LanguageScope, Message, tr, tr_format};
     use crate::{Services, SlideApp};
     use lantern_deck_engine::Session;
 
@@ -133,5 +154,18 @@ mod tests {
         assert_eq!(LanguagePreference::English.resolve(system), Language::English);
         assert_eq!(Language::detect(["en-GB", "uk-UA"]), Language::English);
         assert_eq!(Language::detect(["fr-FR", "C.UTF-8"]), Language::English);
+    }
+
+    #[test]
+    fn dialog_and_backstage_copy_uses_the_active_language() {
+        let path = "Deck {1}.ldeck";
+        {
+            let _language = LanguageScope::enter(Language::Ukrainian);
+            assert_eq!(tr(Message::RemoveFromRecent), "Вилучити з нещодавніх");
+            assert_eq!(tr(Message::ExportOpenXml), "Презентація Open XML (.pptx)");
+            assert_eq!(tr_format(Message::CloseSavePrompt, &[&path]), "Зберегти зміни в «Deck {1}.ldeck»?");
+        }
+        assert_eq!(tr(Message::RemoveFromRecent), "Remove from Recent");
+        assert_eq!(tr_format(Message::CloseSavePrompt, &[&path]), "Do you want to save the changes you made to “Deck {1}.ldeck”?");
     }
 }

@@ -2,6 +2,7 @@
 //! Dialogs (Insert Table, Slide Size, Font, Paragraph, Tabs, Header & Footer, Hyperlink, Set Up Show, Zoom, …) and the
 //! About window. The start screen is File › Home (`backstage.rs`).
 
+use crate::i18n::{Message, tr};
 use lantern_deck_color::SchemeSlot;
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -32,52 +33,52 @@ impl Dialog {
 
 fn title(id: &str) -> &'static str {
     match id {
-        "table" => "Insert Table",
-        "slideSize" => "Slide Size",
-        "sizePosition" => "Size and Position",
-        "headerFooter" => "Header and Footer",
-        "hyperlink" => "Insert Hyperlink",
-        "setupShow" => "Set Up Slide Show",
-        "narrationSetup" => crate::i18n::tr(crate::i18n::Message::NarrationSetup),
-        "zoom" => "Zoom",
-        "comment" => "New Comment",
-        "altText" => "Alt Text",
-        "outline" => "Slides from Outline",
-        "renameSection" => "Rename Section",
-        "reuseSlides" => "Reuse Slides",
-        "renameShape" => "Rename",
-        "renameLayout" => "Rename Layout",
-        "paragraph" => "Paragraph",
-        "tabs" => "Tabs",
-        "font" => "Font",
-        "about" => "About Lantern Deck",
-        "preferences" => "Preferences",
-        "autocorrect" => "AutoCorrect",
-        "gridOptions" => "Grid Options",
-        "columns" => "Columns",
-        "export" => "Export",
-        "symbol" => "Symbol",
-        "photoAlbum" => "Photo Album",
-        "replaceFonts" => "Replace Font",
-        "equation" => "Equation",
-        "dateTime" => "Date and Time",
-        "spelling" => "Spelling",
-        "pasteSpecial" => "Paste Special",
-        "find" => "Find and Replace",
-        "accessibility" => "Accessibility Checker",
-        "language" => "Language",
-        "customShow" => "Custom Shows",
-        "chartData" => "Chart Data",
-        "trim" => "Trim Media",
-        "smartart" => "Choose a Diagram Graphic",
-        "bullets" => "Bullets and Numbering",
-        "action" => "Action Settings",
-        "quit" => "Lantern Deck",
-        "saveConflict" => "Replace File?",
-        "odpSave" => crate::i18n::tr(crate::i18n::Message::SaveOdp),
-        "themeColors" => "Create New Theme Colors",
-        "themeFonts" => "Create New Theme Fonts",
-        _ => "Lantern Deck",
+        "table" => tr(Message::InsertTable),
+        "slideSize" => tr(Message::SlideSize),
+        "sizePosition" => tr(Message::SizeAndPosition),
+        "headerFooter" => tr(Message::HeaderAndFooter),
+        "hyperlink" => tr(Message::InsertHyperlink),
+        "setupShow" => tr(Message::SetUpSlideShow),
+        "narrationSetup" => tr(Message::NarrationSetup),
+        "zoom" => tr(Message::Zoom),
+        "comment" => tr(Message::NewComment),
+        "altText" => tr(Message::AltText),
+        "outline" => tr(Message::SlidesFromOutline),
+        "renameSection" => tr(Message::RenameSection),
+        "reuseSlides" => tr(Message::ReuseSlides),
+        "renameShape" => tr(Message::Rename),
+        "renameLayout" => tr(Message::RenameLayout),
+        "paragraph" => tr(Message::Paragraph),
+        "tabs" => tr(Message::Tabs),
+        "font" => tr(Message::Font),
+        "about" => tr(Message::AboutLanternDeck),
+        "preferences" => tr(Message::Preferences),
+        "autocorrect" => tr(Message::Autocorrect),
+        "gridOptions" => tr(Message::GridOptions),
+        "columns" => tr(Message::Columns),
+        "export" => tr(Message::Export),
+        "symbol" => tr(Message::Symbol),
+        "photoAlbum" => tr(Message::PhotoAlbum),
+        "replaceFonts" => tr(Message::ReplaceFont),
+        "equation" => tr(Message::Equation),
+        "dateTime" => tr(Message::DateAndTime),
+        "spelling" => tr(Message::Spelling),
+        "pasteSpecial" => tr(Message::PasteSpecial),
+        "find" => tr(Message::FindAndReplace),
+        "accessibility" => tr(Message::AccessibilityChecker),
+        "language" => tr(Message::Language),
+        "customShow" => tr(Message::CustomShows),
+        "chartData" => tr(Message::ChartData),
+        "trim" => tr(Message::TrimMedia),
+        "smartart" => tr(Message::ChooseADiagramGraphic),
+        "bullets" => tr(Message::BulletsAndNumbering),
+        "action" => tr(Message::ActionSettings),
+        "quit" => tr(Message::LanternDeck),
+        "saveConflict" => tr(Message::ReplaceFile),
+        "odpSave" => tr(Message::SaveOdp),
+        "themeColors" => tr(Message::CreateNewThemeColors),
+        "themeFonts" => tr(Message::CreateNewThemeFonts),
+        _ => tr(Message::LanternDeck),
     }
 }
 
@@ -141,7 +142,7 @@ fn buttons(ui: &mut Ui, ok_label: &str) -> (bool, bool) {
         {
             ok = true;
         }
-        if ui.add(egui::Button::new("Cancel").min_size(vec2(72.0, 24.0))).clicked() {
+        if ui.add(egui::Button::new(tr(Message::Cancel)).min_size(vec2(72.0, 24.0))).clicked() {
             cancel = true;
         }
     });

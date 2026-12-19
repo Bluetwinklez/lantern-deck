@@ -1,3 +1,4 @@
+use crate::i18n::{Message, tr};
 use super::{Dialog, SlideApp, Ui, buttons, check, choice, color_label, finite_pt, json, json_text, labeled_text, seed_once, vec2};
 
 fn seed_font_fields(d: &mut Dialog) {
@@ -25,7 +26,7 @@ pub(super) fn font_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
         fams.insert(0, family.clone());
     }
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(88.0, 20.0), egui::Label::new("Font"));
+        let field = ui.add_sized(vec2(88.0, 20.0), egui::Label::new(tr(Message::Font)));
         let combo = egui::ComboBox::from_id_salt("font_dialog_family")
             .selected_text(if family.is_empty() { " " } else { family.as_str() })
             .width(300.0)
@@ -41,58 +42,58 @@ pub(super) fn font_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
         let _ = combo.response.labelled_by(field.id);
     });
     ui.horizontal(|ui| {
-        let _ = labeled_text(ui, d, "Size", "size", 64.0);
+        let _ = labeled_text(ui, d, tr(Message::Size), "size", 64.0);
         ui.add_space(16.0);
-        check(ui, d, "Bold", "bold", false);
-        check(ui, d, "Italic", "italic", false);
+        check(ui, d, tr(Message::Bold), "bold", false);
+        check(ui, d, tr(Message::Italic), "italic", false);
     });
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(88.0, 20.0), egui::Label::new("Underline"));
+        ui.add_sized(vec2(88.0, 20.0), egui::Label::new(tr(Message::Underline)));
         choice(
             ui,
             d,
             "font_dialog_underline",
-            "Underline",
+            tr(Message::Underline),
             "underline",
-            &[("none", "None"), ("sng", "Single"), ("dbl", "Double"), ("heavy", "Heavy"), ("dotted", "Dotted"), ("dash", "Dash"), ("wavy", "Wavy")],
+            &[("none", tr(Message::None)), ("sng", tr(Message::Single)), ("dbl", tr(Message::Double)), ("heavy", tr(Message::Heavy)), ("dotted", tr(Message::Dotted)), ("dash", tr(Message::Dash)), ("wavy", tr(Message::Wavy))],
         );
         ui.add_space(8.0);
-        let _ = labeled_text(ui, d, "Color", "color", 110.0);
+        let _ = labeled_text(ui, d, tr(Message::Color), "color", 110.0);
     });
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(88.0, 20.0), egui::Label::new("Strikethrough"));
-        choice(ui, d, "font_dialog_strike", "Strikethrough", "strike", &[("none", "None"), ("sng", "Single"), ("dbl", "Double")]);
+        ui.add_sized(vec2(88.0, 20.0), egui::Label::new(tr(Message::Strikethrough)));
+        choice(ui, d, "font_dialog_strike", tr(Message::Strikethrough), "strike", &[("none", tr(Message::None)), ("sng", tr(Message::Single)), ("dbl", tr(Message::Double))]);
     });
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(88.0, 20.0), egui::Label::new("Baseline"));
-        choice(ui, d, "font_dialog_baseline", "Baseline", "baseline", &[("none", "None"), ("super", "Superscript"), ("sub", "Subscript")]);
+        ui.add_sized(vec2(88.0, 20.0), egui::Label::new(tr(Message::Baseline)));
+        choice(ui, d, "font_dialog_baseline", tr(Message::Baseline), "baseline", &[("none", tr(Message::None)), ("super", tr(Message::Superscript)), ("sub", tr(Message::Subscript))]);
         ui.add_space(8.0);
-        ui.label("Caps");
-        choice(ui, d, "font_dialog_caps", "Caps", "caps", &[("none", "None"), ("small", "Small caps"), ("all", "All caps")]);
+        ui.label(tr(Message::Caps));
+        choice(ui, d, "font_dialog_caps", tr(Message::Caps), "caps", &[("none", tr(Message::None)), ("small", tr(Message::SmallCaps)), ("all", tr(Message::AllCaps))]);
     });
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(88.0, 20.0), egui::Label::new("Spacing"));
+        ui.add_sized(vec2(88.0, 20.0), egui::Label::new(tr(Message::Spacing)));
         let mut spacing = d.get("spacing", "0");
-        let edited = ui.add(egui::TextEdit::singleline(&mut spacing).desired_width(64.0).hint_text("pt"));
+        let edited = ui.add(egui::TextEdit::singleline(&mut spacing).desired_width(64.0).hint_text(tr(Message::PointsAbbreviation)));
         let mut picked = None;
         let combo = egui::ComboBox::from_id_salt("font_dialog_spacing")
             .selected_text(match spacing.as_str() {
-                "-3" => "Very tight",
-                "-1.5" => "Tight",
-                "0" => "Normal",
-                "3" => "Loose",
-                "6" => "Very loose",
+                "-3" => tr(Message::VeryTight),
+                "-1.5" => tr(Message::Tight),
+                "0" => tr(Message::Normal),
+                "3" => tr(Message::Loose),
+                "6" => tr(Message::VeryLoose),
                 other => other,
             })
             .width(120.0)
             .show_ui(ui, |ui| {
-                for (v, l) in [("-3", "Very tight"), ("-1.5", "Tight"), ("0", "Normal"), ("3", "Loose"), ("6", "Very loose")] {
+                for (v, l) in [("-3", tr(Message::VeryTight)), ("-1.5", tr(Message::Tight)), ("0", tr(Message::Normal)), ("3", tr(Message::Loose)), ("6", tr(Message::VeryLoose))] {
                     if ui.selectable_label(spacing == v, l).clicked() {
                         picked = Some(v.to_string());
                     }
                 }
             });
-        combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Spacing"));
+        combo.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, tr(Message::Spacing)));
         let _ = edited;
         if let Some(v) = picked {
             d.fields.insert("spacing".into(), v);
@@ -105,7 +106,7 @@ pub(super) fn font_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
     let underline = d.get("underline", "none");
     let strike = d.get("strike", "none");
     let shown = finite_pt(&d.get("size", "18")).unwrap_or(18.0).clamp(12.0, 28.0) as f32;
-    let mut sample = egui::RichText::new("AaBbCcDd").size(shown);
+    let mut sample = egui::RichText::new(tr(Message::FontSample)).size(shown);
     if bold {
         sample = sample.strong();
     }
@@ -120,20 +121,20 @@ pub(super) fn font_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bo
     }
     ui.add_space(6.0);
     ui.label(sample);
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let family = d.get("family", "");
         let family = family.trim();
         if family.is_empty() {
-            app.set_status("Choose a font");
+            app.set_status(tr(Message::ChooseAFont));
             return false;
         }
         let Some(size) = finite_pt(&d.get("size", "")) else {
-            app.set_status("Font size must be a number");
+            app.set_status(tr(Message::FontSizeMustBeANumber));
             return false;
         };
         let Some(spacing) = finite_pt(&d.get("spacing", "0")) else {
-            app.set_status("Character spacing must be a number");
+            app.set_status(tr(Message::CharacterSpacingMustBeANumber));
             return false;
         };
         let mut params = json!({

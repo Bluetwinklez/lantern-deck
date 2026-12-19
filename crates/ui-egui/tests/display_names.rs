@@ -22,8 +22,8 @@ fn banned_display(text: &str) -> bool {
 // Read ordinary and raw Rust string literals, ignoring comments. No compiler dependency is
 // needed, so this guard can also run by itself when a full application build is unavailable.
 #[allow(clippy::cognitive_complexity)] // This small test-only lexer keeps raw-string/comment state together.
-fn literals(source: &str) -> Vec<String> {
-    let chars: Vec<char> = source.chars().collect();
+fn located_literals(source: &str) -> Vec<(usize, String)> {
+    let (offsets, chars): (Vec<usize>, Vec<char>) = source.char_indices().unzip();
     let mut out = Vec::new();
     let mut at = 0;
     let mut test_module = false;
@@ -72,10 +72,11 @@ fn literals(source: &str) -> Vec<String> {
                 at += 1;
             }
             if !test_module {
-                out.push(chars[begin..at].iter().collect());
+                out.push((offsets[start], chars[begin..at].iter().collect()));
             }
             at += 1 + hashes;
         } else if chars[at] == '"' {
+            let start = offsets[at];
             at += 1;
             let mut text = String::new();
             while at < chars.len() {
@@ -104,7 +105,7 @@ fn literals(source: &str) -> Vec<String> {
                 }
             }
             if !test_module {
-                out.push(text);
+                out.push((start, text));
             }
         } else if chars[at] == '\'' && chars.get(at + 1) == Some(&'\\') {
             // Skip the escape and its payload, including hexadecimal/Unicode escapes.
@@ -135,14 +136,18 @@ fn literals(source: &str) -> Vec<String> {
     out
 }
 
-fn check_tree(path: &Path, failures: &mut Vec<String>) {
+fn literals(source: &str) -> Vec<String> {
+    located_literals(source).into_iter().map(|(_, text)| text).collect()
+}
+
+fn check_tree(path: &Path, failures: &mut Vec<String>, violates: fn(&Path, &str, &str) -> bool) {
     if path.is_dir() {
         for entry in std::fs::read_dir(path).expect("source directory") {
             let path = entry.expect("source entry").path();
             if path.file_name().is_some_and(|name| name == "tests") {
                 continue;
             }
-            check_tree(&path, failures);
+            check_tree(&path, failures, violates);
         }
     } else if path.extension().is_some_and(|ext| ext == "rs") {
         let name = path.file_name().expect("source filename").to_string_lossy();
@@ -151,9 +156,11 @@ fn check_tree(path: &Path, failures: &mut Vec<String>) {
         }
         let source = std::fs::read_to_string(path).expect("UTF-8 Rust source");
         // Skip only inline test modules, not later production following test-only imports.
-        for text in literals(&source) {
-            if banned_display(&text) {
-                failures.push(format!("{}: {text:?}", path.display()));
+        for (offset, text) in located_literals(&source) {
+            let prefix = &source[..offset];
+            if violates(path, prefix, &text) {
+                let line = prefix.bytes().filter(|&byte| byte == b'\n').count() + 1;
+                failures.push(format!("{}:{line}: {text:?}", path.display()));
             }
         }
     }
@@ -166,9 +173,73 @@ fn production_display_names_stay_neutral() {
     for root in ROOTS {
         let root = base.join(root);
         assert!(root.exists(), "missing display source: {}", root.display());
-        check_tree(&root, &mut failures);
+        check_tree(&root, &mut failures, |_, _, text| banned_display(text));
     }
     assert!(failures.is_empty(), "Banned display names:\n{}", failures.join("\n"));
+}
+
+fn catalog_copy(prefix: &str, literal: &str) -> bool {
+    // Ignore format fields so a number, glyph, or identifier interpolated on its own
+    // is not mistaken for prose. Check direct text arguments even for lowercase words.
+    let mut parts = literal.split('{');
+    let mut outside_fields = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        outside_fields.push_str(part.split_once('}').map_or(part, |(_, tail)| tail));
+    }
+    let text = outside_fields.trim();
+    const TEXT_CALLS: &[&str] = &[
+        ".label(", ".button(", ".small_button(", ".link(", ".hint_text(", ".on_hover_text(",
+        ".on_disabled_hover_text(", ".selected_text(", ".set_status(", "Label::new(", "Button::new(", "RichText::new(",
+    ];
+    text.chars().any(char::is_alphabetic)
+        && (text.chars().next().is_some_and(char::is_uppercase)
+            || text.starts_with('(')
+            || text.chars().any(char::is_whitespace)
+            || TEXT_CALLS.iter().any(|call| prefix.trim_end().ends_with(call)))
+}
+
+fn catalog_exception(path: &Path, literal: &str) -> bool {
+    const EXCEPTIONS: &[(&str, &[&str])] = &[
+        // Stable built-in theme and font family names.
+        ("backstage/files.rs", &["Lantern Deck"]),
+        ("dialogs/photo_album.rs", &["Lantern Deck", "Harbor", "Ember", "Meadow", "Nocturne", "Paper", "Coral Reef", "Slate"]),
+        ("dialogs/theme_fonts.rs", &["Inter"]),
+        // Numbering samples and equation source syntax.
+        ("dialogs/body.rs", &["I. II. III.", "i. ii. iii.", "A. B. C.", "a) b) c)", "a. b. c."]),
+        ("dialogs/equation.rs", &[r"\sum_{i=1}^{n} x_i", r"\int_{a}^{b} f(x)\,dx", r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}"]),
+        // Build variables and dialog state fields.
+        ("dialogs/about.rs", &["LANTERN_DECK_BUILD_SHA", "LANTERN_DECK_BUILD_DATE"]),
+        ("dialogs/credits.rs", &["OUT_DIR"]),
+        ("dialogs/updates_ui.rs", &["CARGO_PKG_VERSION"]),
+        ("dialogs/slide_size.rs", &["{key}Pt"]),
+        ("dialogs/size_position.rs", &["{key}Pt"]),
+        ("dialogs.rs", &["{key}Pt"]),
+    ];
+    EXCEPTIONS.iter().any(|(file, literals)| path.ends_with(file) && literals.contains(&literal))
+}
+
+#[test]
+fn dialogs_and_backstage_use_catalog_for_display_copy() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut failures = Vec::new();
+    for root in ["dialogs.rs", "dialogs", "backstage.rs", "backstage"] {
+        let path = base.join(root);
+        assert!(path.exists(), "missing i18n source: {}", path.display());
+        check_tree(&path, &mut failures, |path, prefix, literal| {
+            catalog_copy(prefix, literal) && !catalog_exception(path, literal)
+        });
+    }
+    failures.sort();
+    assert!(failures.is_empty(), "Move display strings to the message catalog:\n{}", failures.join("\n"));
+}
+
+#[test]
+fn catalog_guard_flags_plain_and_formatted_copy() {
+    assert!(catalog_copy("ui.label(", "hello"));
+    assert!(catalog_copy("format!(", "{name} could not be opened"));
+    assert!(catalog_copy("", "Remove from Recent"));
+    assert!(!catalog_copy("", "file.openBytes"));
+    assert!(!catalog_copy("format!(", "{count:.2}%"));
 }
 
 #[test]

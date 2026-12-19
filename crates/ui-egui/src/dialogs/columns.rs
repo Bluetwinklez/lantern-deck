@@ -1,3 +1,4 @@
+use crate::i18n::{Message, tr};
 use super::{Color32, Dialog, SlideApp, Ui, Value, buttons, field, field_of, json, num_text};
 
 /// The Columns dialog's changed fields as `format.columns` params: Number and Spacing (inches,
@@ -7,7 +8,7 @@ fn columns_value(d: &Dialog, shown_count: &str, shown_spacing: &str) -> Result<O
     let mut p = serde_json::Map::new();
     let count = field_of(d, "count");
     if count != shown_count {
-        let n = count.trim().parse::<u32>().ok().filter(|n| (1..=16).contains(n)).ok_or("Number must be a whole number from 1 to 16")?;
+        let n = count.trim().parse::<u32>().ok().filter(|n| (1..=16).contains(n)).ok_or(tr(Message::ColumnsCountError))?;
         p.insert("count".into(), json!(n));
     }
     let spacing = field_of(d, "spacing");
@@ -20,7 +21,7 @@ fn columns_value(d: &Dialog, shown_count: &str, shown_spacing: &str) -> Result<O
             .parse::<f64>()
             .ok()
             .filter(|v| v.is_finite() && (0.0..=22.0).contains(v))
-            .ok_or("Spacing must be from 0 to 22 inches")?;
+            .ok_or(tr(Message::ColumnsSpacingError))?;
         p.insert("spacing".into(), json!(inches * 72.0));
     }
     Ok((!p.is_empty()).then_some(Value::Object(p)))
@@ -32,13 +33,13 @@ fn columns_value(d: &Dialog, shown_count: &str, shown_spacing: &str) -> Result<O
 pub(super) fn columns_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let count = d.params.get("count").and_then(Value::as_u64).unwrap_or(1).to_string();
     let spacing = num_text(d.params.get("spacing").and_then(Value::as_f64).unwrap_or(0.0) / 72.0);
-    field(ui, d, "Number:", "count", &count);
-    field(ui, d, "Spacing (in):", "spacing", &spacing);
+    field(ui, d, tr(Message::Number), "count", &count);
+    field(ui, d, tr(Message::SpacingIn), "spacing", &spacing);
     if let Some(err) = d.fields.get("error").cloned().filter(|s| !s.is_empty()) {
         ui.add_space(4.0);
         ui.label(egui::RichText::new(err).color(Color32::from_rgb(0xB0, 0x30, 0x30)));
     }
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let applied = columns_value(d, &count, &spacing).and_then(|p| match p {
             Some(p) => app.run("format.columns", p).map(|_| ()),

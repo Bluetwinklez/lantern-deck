@@ -4,6 +4,7 @@
 //! on the app's [`DialogHost`](lantern_ui::dialog::DialogHost). The flow itself is
 //! `lantern_update::updater::Updater`.
 
+use crate::i18n::{Message, tr};
 use lantern_ui::dialog::DialogResult;
 use lantern_update::stack_dialogs::{CheckChoice, UpdateCheckDialog};
 use lantern_update::updater::{Action, Status, Updater};
@@ -13,7 +14,7 @@ use crate::SlideApp;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// What Help > Check for Updates… answers in Nightly, which Lantern updates.
-pub(crate) const NIGHTLY_UPDATES: &str = "Lantern Deck Nightly is updated by Lantern";
+const NIGHTLY_UPDATES: Message = Message::NightlyUpdateNotice;
 
 pub(crate) struct Runtime {
     updater: Updater,
@@ -46,7 +47,7 @@ pub(crate) fn enable(app: &mut SlideApp) {
 /// update check of its own (the Launcher owns the install) and never touches Stable's updater.
 pub(crate) fn request_check(app: &mut SlideApp) -> Result<(), String> {
     if !app.updates_rt.stable_services {
-        return Err(NIGHTLY_UPDATES.into());
+        return Err(tr(NIGHTLY_UPDATES).into());
     }
     if !matches!(app.updates_rt.updater.status(), Status::Checking) {
         app.updates_rt.check_requested = true;
@@ -219,7 +220,7 @@ mod tests {
         let mut app = SlideApp::new(lantern_deck_engine::Session::new(), crate::Services::default());
         assert!(app.updates_rt.stable_services, "the test binary is a stable launch");
         app.updates_rt.stable_services = false;
-        assert_eq!(request_check(&mut app), Err(NIGHTLY_UPDATES.to_string()));
+        assert_eq!(request_check(&mut app), Err(crate::i18n::english(NIGHTLY_UPDATES).to_string()));
         assert!(!app.updates_rt.check_requested, "a refused check must not be queued");
         start_pending_update(&mut app);
         let ctx = egui::Context::default();

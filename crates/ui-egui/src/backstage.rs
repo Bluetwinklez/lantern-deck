@@ -12,6 +12,7 @@
 //! Laid out after PowerPoint for Windows (observed black-box): a 160-point side menu darker than
 //! the page, 40-point entries with an outline icon, the current page in the accent colour.
 
+use crate::i18n::{Message, tr};
 use egui::{Align2, Color32, CornerRadius, Key, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
@@ -80,14 +81,14 @@ impl Page {
     /// Side-menu label and page heading.
     pub fn label(self) -> &'static str {
         match self {
-            Page::Home => "Home",
-            Page::New => "New",
-            Page::Open => "Open",
-            Page::Info => "Info",
-            Page::SaveAs => "Save As",
-            Page::Print => "Print",
-            Page::Export => "Export",
-            Page::About => "About",
+            Page::Home => tr(Message::Home),
+            Page::New => tr(Message::New),
+            Page::Open => tr(Message::Open),
+            Page::Info => tr(Message::Info),
+            Page::SaveAs => tr(Message::SaveAs),
+            Page::Print => tr(Message::Print),
+            Page::Export => tr(Message::Export),
+            Page::About => tr(Message::About),
         }
     }
 
@@ -123,9 +124,9 @@ impl Nav {
     fn label(self) -> &'static str {
         match self {
             Nav::Page(p) => p.label(),
-            Nav::Save => "Save",
-            Nav::Close => "Close",
-            Nav::Options => "Options",
+            Nav::Save => tr(Message::Save),
+            Nav::Close => tr(Message::Close),
+            Nav::Options => tr(Message::Options),
         }
     }
     fn icon(self) -> Icon {
@@ -335,7 +336,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         ui.spacing_mut().item_spacing.y = 0.0;
         if has_doc {
             let (r, resp) = ui.allocate_exact_size(vec2(NAV_W, BACK_H), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Back"));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::Back)));
             let hovered = resp.hovered();
             if hovered {
                 ui.painter().rect_filled(Rect::from_center_size(pos2(r.left() + 26.0, r.center().y), vec2(34.0, 34.0)), 17.0, t.hover);
@@ -347,7 +348,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
                 t.text,
                 false,
             );
-            if resp.on_hover_text("Back (Esc)").clicked() {
+            if resp.on_hover_text(tr(Message::BackEsc)).clicked() {
                 out.close = true;
             }
         } else {

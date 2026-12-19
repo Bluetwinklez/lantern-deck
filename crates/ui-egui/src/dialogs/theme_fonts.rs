@@ -1,11 +1,12 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{Dialog, SlideApp, Tokens, Ui, Value, buttons, json, vec2};
 
 fn seed_theme_fonts(d: &mut Dialog) {
     if d.fields.contains_key("seeded") {
         return;
     }
-    let name = d.params.get("name").and_then(Value::as_str).unwrap_or("Custom");
+    let name = d.params.get("name").and_then(Value::as_str).unwrap_or(tr(Message::Custom));
     let major = d.params.get("major").and_then(Value::as_str).unwrap_or("Inter");
     let minor = d.params.get("minor").and_then(Value::as_str).unwrap_or(major);
     d.fields.insert("schemeName".into(), name.to_string());
@@ -50,15 +51,15 @@ fn font_combo(ui: &mut Ui, label: &str, choices: &[String], selected: &mut Strin
 fn theme_font_payload(d: &mut Dialog) -> Result<Value, String> {
     let name = d.get("schemeName", "").trim().to_string();
     if name.is_empty() {
-        return Err("Enter a scheme name.".into());
+        return Err(tr(Message::EnterASchemeName).into());
     }
     let major = d.get("major", "").trim().to_string();
     if major.is_empty() {
-        return Err("Choose a heading font.".into());
+        return Err(tr(Message::ChooseAHeadingFont).into());
     }
     let minor = d.get("minor", "").trim().to_string();
     if minor.is_empty() {
-        return Err("Choose a body font.".into());
+        return Err(tr(Message::ChooseABodyFont).into());
     }
     Ok(json!({"name": name, "major": major, "minor": minor}))
 }
@@ -73,35 +74,35 @@ pub(super) fn theme_fonts_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog
     let mut major = major;
     let mut minor = minor;
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(110.0, 18.0), egui::Label::new("Heading:"));
-        font_combo(ui, "Heading font", &headings, &mut major);
+        ui.add_sized(vec2(110.0, 18.0), egui::Label::new(tr(Message::Heading)));
+        font_combo(ui, tr(Message::HeadingFont), &headings, &mut major);
     });
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(110.0, 18.0), egui::Label::new("Body:"));
-        font_combo(ui, "Body font", &bodies, &mut minor);
+        ui.add_sized(vec2(110.0, 18.0), egui::Label::new(tr(Message::Body)));
+        font_combo(ui, tr(Message::BodyFont), &bodies, &mut minor);
     });
     d.fields.insert("major".into(), major.clone());
     d.fields.insert("minor".into(), minor.clone());
     ui.add_space(4.0);
     // Theme faces are not egui families; naming an unbound family panics. The lines show the
     // chosen names at heading and body sizes.
-    ui.label(egui::RichText::new(format!("Heading sample  {major}")).size(20.0));
-    ui.label(egui::RichText::new(format!("Body sample  {minor}")).size(14.0));
+    ui.label(egui::RichText::new(tr_format(Message::HeadingFontSample, &[&major])).size(20.0));
+    ui.label(egui::RichText::new(tr_format(Message::BodyFontSample, &[&minor])).size(14.0));
     ui.add_space(4.0);
     let mut name = d.get("schemeName", "");
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(110.0, 18.0), egui::Label::new("Name:"));
+        ui.add_sized(vec2(110.0, 18.0), egui::Label::new(tr(Message::NameLabel)));
         let resp = ui.add(egui::TextEdit::singleline(&mut name).desired_width(240.0).id_salt("schemeName"));
         let shown = name.clone();
         resp.widget_info(move || {
-            let mut info = egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Scheme name");
+            let mut info = egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr(Message::SchemeName));
             info.current_text_value = Some(shown.clone());
             info
         });
     });
     d.fields.insert("schemeName".into(), name);
-    ui.label(egui::RichText::new("Heading and body fonts for this presentation.").size(11.0).color(Tokens::get(ui.ctx()).text_dim));
-    let (ok, cancel) = buttons(ui, "Save");
+    ui.label(egui::RichText::new(tr(Message::HeadingAndBodyFontsForThisPresentation)).size(11.0).color(Tokens::get(ui.ctx()).text_dim));
+    let (ok, cancel) = buttons(ui, tr(Message::Save));
     if ok {
         match theme_font_payload(d) {
             Ok(payload) => return app.run("design.fonts", payload).is_ok(),

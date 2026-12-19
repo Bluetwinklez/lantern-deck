@@ -1,3 +1,4 @@
+use crate::i18n::{Message, tr};
 use super::{Dialog, SlideApp, Ui, Value, buttons, choice, finite_pt, inches_text, json, json_text, labeled_text, pt_text, seed_once, vec2};
 
 fn seed_paragraph_fields(d: &mut Dialog) {
@@ -42,13 +43,13 @@ fn paragraph_return_params(d: &mut Dialog) -> Value {
 
 fn line_preset_label(kind: &str, value: &str) -> &'static str {
     if kind == "exactly" {
-        "Exactly"
+        tr(Message::Exactly)
     } else {
         match value {
-            "1" => "Single",
-            "1.5" => "1.5 lines",
-            "2" => "Double",
-            _ => "Multiple",
+            "1" => tr(Message::Single),
+            "1.5" => tr(Message::OneAndAHalfLines),
+            "2" => tr(Message::Double),
+            _ => tr(Message::Multiple),
         }
     }
 }
@@ -58,58 +59,58 @@ pub(super) fn paragraph_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
     ui.set_min_width(460.0);
     seed_paragraph_fields(d);
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(110.0, 20.0), egui::Label::new("Alignment"));
+        ui.add_sized(vec2(110.0, 20.0), egui::Label::new(tr(Message::Alignment)));
         choice(
             ui,
             d,
             "paragraph_align",
-            "Alignment",
+            tr(Message::Alignment),
             "align",
             &[
-                ("left", "Left"),
-                ("center", "Center"),
-                ("right", "Right"),
-                ("justify", "Justify"),
-                ("justLow", "Justify low"),
-                ("distributed", "Distributed"),
+                ("left", tr(Message::Left)),
+                ("center", tr(Message::Center)),
+                ("right", tr(Message::Right)),
+                ("justify", tr(Message::Justify)),
+                ("justLow", tr(Message::JustifyLow)),
+                ("distributed", tr(Message::Distributed)),
             ],
         );
     });
-    ui.label(egui::RichText::new("Indentation").strong());
+    ui.label(egui::RichText::new(tr(Message::Indentation)).strong());
     ui.horizontal(|ui| {
-        let _ = labeled_text(ui, d, "Before text", "before", 64.0);
-        ui.label("in");
+        let _ = labeled_text(ui, d, tr(Message::BeforeText), "before", 64.0);
+        ui.label(tr(Message::InchesAbbreviation));
         ui.add_space(12.0);
-        let _ = labeled_text(ui, d, "After text", "after", 64.0);
-        ui.label("in");
+        let _ = labeled_text(ui, d, tr(Message::AfterText), "after", 64.0);
+        ui.label(tr(Message::InchesAbbreviation));
     });
     ui.horizontal(|ui| {
-        ui.add_sized(vec2(110.0, 20.0), egui::Label::new("Special"));
-        choice(ui, d, "paragraph_special", "Special", "special", &[("none", "None"), ("first", "First line"), ("hanging", "Hanging")]);
+        ui.add_sized(vec2(110.0, 20.0), egui::Label::new(tr(Message::Special)));
+        choice(ui, d, "paragraph_special", tr(Message::Special), "special", &[("none", tr(Message::None)), ("first", tr(Message::FirstLine)), ("hanging", tr(Message::Hanging))]);
         ui.add_space(8.0);
-        let _ = labeled_text(ui, d, "By", "by", 64.0);
-        ui.label("in");
+        let _ = labeled_text(ui, d, tr(Message::By), "by", 64.0);
+        ui.label(tr(Message::InchesAbbreviation));
     });
-    ui.label(egui::RichText::new("Spacing").strong());
+    ui.label(egui::RichText::new(tr(Message::Spacing)).strong());
     ui.horizontal(|ui| {
-        let _ = labeled_text(ui, d, "Spacing before", "spaceBefore", 64.0);
-        ui.label("pt");
+        let _ = labeled_text(ui, d, tr(Message::SpacingBefore), "spaceBefore", 64.0);
+        ui.label(tr(Message::PointsAbbreviation));
         ui.add_space(12.0);
-        let _ = labeled_text(ui, d, "Spacing after", "spaceAfter", 64.0);
-        ui.label("pt");
+        let _ = labeled_text(ui, d, tr(Message::SpacingAfter), "spaceAfter", 64.0);
+        ui.label(tr(Message::PointsAbbreviation));
     });
     let mut picked: Option<(&'static str, Option<&'static str>)> = None;
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(110.0, 20.0), egui::Label::new("Line spacing"));
+        let field = ui.add_sized(vec2(110.0, 20.0), egui::Label::new(tr(Message::LineSpacing)));
         let kind = d.get("lineKind", "multiple");
         let value = d.get("lineValue", "1");
         let combo = egui::ComboBox::from_id_salt("paragraph_line").selected_text(line_preset_label(&kind, &value)).width(140.0).show_ui(ui, |ui| {
             for (label, k, v) in [
-                ("Single", "multiple", Some("1")),
-                ("1.5 lines", "multiple", Some("1.5")),
-                ("Double", "multiple", Some("2")),
-                ("Multiple", "multiple", None),
-                ("Exactly", "exactly", None),
+                (tr(Message::Single), "multiple", Some("1")),
+                (tr(Message::OneAndAHalfLines), "multiple", Some("1.5")),
+                (tr(Message::Double), "multiple", Some("2")),
+                (tr(Message::Multiple), "multiple", None),
+                (tr(Message::Exactly), "exactly", None),
             ] {
                 if ui.selectable_label(line_preset_label(&kind, &value) == label, label).clicked() {
                     picked = Some((k, v));
@@ -118,7 +119,7 @@ pub(super) fn paragraph_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
         });
         let _ = combo.response.labelled_by(field.id);
         ui.add_space(8.0);
-        let _ = labeled_text(ui, d, "At", "lineValue", 64.0);
+        let _ = labeled_text(ui, d, tr(Message::At), "lineValue", 64.0);
     });
     if let Some((kind, value)) = picked {
         d.fields.insert("lineKind".into(), kind.into());
@@ -132,11 +133,11 @@ pub(super) fn paragraph_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
     }
     let mut open_tabs = false;
     ui.horizontal(|ui| {
-        if ui.button("Tabs…").clicked() {
+        if ui.button(tr(Message::OpenTabs)).clicked() {
             open_tabs = true;
         }
     });
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if open_tabs {
         let mut tabs = Dialog::new("tabs");
         tabs.params = json!({
@@ -150,27 +151,27 @@ pub(super) fn paragraph_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) 
     }
     if ok {
         let Some(before_in) = finite_pt(&d.get("before", "")) else {
-            app.set_status("Indent before text must be a number of inches");
+            app.set_status(tr(Message::IndentBeforeError));
             return false;
         };
         let Some(after_in) = finite_pt(&d.get("after", "")) else {
-            app.set_status("Indent after text must be a number of inches");
+            app.set_status(tr(Message::IndentAfterError));
             return false;
         };
         let Some(by_in) = finite_pt(&d.get("by", "")) else {
-            app.set_status("Special indent must be a number of inches");
+            app.set_status(tr(Message::SpecialIndentError));
             return false;
         };
         let Some(space_before) = finite_pt(&d.get("spaceBefore", "")) else {
-            app.set_status("Spacing before must be a number");
+            app.set_status(tr(Message::SpacingBeforeMustBeANumber));
             return false;
         };
         let Some(space_after) = finite_pt(&d.get("spaceAfter", "")) else {
-            app.set_status("Spacing after must be a number");
+            app.set_status(tr(Message::SpacingAfterMustBeANumber));
             return false;
         };
         let Some(line_value) = finite_pt(&d.get("lineValue", "")) else {
-            app.set_status("Line spacing must be a number");
+            app.set_status(tr(Message::LineSpacingMustBeANumber));
             return false;
         };
         let mut params = json!({

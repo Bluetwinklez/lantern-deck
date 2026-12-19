@@ -45,8 +45,8 @@ fn seed_grid(c: &lantern_deck_model::chart::Chart) -> (Vec<Vec<String>>, Vec<boo
 
 pub(super) fn chart_data_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let Some((id, c)) = selected_chart(app) else {
-        ui.label("Select a chart first.");
-        let (ok, cancel) = buttons(ui, "Close");
+        ui.label(tr(Message::SelectAChartFirst));
+        let (ok, cancel) = buttons(ui, tr(Message::Close));
         return ok || cancel;
     };
     let (mut grid, mut secondary) = match serde_json::from_value::<Vec<Vec<String>>>(d.params.get("grid").cloned().unwrap_or(Value::Null)) {
@@ -64,7 +64,7 @@ pub(super) fn chart_data_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog)
         egui::Grid::new("chartdata").striped(true).show(ui, |ui| {
             for row in &mut grid {
                 for cell in row.iter_mut() {
-                    ui.add(egui::TextEdit::singleline(cell).hint_text("Chart cell").desired_width(74.0));
+                    ui.add(egui::TextEdit::singleline(cell).hint_text(tr(Message::ChartCell)).desired_width(74.0));
                 }
                 ui.end_row();
             }
@@ -117,7 +117,7 @@ pub(super) fn chart_data_dialog(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog)
     d.fields.insert("paste".into(), paste_buf);
     d.params = json!({"grid": grid, "secondary": secondary});
 
-    let (ok, cancel) = buttons(ui, "OK");
+    let (ok, cancel) = buttons(ui, tr(Message::Ok));
     if ok {
         let names: Vec<String> = grid.first().map(|r| r.iter().skip(1).cloned().collect()).unwrap_or_default();
         let cats: Vec<String> = grid.iter().skip(1).map(|r| r.first().cloned().unwrap_or_default()).collect();
