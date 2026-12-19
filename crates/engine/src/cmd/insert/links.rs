@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     Geom, Result, SchemeSlot, Session, Shape, ShapeStyle, Value, add_shape, bad, bool_or, bool_param, default_rect, edit_shapes, json, rect_param,
     str_param, usize_param,
@@ -10,11 +11,11 @@ pub(super) fn hyperlink(s: &mut Session, p: &Value) -> Result<Value> {
     let (action, display) = if let Some(u) = str_param(p, "url") {
         (Action::Url { url: u.to_string() }, u.strip_prefix("mailto:").unwrap_or(u).to_string())
     } else if let Some(i) = usize_param(p, "slide") {
-        let slide = s.doc()?.doc.slides.get(i).ok_or_else(|| bad("insert.hyperlink", "no such slide"))?;
+        let slide = s.doc()?.doc.slides.get(i).ok_or_else(|| bad("insert.hyperlink", tr(Message::NoSuchSlide)))?;
         let title = slide.title();
         (Action::Slide { slide: slide.id }, if title.is_empty() { format!("Slide {}", i + 1) } else { title })
     } else {
-        return Err(bad("insert.hyperlink", "missing `url` or `slide`"));
+        return Err(bad("insert.hyperlink", tr(Message::MissingUrlOrSlide)));
     };
     let display = str_param(p, "text").map_or(display, str::to_string);
     let link = Hyperlink {
@@ -42,9 +43,9 @@ pub(super) fn shape_action(s: &mut Session, p: &Value) -> Result<Value> {
     let hover = match str_param(p, "on").unwrap_or("click") {
         "click" => false,
         "hover" | "over" => true,
-        o => return Err(bad(CMD, format!("`on` is click or hover, not `{o}`"))),
+        o => return Err(bad(CMD, tr_format(Message::OnIsClickOrHoverNotValue, &[&o]))),
     };
-    let need = |k: &str| str_param(p, k).map(str::to_string).filter(|v| !v.trim().is_empty()).ok_or_else(|| bad(CMD, format!("missing `{k}`")));
+    let need = |k: &str| str_param(p, k).map(str::to_string).filter(|v| !v.trim().is_empty()).ok_or_else(|| bad(CMD, tr_format(Message::MissingValue2, &[&k])));
     let action = match str_param(p, "action").unwrap_or("none") {
         "none" => None,
         "next" => Some(Action::NextSlide),
@@ -58,17 +59,17 @@ pub(super) fn shape_action(s: &mut Session, p: &Value) -> Result<Value> {
         "customShow" => {
             let name = need("show")?;
             if !s.doc()?.doc.custom_shows.iter().any(|c| c.name == name) {
-                return Err(bad(CMD, format!("no custom show `{name}`")));
+                return Err(bad(CMD, tr_format(Message::NoCustomShowValue, &[&name])));
             }
             Some(Action::CustomShow { name, returns: true })
         }
         "program" => Some(Action::Program { path: need("path")? }),
         "slide" => {
-            let i = usize_param(p, "slide").ok_or_else(|| bad(CMD, "missing `slide`"))?;
-            let slide = s.doc()?.doc.slides.get(i).ok_or_else(|| bad(CMD, "no such slide"))?;
+            let i = usize_param(p, "slide").ok_or_else(|| bad(CMD, tr(Message::MissingSlide)))?;
+            let slide = s.doc()?.doc.slides.get(i).ok_or_else(|| bad(CMD, tr(Message::NoSuchSlide)))?;
             Some(Action::Slide { slide: slide.id })
         }
-        a => return Err(bad(CMD, format!("unknown action `{a}`"))),
+        a => return Err(bad(CMD, tr_format(Message::UnknownActionValue, &[&a]))),
     };
     let highlight = bool_param(p, "highlight").unwrap_or(true);
     let tooltip = str_param(p, "tooltip").unwrap_or("").to_string();

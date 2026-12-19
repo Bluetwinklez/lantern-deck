@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     Arc, Result, Session, Value, bad, builtin_color_schemes, builtin_font_schemes, builtin_format_schemes, json, master_index, ok, str_param,
 };
@@ -16,11 +17,11 @@ pub(super) fn colors(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(n)) => {
             let n = n.trim();
             if n.is_empty() {
-                return Err(bad("design.colors", "name is empty"));
+                return Err(bad("design.colors", tr(Message::NameIsEmpty)));
             }
             Some(n.to_string())
         }
-        Some(_) => return Err(bad("design.colors", "`name` must be a string")),
+        Some(_) => return Err(bad("design.colors", tr(Message::NameMustBeAString))),
     };
     let slots = parse_color_slots(colors_v)?;
     let current = current_colors(s)?;
@@ -30,7 +31,7 @@ pub(super) fn colors(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.edit(|doc, sel| {
         let mi = master_index(doc, sel);
-        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.colors", "no master"))?);
+        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.colors", tr(Message::NoMaster)))?);
         m.theme.colors = next;
         Ok(())
     })?;
@@ -38,13 +39,13 @@ pub(super) fn colors(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn variant(s: &mut Session, p: &Value) -> Result<Value> {
-    let index = p.get("index").and_then(Value::as_u64).ok_or_else(|| bad("design.variant", "missing `index` (0..3)"))? as usize;
+    let index = p.get("index").and_then(Value::as_u64).ok_or_else(|| bad("design.variant", tr(Message::MissingIndex2)))? as usize;
     s.edit(|doc, sel| {
         let mi = master_index(doc, sel);
-        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.variant", "no master"))?);
+        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.variant", tr(Message::NoMaster)))?);
         let v = lantern_deck_model::theme::theme_variants(&m.theme);
         m.theme.colors =
-            v.get(index).cloned().ok_or_else(|| bad("design.variant", format!("no variant {index}; 0..{}", v.len().saturating_sub(1))))?;
+            v.get(index).cloned().ok_or_else(|| bad("design.variant", tr_format(Message::NoVariantValueValue, &[&index, &v.len().saturating_sub(1)])))?;
         Ok(())
     })?;
     Ok(json!({"variant": index}))
@@ -66,7 +67,7 @@ pub(super) fn variants(s: &mut Session, _p: &Value) -> Result<Value> {
 fn current_colors(s: &Session) -> Result<lantern_deck_color::ColorScheme> {
     let st = s.doc()?;
     let mi = master_index(&st.doc, &st.selection);
-    st.doc.masters.get(mi).map(|m| m.theme.colors.clone()).ok_or_else(|| bad("design.colors", "no master"))
+    st.doc.masters.get(mi).map(|m| m.theme.colors.clone()).ok_or_else(|| bad("design.colors", tr(Message::NoMaster)))
 }
 
 fn scheme_dialog_params(sc: &lantern_deck_color::ColorScheme) -> Value {
@@ -82,21 +83,21 @@ fn scheme_dialog_params(sc: &lantern_deck_color::ColorScheme) -> Value {
 fn parse_color_slots(colors_v: Option<&Value>) -> Result<Option<Vec<(lantern_deck_color::SchemeSlot, lantern_deck_color::Rgba)>>> {
     let Some(v) = colors_v else { return Ok(None) };
     let Some(map) = v.as_object() else {
-        return Err(bad("design.colors", "`colors` must be an object"));
+        return Err(bad("design.colors", tr(Message::ColorsMustBeAnObject)));
     };
     if map.is_empty() {
-        return Err(bad("design.colors", "`colors` is empty"));
+        return Err(bad("design.colors", tr(Message::ColorsIsEmpty)));
     }
     let mut slots = Vec::with_capacity(map.len());
     for (k, v) in map {
         let Some(slot) = lantern_deck_color::SchemeSlot::from_xml(k) else {
-            return Err(bad("design.colors", format!("unknown colour `{k}`")));
+            return Err(bad("design.colors", tr_format(Message::UnknownColourValue, &[&k])));
         };
         if !lantern_deck_color::SchemeSlot::THEME.contains(&slot) {
-            return Err(bad("design.colors", format!("`{k}` is not a theme colour")));
+            return Err(bad("design.colors", tr_format(Message::ValueIsNotAThemeColour, &[&k])));
         }
         let Some(rgb) = v.as_str().and_then(lantern_deck_color::Rgba::from_hex) else {
-            return Err(bad("design.colors", format!("`{k}` needs a colour like #RRGGBB")));
+            return Err(bad("design.colors", tr_format(Message::ValueNeedsAColourLikeRRGGBB, &[&k])));
         };
         slots.push((slot, rgb));
     }
@@ -115,7 +116,7 @@ fn next_scheme(
         if let Some(builtin) = builtin_color_schemes().into_iter().find(|c| c.name.eq_ignore_ascii_case(name)) {
             next = builtin;
         } else if slots.is_none() {
-            return Err(bad("design.colors", format!("no colour scheme `{name}`")));
+            return Err(bad("design.colors", tr_format(Message::NoColourSchemeValue, &[&name])));
         }
         next.name = name.to_string();
     }
@@ -144,11 +145,11 @@ pub(super) fn fonts(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::String(n)) => {
             let n = n.trim();
             if n.is_empty() {
-                return Err(bad("design.fonts", "name is empty"));
+                return Err(bad("design.fonts", tr(Message::NameIsEmpty)));
             }
             Some(n.to_string())
         }
-        Some(_) => return Err(bad("design.fonts", "`name` must be a string")),
+        Some(_) => return Err(bad("design.fonts", tr(Message::NameMustBeAString))),
     };
     let major = face_param("major", major_v)?;
     let minor = face_param("minor", minor_v)?;
@@ -159,7 +160,7 @@ pub(super) fn fonts(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.edit(|doc, sel| {
         let mi = master_index(doc, sel);
-        Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.fonts", "no master"))?).theme.fonts = next;
+        Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.fonts", tr(Message::NoMaster)))?).theme.fonts = next;
         Ok(())
     })?;
     ok()
@@ -168,7 +169,7 @@ pub(super) fn fonts(s: &mut Session, p: &Value) -> Result<Value> {
 fn current_fonts(s: &Session) -> Result<lantern_deck_model::theme::FontScheme> {
     let st = s.doc()?;
     let mi = master_index(&st.doc, &st.selection);
-    st.doc.masters.get(mi).map(|m| m.theme.fonts.clone()).ok_or_else(|| bad("design.fonts", "no master"))
+    st.doc.masters.get(mi).map(|m| m.theme.fonts.clone()).ok_or_else(|| bad("design.fonts", tr(Message::NoMaster)))
 }
 
 fn font_dialog_params(scheme: &lantern_deck_model::theme::FontScheme) -> Value {
@@ -181,9 +182,9 @@ fn face_param(key: &str, v: Option<&Value>) -> Result<Option<String>> {
         None => Ok(None),
         Some(Value::String(s)) => {
             let s = s.trim();
-            if s.is_empty() { Err(bad("design.fonts", format!("`{key}` is empty"))) } else { Ok(Some(s.to_string())) }
+            if s.is_empty() { Err(bad("design.fonts", tr_format(Message::ValueIsEmpty, &[&key]))) } else { Ok(Some(s.to_string())) }
         }
-        Some(_) => Err(bad("design.fonts", format!("`{key}` must be a string"))),
+        Some(_) => Err(bad("design.fonts", tr_format(Message::ValueMustBeAString, &[&key]))),
     }
 }
 
@@ -206,7 +207,7 @@ fn next_font_scheme(
             false
         };
         if !replaced && major.is_none() && minor.is_none() {
-            return Err(bad("design.fonts", format!("no font scheme `{name}`")));
+            return Err(bad("design.fonts", tr_format(Message::NoFontSchemeValue, &[&name])));
         }
         if major.is_some() || minor.is_some() || !replaced {
             next.name = name.to_string();
@@ -235,11 +236,11 @@ fn next_font_scheme(
 }
 
 pub(super) fn effects(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = str_param(p, "name").ok_or_else(|| bad("design.effects", "missing `name`"))?;
+    let name = str_param(p, "name").ok_or_else(|| bad("design.effects", tr(Message::MissingName)))?;
     let scheme = builtin_format_schemes()
         .into_iter()
         .find(|f| f.name.eq_ignore_ascii_case(name))
-        .ok_or_else(|| bad("design.effects", format!("no effect scheme `{name}`")))?;
+        .ok_or_else(|| bad("design.effects", tr_format(Message::NoEffectSchemeValue, &[&name])))?;
     let stored = scheme.name.clone();
     let same = {
         let st = s.doc()?;
@@ -251,7 +252,7 @@ pub(super) fn effects(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.edit(|doc, sel| {
         let mi = master_index(doc, sel);
-        Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.effects", "no master"))?).theme.format = scheme;
+        Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.effects", tr(Message::NoMaster)))?).theme.format = scheme;
         Ok(())
     })?;
     Ok(json!({"name": stored}))

@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::nodes::{add, demote_node, nodes_from_lines, normalize, promote_node, remove, sync_text};
 use super::paint::layout;
 use super::{
@@ -37,9 +38,9 @@ pub fn selected(st: &crate::DocState) -> Option<(ShapeId, Diagram)> {
 
 fn target_group(s: &Session, p: &Value, cmd: &str) -> Result<ShapeId> {
     let st = s.doc()?;
-    let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(cmd, "no slide"))?;
+    let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(cmd, tr(Message::NoSlide)))?;
     let ids = targets(s, p)?;
-    ids.iter().find_map(|id| diagram_group(shapes, *id)).map(|g| g.id).ok_or_else(|| bad(cmd, "select a Diagram graphic"))
+    ids.iter().find_map(|id| diagram_group(shapes, *id)).map(|g| g.id).ok_or_else(|| bad(cmd, tr(Message::SelectADiagramGraphic)))
 }
 
 /// Children with fresh ids for diagram `d` inside a group whose child space is `area`.
@@ -55,15 +56,15 @@ fn regenerate(cmd: &str, doc: &mut Presentation, d: &Diagram, area: Xfrm) -> Res
 fn edit_diagram<T>(s: &mut Session, p: &Value, cmd: &str, f: impl FnOnce(&mut Diagram) -> Result<T>) -> Result<T> {
     let gid = target_group(s, p, cmd)?;
     s.edit(|doc, sel| {
-        let g = current_shapes(doc, sel).and_then(|v| lantern_deck_model::find_shape(v, gid)).cloned().ok_or_else(|| bad(cmd, "no such shape"))?;
-        let (ShapeKind::Group { children, child }, Some(mut d)) = (g.kind, g.diagram) else { return Err(bad(cmd, "not a Diagram graphic")) };
+        let g = current_shapes(doc, sel).and_then(|v| lantern_deck_model::find_shape(v, gid)).cloned().ok_or_else(|| bad(cmd, tr(Message::NoSuchShape)))?;
+        let (ShapeKind::Group { children, child }, Some(mut d)) = (g.kind, g.diagram) else { return Err(bad(cmd, tr(Message::NotADiagramGraphic))) };
         sync_text(&mut d, &children);
         let out = f(&mut d)?;
         normalize(&mut d.nodes);
         d.imported = false;
         let kids = regenerate(cmd, doc, &d, child)?;
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(cmd, "no slide"))?;
-        let sh = lantern_deck_model::find_shape_mut(shapes, gid).ok_or_else(|| bad(cmd, "no such shape"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(cmd, tr(Message::NoSlide)))?;
+        let sh = lantern_deck_model::find_shape_mut(shapes, gid).ok_or_else(|| bad(cmd, tr(Message::NoSuchShape)))?;
         sh.kind = ShapeKind::Group { children: kids, child };
         sh.diagram = Some(d);
         sel.shapes = vec![gid];
@@ -73,7 +74,7 @@ fn edit_diagram<T>(s: &mut Session, p: &Value, cmd: &str, f: impl FnOnce(&mut Di
 }
 
 fn index(p: &Value, cmd: &str) -> Result<usize> {
-    p.get("index").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok()).ok_or_else(|| bad(cmd, "index is required"))
+    p.get("index").and_then(Value::as_u64).and_then(|v| usize::try_from(v).ok()).ok_or_else(|| bad(cmd, tr(Message::IndexIsRequired)))
 }
 
 /// Insert a new SmartArt graphic (`insert.smartArt`).
@@ -97,7 +98,7 @@ pub fn insert(s: &mut Session, kind: &str, mut nodes: Vec<DiagramNode>) -> Resul
             diagram: Some(d),
             ..Default::default()
         };
-        crate::shapes_mut(doc, sel).ok_or_else(|| EngineError::Other("no slide".into()))?.push(g);
+        crate::shapes_mut(doc, sel).ok_or_else(|| EngineError::Other(tr(Message::NoSlide).into()))?.push(g);
         sel.shapes = vec![id];
         sel.text = None;
         Ok(id)
@@ -130,10 +131,10 @@ pub(super) fn set_nodes(s: &mut Session, p: &Value) -> Result<Value> {
             d.nodes = n;
         }
         if let (Some(i), Some(t)) = (one, text) {
-            d.nodes.get_mut(i).ok_or_else(|| bad(CMD, "no such node"))?.text = t;
+            d.nodes.get_mut(i).ok_or_else(|| bad(CMD, tr(Message::NoSuchNode)))?.text = t;
         }
         if let (Some(i), Some(t)) = (one, title) {
-            d.nodes.get_mut(i).ok_or_else(|| bad(CMD, "no such node"))?.title = t;
+            d.nodes.get_mut(i).ok_or_else(|| bad(CMD, tr(Message::NoSuchNode)))?.title = t;
         }
         Ok(Value::Null)
     })
@@ -152,19 +153,19 @@ pub(super) fn add_node(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn remove_node(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.removeNode";
     let i = index(p, CMD)?;
-    edit_diagram(s, p, CMD, |d| if remove(&mut d.nodes, i) { Ok(Value::Null) } else { Err(bad(CMD, "no such node")) })
+    edit_diagram(s, p, CMD, |d| if remove(&mut d.nodes, i) { Ok(Value::Null) } else { Err(bad(CMD, tr(Message::NoSuchNode))) })
 }
 
 pub(super) fn promote(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.promote";
     let i = index(p, CMD)?;
-    edit_diagram(s, p, CMD, |d| if promote_node(&mut d.nodes, i) { Ok(Value::Null) } else { Err(bad(CMD, "already at the top level")) })
+    edit_diagram(s, p, CMD, |d| if promote_node(&mut d.nodes, i) { Ok(Value::Null) } else { Err(bad(CMD, tr(Message::AlreadyAtTheTopLevel))) })
 }
 
 pub(super) fn demote(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.demote";
     let i = index(p, CMD)?;
-    edit_diagram(s, p, CMD, |d| if demote_node(&mut d.nodes, i) { Ok(Value::Null) } else { Err(bad(CMD, "nothing above to demote under")) })
+    edit_diagram(s, p, CMD, |d| if demote_node(&mut d.nodes, i) { Ok(Value::Null) } else { Err(bad(CMD, tr(Message::NothingAboveToDemoteUnder))) })
 }
 
 /// Convert to SmartArt: the selected text shape's paragraphs become the nodes of a new graphic in
@@ -172,13 +173,13 @@ pub(super) fn demote(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn from_text(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.fromText";
     let kind = str_param(p, "kind").filter(|k| is_kind(k)).unwrap_or("list").to_string();
-    let id = *targets(s, p)?.first().ok_or_else(|| bad(CMD, "select a text box"))?;
+    let id = *targets(s, p)?.first().ok_or_else(|| bad(CMD, tr(Message::SelectATextBox)))?;
     let (area, nodes) = {
         let st = s.doc()?;
-        let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(CMD, "no slide"))?;
-        let sh = shapes.iter().find(|x| x.id == id).ok_or_else(|| bad(CMD, "select a text box on the slide"))?;
+        let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(CMD, tr(Message::NoSlide)))?;
+        let sh = shapes.iter().find(|x| x.id == id).ok_or_else(|| bad(CMD, tr(Message::SelectATextBoxOnTheSlide)))?;
         let body =
-            sh.text.as_ref().filter(|b| b.paragraphs.iter().any(|p| !p.text().trim().is_empty())).ok_or_else(|| bad(CMD, "the shape has no text"))?;
+            sh.text.as_ref().filter(|b| b.paragraphs.iter().any(|p| !p.text().trim().is_empty())).ok_or_else(|| bad(CMD, tr(Message::TheShapeHasNoText)))?;
         let mut nodes: Vec<DiagramNode> = body
             .paragraphs
             .iter()
@@ -208,8 +209,8 @@ pub(super) fn from_text(s: &mut Session, p: &Value) -> Result<Value> {
             diagram: Some(d),
             ..Default::default()
         };
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, "no slide"))?;
-        let at = shapes.iter().position(|x| x.id == id).ok_or_else(|| bad(CMD, "no such shape"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, tr(Message::NoSlide)))?;
+        let at = shapes.iter().position(|x| x.id == id).ok_or_else(|| bad(CMD, tr(Message::NoSuchShape)))?;
         // In the text shape's place in the z-order.
         shapes[at] = g;
         sel.shapes = vec![gid];
@@ -223,17 +224,17 @@ pub(super) fn from_text(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn to_text(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.toText";
     let gid = target_group(s, p, CMD)?;
-    let (_, d) = selected_for(s, gid).ok_or_else(|| bad(CMD, "select a Diagram graphic"))?;
+    let (_, d) = selected_for(s, gid).ok_or_else(|| bad(CMD, tr(Message::SelectADiagramGraphic)))?;
     // The sizes the graphic's text shows at: its titles' and its bullets' (shrunk to fit included).
     let (title_pt, bullet_pt) = {
         let st = s.doc()?;
-        let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(CMD, "no slide"))?;
-        let g = diagram_group(shapes, gid).ok_or_else(|| bad(CMD, "select a Diagram graphic"))?;
+        let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(CMD, tr(Message::NoSlide)))?;
+        let g = diagram_group(shapes, gid).ok_or_else(|| bad(CMD, tr(Message::SelectADiagramGraphic)))?;
         text_sizes(g.children())
     };
     let new = s.edit(|doc, sel| {
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, "no slide"))?;
-        let at = shapes.iter().position(|x| x.id == gid).ok_or_else(|| bad(CMD, "the graphic isn't at the top of the slide"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, tr(Message::NoSlide)))?;
+        let at = shapes.iter().position(|x| x.id == gid).ok_or_else(|| bad(CMD, tr(Message::TheGraphicIsntAtTheTopOfThe)))?;
         let area = shapes[at].xfrm.unwrap_or_default();
         let mut body = TextBody::default();
         for n in &d.nodes {
@@ -257,7 +258,7 @@ pub(super) fn to_text(s: &mut Session, p: &Value) -> Result<Value> {
         let id = ShapeId(doc.alloc_id().ok_or_else(|| bad(CMD, NO_ID_SPACE))?);
         let tb =
             Shape { id, name: "Text".into(), xfrm: Some(area), text_box: true, text: Some(body), geom: Geom::preset("rect"), ..Default::default() };
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, "no slide"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, tr(Message::NoSlide)))?;
         shapes[at] = tb;
         sel.shapes = vec![id];
         sel.text = None;
@@ -271,8 +272,8 @@ pub(super) fn to_shapes(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.toShapes";
     let gid = target_group(s, p, CMD)?;
     s.edit(|doc, sel| {
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, "no slide"))?;
-        let g = lantern_deck_model::find_shape_mut(shapes, gid).ok_or_else(|| bad(CMD, "no such shape"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(CMD, tr(Message::NoSlide)))?;
+        let g = lantern_deck_model::find_shape_mut(shapes, gid).ok_or_else(|| bad(CMD, tr(Message::NoSuchShape)))?;
         g.diagram = None;
         g.name = "Group".into();
         sel.shapes = vec![gid];
@@ -334,7 +335,7 @@ pub(super) fn set_picture(s: &mut Session, p: &Value) -> Result<Value> {
     edit_diagram(s, p, CMD, |d| {
         // A sub-point's picture is its top-level node's: that's the node the placeholder shows.
         let top = (0..=i.min(d.nodes.len().saturating_sub(1))).rev().find(|k| d.nodes.get(*k).is_some_and(|n| n.level == 0)).unwrap_or(i);
-        let n = d.nodes.get_mut(top).ok_or_else(|| bad(CMD, "no such node"))?;
+        let n = d.nodes.get_mut(top).ok_or_else(|| bad(CMD, tr(Message::NoSuchNode)))?;
         n.picture = media;
         Ok(Value::Null)
     })
@@ -342,7 +343,7 @@ pub(super) fn set_picture(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn change_style(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.style";
-    let v = str_param(p, "style").filter(|k| STYLES.iter().any(|(id, _)| id == k)).ok_or_else(|| bad(CMD, "unknown style"))?.to_string();
+    let v = str_param(p, "style").filter(|k| STYLES.iter().any(|(id, _)| id == k)).ok_or_else(|| bad(CMD, tr(Message::UnknownStyle)))?.to_string();
     edit_diagram(s, p, CMD, |d| {
         if d.style != v {
             d.style_xml = None;
@@ -354,7 +355,7 @@ pub(super) fn change_style(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn change_colors(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.colors";
-    let v = str_param(p, "colors").filter(|k| COLORS.iter().any(|(id, _)| id == k)).ok_or_else(|| bad(CMD, "unknown colours"))?.to_string();
+    let v = str_param(p, "colors").filter(|k| COLORS.iter().any(|(id, _)| id == k)).ok_or_else(|| bad(CMD, tr(Message::UnknownColours)))?.to_string();
     edit_diagram(s, p, CMD, |d| {
         if d.colors != v {
             d.colors_xml = None;
@@ -366,7 +367,7 @@ pub(super) fn change_colors(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn change_layout(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "smartArt.layout";
-    let kind = str_param(p, "kind").filter(|k| is_kind(k)).ok_or_else(|| bad(CMD, "unknown layout"))?.to_string();
+    let kind = str_param(p, "kind").filter(|k| is_kind(k)).ok_or_else(|| bad(CMD, tr(Message::UnknownLayout)))?.to_string();
     edit_diagram(s, p, CMD, |d| {
         if d.kind != kind {
             // PowerPoint's own layout no longer applies.

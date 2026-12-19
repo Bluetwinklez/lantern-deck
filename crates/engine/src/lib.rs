@@ -19,6 +19,7 @@ pub mod gif_export;
 mod video_export;
 pub mod guard;
 pub mod icons;
+pub mod i18n;
 pub mod inkshape;
 pub mod io;
 pub mod keys;
@@ -46,21 +47,33 @@ pub use lantern_deck_pdf as pdf;
 pub use lantern_deck_render as render;
 pub use tools::{Mods, PointerEvent, PointerKind, ToolKind};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum EngineError {
-    #[error("unknown command `{0}`")]
     UnknownCommand(String),
-    #[error("command `{0}` is not available right now: {1}")]
     Disabled(String, String),
-    #[error("invalid parameters for `{cmd}`: {msg}")]
     BadParams { cmd: String, msg: String },
-    #[error("no active presentation")]
     NoDocument,
-    #[error("{0}")]
     Other(String),
-    #[error("internal error in `{0}` (the presentation was kept as it was): {1}")]
     Internal(String, String),
 }
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use i18n::{Message, disabled_reason, tr, tr_format};
+
+        let text = match self {
+            Self::UnknownCommand(id) => tr_format(Message::UnknownCommand, &[id]),
+            Self::Disabled(id, reason) => tr_format(Message::CommandDisabled, &[id, &disabled_reason(reason)]),
+            Self::BadParams { cmd, msg } => tr_format(Message::BadParameters, &[cmd, msg]),
+            Self::NoDocument => return f.write_str(tr(Message::NoDocument)),
+            Self::Other(text) => return f.write_str(text),
+            Self::Internal(id, detail) => tr_format(Message::InternalError, &[id, detail]),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for EngineError {}
 
 impl From<lantern_deck_model::ModelError> for EngineError {
     fn from(e: lantern_deck_model::ModelError) -> Self {
@@ -797,7 +810,7 @@ impl Session {
         let Some(st) = self.active_mut() else { return };
         let Some(c) = st.composition.take() else { return };
         if !Arc::ptr_eq(&c.before, &st.doc) {
-            push_undo(st, HistoryEntry { label: "Type Text".into(), doc: c.before, selection: c.before_selection, vertex_kind });
+            push_undo(st, HistoryEntry { label: i18n::Message::TypeText.english().into(), doc: c.before, selection: c.before_selection, vertex_kind });
         }
     }
 

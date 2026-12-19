@@ -7,6 +7,7 @@
 //! renumbered with animations, triggers and connector ends following them. Links to another
 //! reused slide follow its copy.
 
+use crate::i18n::{Message, tr_format};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -169,7 +170,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "slide.reuse",
-            "Reuse Slides…",
+            crate::i18n::undo_labels::Label::SlideReuse.english(),
             ["Home", "Slides", "New Slide"],
             None,
             "{path? | data: base64, name?, slides?: [index] (0-based, default all), keepFormatting?: bool (default false: use the destination theme), at?: index (default after the current slide)}",
@@ -385,7 +386,7 @@ fn reuse(s: &mut Session, p: &Value) -> Result<Value> {
             let mut v = vec![];
             for x in a {
                 let i = x.as_u64().map(|i| i as usize).filter(|i| *i < n);
-                let i = i.ok_or_else(|| bad("slide.reuse", format!("{name} has {n} slides; {x} isn't one of them (indices count from 0)")))?;
+                let i = i.ok_or_else(|| bad("slide.reuse", tr_format(Message::ValueHasValueSlidesValueIsntOneOf, &[&name, &n, &x])))?;
                 if !v.contains(&i) {
                     v.push(i);
                 }
@@ -396,7 +397,7 @@ fn reuse(s: &mut Session, p: &Value) -> Result<Value> {
         _ => (0..n).collect(),
     };
     if picked.is_empty() {
-        return Err(bad("slide.reuse", format!("{name} has no slides to reuse")));
+        return Err(bad("slide.reuse", tr_format(Message::ValueHasNoSlidesToReuse, &[&name])));
     }
     let keep = bool_or(p, "keepFormatting", false);
     let at = usize_param(p, "at");

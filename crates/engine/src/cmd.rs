@@ -32,6 +32,7 @@ pub mod three_d;
 pub mod transition;
 pub mod zoom;
 
+use crate::i18n::{Message, disabled_reason, tr, tr_format};
 use lantern_deck_geom::Xfrm;
 use lantern_deck_model::ShapeId;
 use serde::Serialize;
@@ -102,7 +103,7 @@ impl CommandSpec {
             shortcut: self.shortcut,
             params: self.params,
             enabled: e.is_ok(),
-            disabled_reason: e.err(),
+            disabled_reason: e.err().map(|reason| disabled_reason(&reason).to_owned()),
         }
     }
 }
@@ -111,16 +112,16 @@ pub fn always(_: &Session) -> std::result::Result<(), String> {
     Ok(())
 }
 pub fn has_doc(s: &Session) -> std::result::Result<(), String> {
-    s.active().map(|_| ()).ok_or_else(|| "no presentation open".into())
+    s.active().map(|_| ()).ok_or_else(|| Message::NoPresentationOpen.english().into())
 }
 pub fn has_slide(s: &Session) -> std::result::Result<(), String> {
     has_doc(s)?;
-    if s.active().is_some_and(|d| !d.doc.slides.is_empty() || d.selection.target != crate::Target::Slides) { Ok(()) } else { Err("no slides".into()) }
+    if s.active().is_some_and(|d| !d.doc.slides.is_empty() || d.selection.target != crate::Target::Slides) { Ok(()) } else { Err(Message::NoSlides.english().into()) }
 }
-pub const NOTHING_SELECTED: &str = "nothing selected";
-pub const SELECT_TWO: &str = "select two or more objects";
-pub const NO_TEXT_POINT: &str = "no text insertion point";
-pub const SELECT_TEXT_OR_SHAPE: &str = "select text or a shape";
+pub const NOTHING_SELECTED: &str = Message::NothingSelected.english();
+pub const SELECT_TWO: &str = Message::SelectTwo.english();
+pub const NO_TEXT_POINT: &str = Message::NoTextPoint.english();
+pub const SELECT_TEXT_OR_SHAPE: &str = Message::SelectTextOrShape.english();
 pub fn has_selection(s: &Session) -> std::result::Result<(), String> {
     has_doc(s)?;
     if s.active().is_some_and(|d| !d.selection.shapes.is_empty()) { Ok(()) } else { Err(NOTHING_SELECTED.into()) }
@@ -140,20 +141,20 @@ pub fn has_text_or_shapes(s: &Session) -> std::result::Result<(), String> {
 }
 
 pub fn can_undo(s: &Session) -> std::result::Result<(), String> {
-    if s.active().is_some_and(|d| !d.history.undo.is_empty()) { Ok(()) } else { Err("nothing to undo".into()) }
+    if s.active().is_some_and(|d| !d.history.undo.is_empty()) { Ok(()) } else { Err(Message::NothingToUndo.english().into()) }
 }
 pub fn can_redo(s: &Session) -> std::result::Result<(), String> {
-    if s.active().is_some_and(|d| !d.history.redo.is_empty()) { Ok(()) } else { Err("nothing to redo".into()) }
+    if s.active().is_some_and(|d| !d.history.redo.is_empty()) { Ok(()) } else { Err(Message::NothingToRedo.english().into()) }
 }
 
 macro_rules! cmd {
-    ($id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
+    ($id:literal, $label:expr, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
         $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: true, undoable: true }
     };
-    (query $id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
+    (query $id:literal, $label:expr, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
         $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: false, undoable: false }
     };
-    (noundo $id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
+    (noundo $id:literal, $label:expr, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
         $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: true, undoable: false }
     };
 }
@@ -278,13 +279,13 @@ pub fn parse_params(doc: &str) -> std::result::Result<Vec<Param<'_>>, String> {
                     Some(':') => Some(at + 1),
                     Some('(') => Some(at),
                     Some(',' | '}' | '|') => None,
-                    _ => return Err(format!("`{}` is followed by `{}`", &doc[i..end], rest.chars().take(12).collect::<String>())),
+                    _ => return Err(tr_format(Message::ValueIsFollowedByValue, &[&&doc[i..end], &rest.chars().take(12).collect::<String>()])),
                 };
                 params.push(Param { name: &doc[i..end], optional: after.starts_with('?'), about: "", or, object: objects.saturating_sub(1) });
                 or = false;
                 expect_key = false;
             }
-            c if in_object && expect_key && !c.is_whitespace() => return Err(format!("expected a key at `{}`", &doc[i..])),
+            c if in_object && expect_key && !c.is_whitespace() => return Err(tr_format(Message::ExpectedAKeyAtValue, &[&&doc[i..]])),
             _ => {}
         }
         prev = c;
@@ -296,7 +297,7 @@ pub fn parse_params(doc: &str) -> std::result::Result<Vec<Param<'_>>, String> {
 
 /// The deck has used every object id (a hostile file can arrive that way): it cannot grow, and
 /// growing would duplicate ids (#407).
-pub(crate) const NO_ID_SPACE: &str = "the presentation has used every object id and can hold no more";
+pub(crate) const NO_ID_SPACE: &str = Message::NoObjectIds.english();
 
 pub(crate) fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
     EngineError::BadParams { cmd: cmd.into(), msg: msg.into() }
@@ -324,7 +325,7 @@ pub(crate) fn usize_param(p: &Value, key: &str) -> Option<usize> {
 pub(crate) fn opt_usize_param(p: &Value, key: &str, cmd: &str) -> Result<Option<usize>> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_u64().and_then(|v| usize::try_from(v).ok()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` is not a valid index: {v}"))),
+        Some(v) => v.as_u64().and_then(|v| usize::try_from(v).ok()).map(Some).ok_or_else(|| bad(cmd, tr_format(Message::ValueIsNotAValidIndexValue, &[&key, &v]))),
     }
 }
 /// A shape id param: `Ok(None)` when absent (callers may fall back to the selection), `Err` when
@@ -336,7 +337,7 @@ pub(crate) fn id_param(p: &Value, key: &str, cmd: &str) -> Result<Option<ShapeId
             .as_u64()
             .and_then(|v| u32::try_from(v).ok())
             .map(|v| Some(ShapeId(v)))
-            .ok_or_else(|| bad(cmd, format!("`{key}` is not a valid shape id: {v}"))),
+            .ok_or_else(|| bad(cmd, tr_format(Message::ValueIsNotAValidShapeIdValue, &[&key, &v]))),
     }
 }
 pub(crate) fn ids_param(p: &Value, key: &str) -> Option<Vec<ShapeId>> {
@@ -359,7 +360,7 @@ pub(crate) fn targets(s: &Session, p: &Value) -> Result<Vec<ShapeId>> {
     if let Some(a) = p.get("ids").and_then(Value::as_array)
         && let Some(v) = a.iter().find(|v| v.as_u64().and_then(|v| u32::try_from(v).ok()).is_none())
     {
-        return Err(bad("shape", format!("`ids` has an invalid shape id: {v}")));
+        return Err(bad("shape", tr_format(Message::IdsHasAnInvalidShapeIdValue, &[&v])));
     }
     if let Some(ids) = ids_param(p, "ids")
         && !ids.is_empty()
@@ -426,7 +427,7 @@ pub(crate) fn color_value(v: &Value) -> Option<lantern_deck_model::ColorRef> {
 
 /// Look a shape up by id in the edited tree.
 pub(crate) fn shape_of(s: &Session, id: ShapeId) -> Result<lantern_deck_model::Shape> {
-    s.doc()?.shape(id).cloned().ok_or_else(|| EngineError::Other(format!("no shape {id}")))
+    s.doc()?.shape(id).cloned().ok_or_else(|| EngineError::Other(tr_format(Message::NoShapeValue, &[&id])))
 }
 
 /// Effective box of a shape (placeholders inherit theirs). A table's box is at least as tall as its
@@ -478,7 +479,7 @@ fn ctx_xfrm(doc: &lantern_deck_model::Presentation, sel: &crate::Selection, shap
 pub(crate) fn edit_shapes(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut lantern_deck_model::Shape) -> Result<()>) -> Result<Value> {
     let mut ids = targets(s, p)?;
     if ids.is_empty() {
-        return Err(bad(cmd, "no shapes selected"));
+        return Err(bad(cmd, tr(Message::NoShapesSelected)));
     }
     // A shape named twice is edited once.
     let mut seen = std::collections::HashSet::new();
@@ -490,7 +491,7 @@ pub(crate) fn edit_shapes(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut
             .filter_map(|id| current_shapes(doc, sel).and_then(|v| lantern_deck_model::find_shape(v, *id)))
             .map(|sh| (sh.id, xfrm_of(doc, sel, sh)))
             .collect();
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(cmd, "no slide"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad(cmd, tr(Message::NoSlide)))?;
         let mut n = 0;
         for id in &ids {
             if let Some(sh) = lantern_deck_model::find_shape_mut(shapes, *id) {
@@ -502,7 +503,7 @@ pub(crate) fn edit_shapes(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut
             }
         }
         if n == 0 {
-            return Err(bad(cmd, "no such shape"));
+            return Err(bad(cmd, tr(Message::NoSuchShape)));
         }
         Ok(Value::from(n))
     })
@@ -515,7 +516,7 @@ pub(crate) fn edit_geometry(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&m
     let st = s.doc()?;
     let free: Vec<u32> = ids.iter().filter(|id| !st.shape(**id).is_some_and(|x| x.locked)).map(|id| id.0).collect();
     if !ids.is_empty() && free.is_empty() {
-        return Err(bad(cmd, "the object is locked"));
+        return Err(bad(cmd, tr(Message::TheObjectIsLocked)));
     }
     edit_shapes(s, &with_param(p, "ids", Value::from(free)), cmd, f)
 }

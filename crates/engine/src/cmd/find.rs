@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Home › Editing: Find and Replace across slide text, table cells and speaker notes.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::sync::Arc;
 
 use lantern_deck_model::text::RunKind;
@@ -23,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "text.replace",
-            "Replace",
+            crate::i18n::undo_labels::Label::TextReplace.english(),
             ["Home", "Editing"],
             None,
             "{text, with, matchCase?, wholeWords?, at?: a text.find match (replace just that one; default: replace all)} → {replaced}",
@@ -78,7 +79,7 @@ impl Opts {
     fn from(p: &Value, cmd: &str) -> Result<Self> {
         let pat: Vec<char> = str_param(p, "text").unwrap_or("").chars().collect();
         if pat.is_empty() {
-            return Err(bad(cmd, "missing `text`"));
+            return Err(bad(cmd, tr(Message::MissingText)));
         }
         Ok(Opts { pat, case: bool_or(p, "matchCase", false), whole: bool_or(p, "wholeWords", false) })
     }
@@ -163,7 +164,7 @@ fn replace(s: &mut Session, p: &Value) -> Result<Value> {
     let o = Opts::from(p, "text.replace")?;
     let with = str_param(p, "with").unwrap_or("").to_string();
     let at = p.get("at").filter(|v| v.is_object()).map(|v| -> Result<(usize, Loc, usize, usize)> {
-        let n = |k: &str| v.get(k).and_then(Value::as_u64).map(|x| x as usize).ok_or_else(|| bad("text.replace", format!("`at` needs `{k}`")));
+        let n = |k: &str| v.get(k).and_then(Value::as_u64).map(|x| x as usize).ok_or_else(|| bad("text.replace", tr_format(Message::AtNeedsValue, &[&k])));
         let cell = v.get("cell").and_then(Value::as_array).and_then(|c| Some((c.first()?.as_u64()? as usize, c.get(1)?.as_u64()? as usize)));
         Ok((n("slide")?, Loc { shape: v.get("shape").and_then(Value::as_u64), cell }, n("para")?, n("start")?))
     });
@@ -199,7 +200,7 @@ fn replace(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         if count == 0 {
-            return Err(bad("text.replace", "no matches"));
+            return Err(bad("text.replace", tr(Message::NoMatches)));
         }
         Ok(count)
     })?;

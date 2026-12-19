@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     Line, Result, Session, Value, bad, color_param, current_run, ed, edit_shapes, f64_or, format_body, format_run, json, ok, on_param, str_param,
 };
@@ -28,27 +29,27 @@ pub(super) fn text_outline(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn text_warp(s: &mut Session, p: &Value) -> Result<Value> {
-    let preset = str_param(p, "preset").ok_or_else(|| bad("format.textWarp", "missing `preset`"))?;
+    let preset = str_param(p, "preset").ok_or_else(|| bad("format.textWarp", tr(Message::MissingPreset)))?;
     let clear = preset == "none" || preset == "textNoShape";
     if !clear && !lantern_deck_geom::warp::is_supported(preset) {
-        return Err(bad("format.textWarp", format!("unknown text transform `{preset}`")));
+        return Err(bad("format.textWarp", tr_format(Message::UnknownTextTransformValue, &[&preset])));
     }
     let adj = match p.get("adj") {
         None => Vec::new(),
         Some(Value::Array(arr)) => {
             if arr.len() > 8 {
-                return Err(bad("format.textWarp", "at most 8 adjust values"));
+                return Err(bad("format.textWarp", tr(Message::AtMostAdjustValues)));
             }
             let mut v = Vec::with_capacity(arr.len());
             for a in arr {
                 let Some(n) = a.as_f64().filter(|n| n.is_finite()) else {
-                    return Err(bad("format.textWarp", "adjust values must be finite numbers"));
+                    return Err(bad("format.textWarp", tr(Message::AdjustValuesMustBeFiniteNumbers)));
                 };
                 v.push(n.clamp(-2.0e9, 2.0e9));
             }
             v
         }
-        Some(_) => return Err(bad("format.textWarp", "`adj` must be an array of numbers")),
+        Some(_) => return Err(bad("format.textWarp", tr(Message::AdjMustBeAnArrayOfNumbers))),
     };
     let stored = if clear { None } else { Some(preset.to_string()) };
     format_body(s, &|b| {

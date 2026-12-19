@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{SlideApp, Value, json};
 use crate::control::{ControlResponse, response};
 use lantern_deck_engine::cmd::file;
@@ -357,16 +358,16 @@ impl SlideApp {
                 if let Some(preview) = job.preview {
                     self.print_previews.discard(&preview);
                 } else {
-                    self.set_status(format!("Exported an earlier revision to {path}"));
+                    self.set_status(tr_format(Message::ExportedAnEarlierRevisionTo, &[&path]));
                 }
                 return;
             }
             file::finish_snapshot_export(&mut self.session, job.params);
             if job.preview.is_some() {
                 self.open_url(&format!("file:///{}", job.path.replace('\\', "/").trim_start_matches('/')));
-                self.set_status("Opened the presentation as a PDF to print");
+                self.set_status(tr(Message::OpenedThePresentationAsAPDFToPrint));
             } else {
-                self.set_status(format!("Exported {path}"));
+                self.set_status(tr_format(Message::Exported, &[&path]));
             }
             return;
         }
@@ -382,13 +383,13 @@ impl SlideApp {
             self.ui.recent.insert(0, path.to_owned());
         }
         if !finished {
-            self.set_status(format!("Saved an earlier revision to {path}"));
+            self.set_status(tr_format(Message::SavedAnEarlierRevisionTo, &[&path]));
             return;
         }
         if job.id == "file.save" && path == job.path {
-            self.set_status("Saved");
+            self.set_status(tr(Message::Saved));
         } else {
-            self.set_status(format!("Saved {path}"));
+            self.set_status(tr_format(Message::SavedText, &[&path]));
         }
         match job.after {
             AfterSave::Stay => {}
@@ -429,7 +430,7 @@ impl SlideApp {
             egui::Window::new("AutoRecover").collapsible(false).resizable(false).show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Looking for unsaved presentations…");
+                    ui.label(tr(Message::LookingForUnsavedPresentations));
                 });
             });
         }
@@ -438,7 +439,7 @@ impl SlideApp {
             egui::Window::new("Import").collapsible(false).resizable(false).show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(format!("Reading {}…", read.name));
+                    ui.label(tr_format(Message::Reading, &[&read.name]));
                 });
             });
         }
@@ -461,7 +462,7 @@ impl SlideApp {
         if self.session.recovery_dir.is_some()
             && let Err(e) = self.session.enable_background_recovery()
         {
-            self.set_status(format!("Couldn't start AutoRecover: {e}"));
+            self.set_status(tr_format(Message::CouldntStartAutoRecover, &[&e]));
         }
         self.background.startup = Some(Startup { recovery: None, queued: false, paths, sample, show });
     }
@@ -510,7 +511,7 @@ impl SlideApp {
                 startup.queued = true;
                 match self.session.queue_recovery_open() {
                     Ok(rx) => startup.recovery = Some(rx),
-                    Err(e) => self.set_status(format!("Couldn't read AutoRecover information: {e}")),
+                    Err(e) => self.set_status(tr_format(Message::CouldntReadAutoRecoverInformation, &[&e])),
                 }
             }
             if let Some(rx) = &startup.recovery {
@@ -518,14 +519,14 @@ impl SlideApp {
                     Ok(recovered) => {
                         let n = lantern_deck_engine::recovery::adopt(&mut self.session, recovered).len();
                         if n > 0 {
-                            self.set_status(format!("Recovered {n} unsaved presentation{} from the last session", if n == 1 { "" } else { "s" }));
+                            self.set_status(tr_format(Message::RecoveredUnsavedPresentationFromTheLastSession, &[&n, &(if n == 1 { "" } else { "s" })]));
                         }
                     }
                     Err(TryRecvError::Empty) => {
                         self.background.startup = Some(startup);
                         return;
                     }
-                    Err(TryRecvError::Disconnected) => self.set_status("Reading AutoRecover information stopped unexpectedly"),
+                    Err(TryRecvError::Disconnected) => self.set_status(tr(Message::ReadingAutoRecoverInformationStoppedUnexpectedly)),
                 }
             }
             if startup.sample
@@ -570,8 +571,8 @@ impl SlideApp {
         if let Some(rx) = self.background.checkpoint.take() {
             match rx.try_recv() {
                 Ok(Ok(_)) => {}
-                Ok(Err(e)) => self.set_status(format!("Couldn't save AutoRecover information: {e}")),
-                Err(TryRecvError::Disconnected) => self.set_status("Saving AutoRecover information stopped unexpectedly"),
+                Ok(Err(e)) => self.set_status(tr_format(Message::CouldntSaveAutoRecoverInformation, &[&e])),
+                Err(TryRecvError::Disconnected) => self.set_status(tr(Message::SavingAutoRecoverInformationStoppedUnexpectedly)),
                 Err(TryRecvError::Empty) => self.background.checkpoint = Some(rx),
             }
         }
@@ -585,7 +586,7 @@ impl SlideApp {
             if self.session.documents().iter().any(|d| d.is_dirty()) {
                 match self.session.queue_recovery_checkpoint() {
                     Ok(rx) => self.background.checkpoint = Some(rx),
-                    Err(e) => self.set_status(format!("Couldn't save AutoRecover information: {e}")),
+                    Err(e) => self.set_status(tr_format(Message::CouldntSaveAutoRecoverInformation, &[&e])),
                 }
             }
         }
@@ -701,7 +702,7 @@ impl SlideApp {
                                 self.update_drop_batch(read.batch);
                             }
                         } else {
-                            self.set_status(format!("{} was skipped because its presentation changed", read.name));
+                            self.set_status(tr_format(Message::WasSkippedBecauseItsPresentationChanged, &[&read.name]));
                         }
                     }
                 }

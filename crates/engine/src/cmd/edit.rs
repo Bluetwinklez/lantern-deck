@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Edit menu: undo/redo, clipboard, duplicate, delete, select all.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -16,13 +17,13 @@ use crate::{HistoryEntry, Result, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!(noundo "edit.undo", "Undo", ["Edit"], Some("Cmd+Z"), "{}", can_undo, undo),
-        cmd!(noundo "edit.redo", "Redo", ["Edit"], Some("Cmd+Y"), "{}", can_redo, redo),
-        cmd!("edit.cut", "Cut", ["Home", "Clipboard"], Some("Cmd+X"), "{scope?: slides} → {text, html?}", has_doc, cut),
+        cmd!(noundo "edit.undo", Message::Undo.english(), ["Edit"], Some("Cmd+Z"), "{}", can_undo, undo),
+        cmd!(noundo "edit.redo", Message::Redo.english(), ["Edit"], Some("Cmd+Y"), "{}", can_redo, redo),
+        cmd!("edit.cut", crate::i18n::undo_labels::Label::EditCut.english(), ["Home", "Clipboard"], Some("Cmd+X"), "{scope?: slides} → {text, html?}", has_doc, cut),
         cmd!(noundo "edit.copy", "Copy", ["Home", "Clipboard"], Some("Cmd+C"), "{scope?: slides} → {text, html?}", has_doc, copy),
         cmd!(
             "edit.paste",
-            "Paste",
+            crate::i18n::undo_labels::Label::EditPaste.english(),
             ["Home", "Clipboard"],
             Some("Cmd+V"),
             "{text?: plain text to paste, html?: rich text from another app, scope?: slides}",
@@ -31,16 +32,16 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "edit.pasteSpecial",
-            "Paste Special",
+            crate::i18n::undo_labels::Label::EditPasteSpecial.english(),
             ["Home", "Clipboard"],
             None,
             "{as: destinationTheme|keepSource|picture|text} — Use Destination Theme, Keep Source Formatting, Picture (PNG), Keep Text Only",
             has_doc,
             paste_special
         ),
-        cmd!("edit.pasteText", "Paste and Match Formatting", ["Edit"], Some("Cmd+Shift+V"), "{text?}", has_doc, paste_text),
-        cmd!("edit.duplicate", "Duplicate", ["Edit"], Some("Cmd+D"), "{ids?}", has_selection, duplicate),
-        cmd!("edit.delete", "Delete", ["Edit"], Some("Delete"), "{ids?, scope?: slides}", has_doc, delete),
+        cmd!("edit.pasteText", crate::i18n::undo_labels::Label::EditPasteText.english(), ["Edit"], Some("Cmd+Shift+V"), "{text?}", has_doc, paste_text),
+        cmd!("edit.duplicate", crate::i18n::Message::Duplicate.english(), ["Edit"], Some("Cmd+D"), "{ids?}", has_selection, duplicate),
+        cmd!("edit.delete", crate::i18n::undo_labels::Label::EditDelete.english(), ["Edit"], Some("Delete"), "{ids?, scope?: slides}", has_doc, delete),
         cmd!(noundo "edit.selectAll", "Select All", ["Edit"], Some("Cmd+A"), "{scope?: slides}", has_slide, select_all),
         cmd!(noundo "edit.deselect", "Deselect", [], Some("Escape"), "{}", has_doc, deselect),
         cmd!(noundo "edit.select", "Select Objects", [], None, "{ids: [id], add?: bool, toggle?: bool}", has_slide, select),
@@ -61,7 +62,7 @@ fn restore(s: &mut Session, redo: bool) -> Result<Value> {
     st.revision += 1;
     // The point type Edit Points remembered with the restored document: handle drags follow it.
     s.tool.vertex_kind = e.vertex_kind;
-    Ok(json!({"label": e.label}))
+    Ok(json!({"label": crate::i18n::history_label(&e.label)}))
 }
 
 fn undo(s: &mut Session, _p: &Value) -> Result<Value> {
@@ -413,7 +414,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
             let ids: Vec<ShapeId> = shapes.iter().map(|x| x.id).collect();
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.paste", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.paste", tr(Message::NoSlide)))?;
             list.extend(shapes);
             sel.shapes = ids.clone();
             sel.text = None;
@@ -436,12 +437,12 @@ fn paste_external_body(s: &mut Session, body: &TextBody) -> Result<Value> {
     let size = st.doc.slide_size;
     let rect = [size.width * 0.25, size.height * 0.4, size.width * 0.5, 40.0];
     let made = s.execute("insert.textBox", &json!({"rect": rect, "text": plain}))?;
-    let raw = made.get("id").and_then(Value::as_u64).ok_or_else(|| bad("edit.paste", "no text box"))?;
-    let id = u32::try_from(raw).map_err(|_| bad("edit.paste", "no text box"))?;
+    let raw = made.get("id").and_then(Value::as_u64).ok_or_else(|| bad("edit.paste", tr(Message::NoTextBox)))?;
+    let id = u32::try_from(raw).map_err(|_| bad("edit.paste", tr(Message::NoTextBox)))?;
     let body = body.clone();
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.paste", "no slide"))?;
-        let sh = lantern_deck_model::find_shape_mut(list, ShapeId(id)).ok_or_else(|| bad("edit.paste", "no text box"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.paste", tr(Message::NoSlide)))?;
+        let sh = lantern_deck_model::find_shape_mut(list, ShapeId(id)).ok_or_else(|| bad("edit.paste", tr(Message::NoTextBox)))?;
         if let Some(t) = sh.text.as_mut() {
             let (wrap, autofit) = (t.body.wrap, t.body.autofit);
             *t = body.clone();
@@ -482,7 +483,7 @@ fn paste_special(s: &mut Session, p: &Value) -> Result<Value> {
             r
         }
         "picture" => paste_picture(s),
-        other => Err(bad("edit.pasteSpecial", format!("unknown `as`: {other} (destinationTheme, keepSource, picture, text)"))),
+        other => Err(bad("edit.pasteSpecial", tr_format(Message::UnknownAsValueDestinationThemeKeepSourcePictureText, &[&other]))),
     }
 }
 
@@ -542,7 +543,7 @@ pub(crate) fn bake_theme(shapes: &mut [Shape], theme: &crate::SourceTheme) {
 fn paste_picture(s: &mut Session) -> Result<Value> {
     let mut clip = s.clipboard.clone();
     if clip.shapes.is_empty() {
-        return Err(bad("edit.pasteSpecial", "copy shapes first to paste them as a picture"));
+        return Err(bad("edit.pasteSpecial", tr(Message::CopyShapesFirstToPasteThemAsA)));
     }
     if let Some(theme) = &clip.source_theme {
         bake_theme(&mut clip.shapes, theme);
@@ -551,9 +552,9 @@ fn paste_picture(s: &mut Session) -> Result<Value> {
     let mut doc = (*st.doc).clone();
     let media = bring_media("edit.pasteSpecial", &mut doc, &clip.media)?;
     crate::media_refs::visit_mut::shapes(&mut clip.shapes, &mut remap_media(&media));
-    let mut slide = st.current_slide().cloned().ok_or_else(|| bad("edit.pasteSpecial", "no slide"))?;
+    let mut slide = st.current_slide().cloned().ok_or_else(|| bad("edit.pasteSpecial", tr(Message::NoSlide)))?;
     let xs: Vec<lantern_deck_geom::Xfrm> = clip.shapes.iter().filter_map(|x| x.xfrm).collect();
-    let b = super::arrange::union_bounds(&xs).ok_or_else(|| bad("edit.pasteSpecial", "nothing to draw"))?;
+    let b = super::arrange::union_bounds(&xs).ok_or_else(|| bad("edit.pasteSpecial", tr(Message::NothingToDraw)))?;
     let gx = lantern_deck_geom::Xfrm::new(b.x0, b.y0, b.width(), b.height());
     let gid = ShapeId(u32::MAX - 1);
     let one = if clip.shapes.len() == 1 {
@@ -565,7 +566,7 @@ fn paste_picture(s: &mut Session) -> Result<Value> {
     };
     slide.shapes = vec![one];
     const SCALE: f64 = 2.0;
-    let img = lantern_deck_render::render_shape(&doc, &slide, gid, SCALE).ok_or_else(|| bad("edit.pasteSpecial", "the shapes could not be drawn"))?;
+    let img = lantern_deck_render::render_shape(&doc, &slide, gid, SCALE).ok_or_else(|| bad("edit.pasteSpecial", tr(Message::TheShapesCouldNotBeDrawn)))?;
     // render_shape draws the bounds plus an 8 pt margin (room for shadows and outlines).
     let (w, h) = (img.width as f64 / SCALE, img.height as f64 / SCALE);
     let same_slide = clip.shapes.iter().any(|c| st.shape(c.id).is_some());
@@ -651,12 +652,12 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         let new_ids: Vec<ShapeId> = copies.iter().map(|c| c.id).collect();
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.duplicate", "no slide"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.duplicate", tr(Message::NoSlide)))?;
         let mut copies = copies.into_iter();
         shapes.extend(copies.by_ref().take(top));
         // A member's copy goes last among its group's children, as a top-level copy goes last on the slide.
         for (c, src) in copies.zip(sources.iter().skip(top)) {
-            lantern_deck_model::sibling_list_mut(shapes, *src).ok_or_else(|| bad("edit.duplicate", "no such shape"))?.push(c);
+            lantern_deck_model::sibling_list_mut(shapes, *src).ok_or_else(|| bad("edit.duplicate", tr(Message::NoSuchShape)))?.push(c);
         }
         sel.shapes = new_ids.clone();
         let made = (sel.slide, sel.target, sources.into_iter().zip(new_ids.iter().copied()).collect());
@@ -711,7 +712,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         return ok();
     }
     s.edit(|doc, sel| {
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.delete", "no slide"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("edit.delete", tr(Message::NoSlide)))?;
         let mut before = Vec::new();
         lantern_deck_model::walk(shapes, &mut |s, _| before.push(s.id));
         let n = remove_shapes(shapes, &ids);
@@ -766,7 +767,7 @@ fn select_all(s: &mut Session, p: &Value) -> Result<Value> {
     match p.get("scope") {
         None | Some(Value::Null) => {}
         Some(Value::String(v)) if v == "slides" => return select_all_slides(s),
-        Some(_) => return Err(bad("edit.selectAll", "scope must be \"slides\"")),
+        Some(_) => return Err(bad("edit.selectAll", tr(Message::ScopeMustBeSlides))),
     }
     if s.doc()?.selection.text.is_some() {
         return s.execute("text.selectAll", &json!({}));
@@ -783,7 +784,7 @@ fn select_all(s: &mut Session, p: &Value) -> Result<Value> {
 /// slide stays where it is (the canvas must not jump), so this is not `slide.selectSlides`.
 fn select_all_slides(s: &mut Session) -> Result<Value> {
     if s.doc()?.selection.target != crate::Target::Slides {
-        return Err(bad("edit.selectAll", "the slide list is not shown while editing a master"));
+        return Err(bad("edit.selectAll", tr(Message::TheSlideListIsNotShownWhileEditing)));
     }
     let ids: Vec<SlideId> = s.doc()?.doc.slides.iter().map(|x| x.id).collect();
     s.select(|_, sel| {

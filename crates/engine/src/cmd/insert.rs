@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Insert tab: shapes, text boxes, pictures, tables, charts, audio, video, WordArt, fields.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_color::SchemeSlot;
 use lantern_deck_geom::Xfrm;
 use lantern_deck_model::chart::ChartType;
@@ -34,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.insert",
-            "Shapes",
+            crate::i18n::undo_labels::Label::ShapeInsert.english(),
             ["Insert", "Illustrations"],
             None,
             "{preset: rect|roundRect|ellipse|triangle|rightArrow|star5|… (see shape.presets), rect: [x,y,w,h] pt, text?: string}",
@@ -43,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "insert.icon",
-            "Icons",
+            crate::i18n::undo_labels::Label::InsertIcon.english(),
             ["Insert", "Illustrations"],
             None,
             "{name: star|arrow-right|… (see insert.icons), rect?: [x,y,w,h]}",
@@ -52,10 +53,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(query "insert.icons", "Icon Gallery", [], None, "{} → [{name, label, category}]", always, list_icons),
         cmd!(query "shape.presets", "Shape Gallery", [], None, "{} → [{name, label, category}]", always, presets),
-        cmd!("insert.textBox", "Text Box", ["Insert", "Text"], None, "{rect?: [x,y,w,h], text?: string}", has_slide, text_box),
+        cmd!("insert.textBox", crate::i18n::undo_labels::Label::InsertTextBox.english(), ["Insert", "Text"], None, "{rect?: [x,y,w,h], text?: string}", has_slide, text_box),
         cmd!(
             "insert.picture",
-            "Picture from File…",
+            crate::i18n::undo_labels::Label::InsertPicture.english(),
             ["Insert", "Images", "Pictures"],
             None,
             "{path? | data: base64, name?, rect?: [x,y,w,h]}",
@@ -64,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "insert.photoAlbum",
-            "Photo Album…",
+            crate::i18n::undo_labels::Label::InsertPhotoAlbum.english(),
             ["Insert", "Images"],
             None,
             "{pictures?: [{path?|data: base64, name?, rot?: deg, brightness?: -1..1, contrast?: -1..1} | {text}], layout?: fit|1|2|4|1title|2title|4title, frame?: none|rect|rounded|simple, captions?: bool, grayscale?: bool, theme?: name} — omit pictures to open the dialog",
@@ -73,30 +74,30 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "insert.photoAlbumEdit",
-            "Edit Photo Album…",
+            crate::i18n::undo_labels::Label::InsertPhotoAlbumEdit.english(),
             ["Insert", "Images"],
             None,
             "{album?: id, pictures?: same as insert.photoAlbum, layout?, frame?, captions?, grayscale?, theme?} — omit pictures to reopen the dialog on the current album",
             has_doc,
             photo_album_edit
         ),
-        cmd!("insert.table", "Table…", ["Insert", "Tables"], None, "{rows, cols, rect?}", has_slide, table),
+        cmd!("insert.table", crate::i18n::undo_labels::Label::InsertTable.english(), ["Insert", "Tables"], None, "{rows, cols, rect?}", has_slide, table),
         cmd!(
             "insert.chart",
-            "Chart…",
+            crate::i18n::undo_labels::Label::InsertChart.english(),
             ["Insert", "Illustrations"],
             None,
             "{type?: column|bar|line|pie|doughnut|area|scatter|stackedColumn|…, rect?, categories?: [..], series?: [{name, values}]}",
             has_slide,
             chart
         ),
-        cmd!("insert.audio", "Audio from File…", ["Insert", "Media", "Audio"], None, "{path? | data: base64, name?, rect?}", has_slide, audio),
-        cmd!("insert.video", "Video from File…", ["Insert", "Media", "Video"], None, "{path? | data: base64, name?, rect?}", has_slide, video),
-        cmd!("insert.wordArt", "Decorative Text", ["Insert", "Text"], None, "{text?, style?: 0..}", has_slide, word_art),
-        cmd!("insert.slideNumber", "Slide Number", ["Insert", "Text"], None, "{}", has_slide, slide_number),
+        cmd!("insert.audio", crate::i18n::undo_labels::Label::InsertAudio.english(), ["Insert", "Media", "Audio"], None, "{path? | data: base64, name?, rect?}", has_slide, audio),
+        cmd!("insert.video", crate::i18n::undo_labels::Label::InsertVideo.english(), ["Insert", "Media", "Video"], None, "{path? | data: base64, name?, rect?}", has_slide, video),
+        cmd!("insert.wordArt", crate::i18n::undo_labels::Label::InsertWordArt.english(), ["Insert", "Text"], None, "{text?, style?: 0..}", has_slide, word_art),
+        cmd!("insert.slideNumber", crate::i18n::undo_labels::Label::InsertSlideNumber.english(), ["Insert", "Text"], None, "{}", has_slide, slide_number),
         cmd!(
             "insert.dateTime",
-            "Date & Time",
+            crate::i18n::undo_labels::Label::InsertDateTime.english(),
             ["Insert", "Text"],
             None,
             "{format?: datetime1..datetime13, update?: bool, language?: en-US|en-GB|fr-FR|ja-JP|sv-SE} — no keys opens the dialog; in the Handout or Notes Master view it fills the selected date placeholder (else the master's own) and answers where: \"master\"",
@@ -105,17 +106,17 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "insert.equation",
-            "Equation",
+            crate::i18n::undo_labels::Label::InsertEquation.english(),
             ["Insert", "Symbols"],
             Some("Alt+="),
             "{latex?: string, omml?: string, rect?: [x,y,w,h]} — omit latex/omml to open the dialog",
             has_slide,
             equation
         ),
-        cmd!("insert.symbol", "Symbol", ["Insert", "Symbols"], None, "{text: character(s)}", has_slide, symbol),
+        cmd!("insert.symbol", crate::i18n::undo_labels::Label::InsertSymbol.english(), ["Insert", "Symbols"], None, "{text: character(s)}", has_slide, symbol),
         cmd!(
             "shape.action",
-            "Action Settings",
+            crate::i18n::undo_labels::Label::ShapeAction.english(),
             ["Insert", "Links"],
             None,
             "{on?: click|hover, action: none|next|previous|first|last|lastViewed|endShow|playMedia|slide|url|customShow|program, slide?: index, url?, show?: custom show name, path?, highlight?: bool, tooltip?, ids?}",
@@ -124,17 +125,17 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "insert.hyperlink",
-            "Link",
+            crate::i18n::undo_labels::Label::InsertHyperlink.english(),
             ["Insert", "Links"],
             Some("Cmd+K"),
             "{url? | slide?: index, tooltip?, text?: shown when nothing is selected, highlightClick?, ids?}",
             has_text_or_shapes,
             hyperlink
         ),
-        cmd!("chart.type", "Change Chart Type", ["Chart Design", "Type"], None, "{type, id?}", has_selection, chart_type_cmd),
+        cmd!("chart.type", crate::i18n::undo_labels::Label::ChartType.english(), ["Chart Design", "Type"], None, "{type, id?}", has_selection, chart_type_cmd),
         cmd!(
             "chart.data",
-            "Edit Data",
+            crate::i18n::undo_labels::Label::ChartData.english(),
             ["Chart Design", "Data"],
             None,
             "{categories?: [..], levels?: [[..]] (outer category levels, innermost first), series?: [{name, values, secondaryAxis?, kind?}], id?}",
@@ -143,7 +144,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "chart.options",
-            "Chart Elements",
+            crate::i18n::undo_labels::Label::ChartOptions.english(),
             ["Chart Design", "Chart Layouts"],
             None,
             "{title?: string|null, legend?: b|t|l|r|null, dataLabels?: bool, gridlines?: bool, palette?, binCount?: n|null, binSize?: n|null, subtotals?: [point index], quartiles?: exclusive|inclusive, upDownBars?: bool, textColor?: #RRGGBB|accent1..6|tx1…|null, y2Min?: f64|null, y2Max?: f64|null, y2Major?: f64|null, y2Format?: string|null, y2Hidden?: bool, id?}",
@@ -152,7 +153,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "insert.smartArt",
-            "Diagram",
+            crate::i18n::undo_labels::Label::InsertSmartArt.english(),
             ["Insert", "Illustrations"],
             None,
             "{kind: list|process|cycle|hierarchy|pyramid|matrix, items?: [text] (leading tabs = sub-points), nodes?: [{text, level}]} → {id}",
@@ -161,7 +162,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "insert.actionButton",
-            "Action Buttons",
+            crate::i18n::undo_labels::Label::InsertActionButton.english(),
             ["Insert", "Illustrations"],
             None,
             "{kind: back|forward|beginning|end|home|information|return|movie|document|sound|help|custom, rect?}",
@@ -212,7 +213,7 @@ pub(crate) fn add_shape(s: &mut Session, cmd: &str, mut shape: Shape, select: bo
             shape.name = first_free_name(&base, &taken, count);
         }
         let id = shape.id;
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("insert", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("insert", tr(Message::NoSlide)))?;
         list.push(shape);
         if select {
             sel.shapes = vec![id];
@@ -224,7 +225,7 @@ pub(crate) fn add_shape(s: &mut Session, cmd: &str, mut shape: Shape, select: bo
 
 fn insert_shape(s: &mut Session, p: &Value) -> Result<Value> {
     let preset = str_param(p, "preset").unwrap_or("rect");
-    let info = lantern_deck_geom::preset::info(preset).ok_or_else(|| bad("shape.insert", format!("unknown preset `{preset}`")))?;
+    let info = lantern_deck_geom::preset::info(preset).ok_or_else(|| bad("shape.insert", tr_format(Message::UnknownPresetValue, &[&preset])))?;
     let line_like = lantern_deck_geom::preset::is_line_like(preset);
     let rect = rect_param(p, "rect").unwrap_or_else(|| default_rect(s, 72.0, if line_like { 0.0 } else { 72.0 }));
     let adj: Vec<f64> = p.get("adj").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
@@ -278,12 +279,12 @@ fn list_icons(_s: &mut Session, _p: &Value) -> Result<Value> {
 
 /// A Lucide stroke icon: custom geometry, no fill, round line scaled from the 24-unit design.
 fn insert_icon(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = str_param(p, "name").ok_or_else(|| bad("insert.icon", "missing `name`"))?;
-    let icon = crate::icons::find(name).ok_or_else(|| bad("insert.icon", format!("unknown icon `{name}`")))?;
-    let d = crate::icons::path_data(icon.name).ok_or_else(|| bad("insert.icon", format!("could not build icon `{}`", icon.name)))?;
+    let name = str_param(p, "name").ok_or_else(|| bad("insert.icon", tr(Message::MissingName)))?;
+    let icon = crate::icons::find(name).ok_or_else(|| bad("insert.icon", tr_format(Message::UnknownIconValue, &[&name])))?;
+    let d = crate::icons::path_data(icon.name).ok_or_else(|| bad("insert.icon", tr_format(Message::CouldNotBuildIconValue, &[&icon.name])))?;
     let rect = rect_param(p, "rect").unwrap_or_else(|| default_rect(s, 72.0, 72.0));
     if rect.w < 1.0 || rect.h < 1.0 {
-        return Err(bad("insert.icon", "rect needs a positive width and height"));
+        return Err(bad("insert.icon", tr(Message::RectNeedsAPositiveWidthAndHeight)));
     }
     let shape = Shape {
         name: icon.label.to_string(),

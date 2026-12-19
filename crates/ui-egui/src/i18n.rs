@@ -79,17 +79,26 @@ thread_local! {
 
 /// Bind catalog lookups to the current UI pass. Restore the caller's language even on early
 /// returns, so another app or a test on the same thread starts with its own language.
-pub(crate) struct LanguageScope(Language);
+pub(crate) struct LanguageScope {
+    previous: Language,
+    _engine: lantern_deck_engine::i18n::LanguageScope,
+}
 
 impl LanguageScope {
     pub(crate) fn enter(language: Language) -> Self {
-        Self(ACTIVE.replace(language))
+        use lantern_deck_engine::i18n::{Language as EngineLanguage, LanguageScope as EngineScope};
+
+        let engine_language = match language {
+            Language::English => EngineLanguage::English,
+            Language::Ukrainian => EngineLanguage::Ukrainian,
+        };
+        Self { previous: ACTIVE.replace(language), _engine: EngineScope::enter(engine_language) }
     }
 }
 
 impl Drop for LanguageScope {
     fn drop(&mut self) {
-        ACTIVE.set(self.0);
+        ACTIVE.set(self.previous);
     }
 }
 
@@ -117,8 +126,44 @@ pub(crate) fn tr_format(message: Message, values: &[&dyn Display]) -> String {
     text
 }
 
+/// Localized names for host-provided file pickers. The host retains the extension lists.
+#[derive(Clone, Copy)]
+pub enum FileDialogFilter {
+    Pictures,
+    Audio,
+    Video,
+    ThemesAndPresentations,
+    ThemeFiles,
+    Presentations,
+    LanternDeck,
+    OpenXml,
+    Binary,
+    Outline,
+    OpenDocument,
+}
+
+impl FileDialogFilter {
+    pub fn label(self) -> &'static str {
+        tr(match self {
+            Self::Pictures => Message::Pictures,
+            Self::Audio => Message::Audio,
+            Self::Video => Message::Video,
+            Self::ThemesAndPresentations => Message::FilterThemesAndPresentations,
+            Self::ThemeFiles => Message::FilterThemeFiles,
+            Self::Presentations => Message::Presentations,
+            Self::LanternDeck => Message::FilterLanternDeck,
+            Self::OpenXml => Message::FilterOpenXml,
+            Self::Binary => Message::FilterBinary,
+            Self::Outline => Message::Outline,
+            Self::OpenDocument => Message::ExportOdp,
+        })
+    }
+}
+
 pub(crate) fn command_label(id: &str, english: &'static str) -> &'static str {
     match id {
+        "edit.undo" => tr(Message::Undo),
+        "edit.redo" => tr(Message::Redo),
         "show.monitor" => tr(Message::ShowMonitor),
         "show.swapDisplays" => tr(Message::SwapDisplays),
         _ => english,
@@ -127,9 +172,10 @@ pub(crate) fn command_label(id: &str, english: &'static str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{Language, LanguagePreference, LanguageScope, Message, tr, tr_format};
+    use super::{FileDialogFilter, Language, LanguagePreference, LanguageScope, Message, tr, tr_format};
     use crate::{Services, SlideApp};
     use lantern_deck_engine::Session;
+    use serde_json::json;
 
     #[test]
     fn switching_language_changes_tr_and_missing_key_falls_back_to_english() {
@@ -154,6 +200,33 @@ mod tests {
         assert_eq!(LanguagePreference::English.resolve(system), Language::English);
         assert_eq!(Language::detect(["en-GB", "uk-UA"]), Language::English);
         assert_eq!(Language::detect(["fr-FR", "C.UTF-8"]), Language::English);
+    }
+
+    #[test]
+    fn native_file_filters_follow_the_active_language() {
+        assert_eq!(FileDialogFilter::Presentations.label(), "Presentations");
+        assert_eq!(FileDialogFilter::OpenXml.label(), "Open XML presentations");
+        {
+            let _language = LanguageScope::enter(Language::Ukrainian);
+            assert_eq!(FileDialogFilter::Presentations.label(), "Презентації");
+            assert_eq!(FileDialogFilter::OpenXml.label(), "Презентації Open XML");
+            assert_eq!(FileDialogFilter::LanternDeck.label(), "Lantern Deck");
+        }
+        assert_eq!(FileDialogFilter::OpenXml.label(), "Open XML presentations");
+    }
+
+    #[test]
+    fn engine_errors_and_undo_results_follow_the_app_language() {
+        let mut app = SlideApp::new(Session::with_new(), Services::default());
+        app.run("slide.new", json!({})).unwrap();
+        app.ui.interface_language = LanguagePreference::Ukrainian;
+
+        let error = app.run("slide.go", json!({"index": 999})).unwrap_err();
+        assert_eq!(error, "неприпустимі параметри команди `slide.go`: немає слайда 999");
+        assert_eq!(app.run("edit.undo", json!({})).unwrap()["label"], "Новий слайд");
+
+        app.ui.interface_language = LanguagePreference::English;
+        assert_eq!(app.run("edit.redo", json!({})).unwrap()["label"], "New Slide");
     }
 
     #[test]

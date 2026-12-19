@@ -6,6 +6,7 @@ use lantern_deck_engine::Mods;
 use serde_json::json;
 
 use crate::SlideApp;
+use crate::i18n::{Message, tr};
 use crate::theme::{self, Tokens};
 
 /// Shortcuts the UI handles itself (views, show, zoom, palette, file dialogs). True when consumed.
@@ -109,7 +110,7 @@ fn palette_items(session: &lantern_deck_engine::Session, q: &str) -> Vec<(String
         .into_iter()
         // Commands that need a path or other value fail when the palette runs them with `{}`.
         .filter(|c| c.enabled && !crate::UI_COMMANDS.iter().any(|u| u.1 == c.label) && !lantern_deck_engine::cmd::needs_arguments(c.params))
-        .map(|c| (c.id.to_string(), c.label.to_string(), c.shortcut))
+        .map(|c| (c.id.to_string(), crate::i18n::command_label(c.id, c.label).to_string(), c.shortcut))
         .chain(
             crate::UI_COMMANDS
                 .iter()
@@ -134,7 +135,7 @@ pub fn palette(app: &mut SlideApp, ctx: &egui::Context) {
         .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 90.0))
         .fixed_size(egui::vec2(520.0, 380.0))
         .show(ctx, |ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut query).hint_text("Search commands…").desired_width(f32::INFINITY).font(theme::font(15.0)));
+            let r = ui.add(egui::TextEdit::singleline(&mut query).hint_text(tr(Message::SearchCommands)).desired_width(f32::INFINITY).font(theme::font(15.0)));
             r.request_focus();
             let q = query.to_lowercase();
             let items = palette_items(&app.session, &q);
@@ -201,8 +202,8 @@ pub fn menu_tree() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
         (
             "Edit",
             vec![
-                ("Undo", "edit.undo"),
-                ("Redo", "edit.redo"),
+                (tr(Message::Undo), "edit.undo"),
+                (tr(Message::Redo), "edit.redo"),
                 ("-", ""),
                 ("Cut", "edit.cut"),
                 ("Copy", "edit.copy"),

@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     Arc, NO_ID_SPACE, PhType, Result, Run, RunKind, Session, Shape, ShapeId, Size, TextBody, Value, bad, bool_or, bool_param, defaults, f64_param,
     json, ok, str_param,
@@ -26,19 +27,19 @@ pub(super) fn slide_size(s: &mut Session, p: &Value) -> Result<Value> {
     let size = if let Some(pre) = str_param(p, "preset") {
         let k = pre.to_ascii_lowercase();
         let found = defaults::SLIDE_SIZES.iter().find(|(l, _, _)| l.to_ascii_lowercase().starts_with(&k) || l.to_ascii_lowercase().contains(&k));
-        let (_, w, h) = found.ok_or_else(|| bad("design.slideSize", format!("unknown preset `{pre}`")))?;
+        let (_, w, h) = found.ok_or_else(|| bad("design.slideSize", tr_format(Message::UnknownPresetValue, &[&pre])))?;
         Size::new(*w, *h)
     } else {
         Size::new(
-            f64_param(p, "w").ok_or_else(|| bad("design.slideSize", "missing `w`"))?.clamp(72.0, 4032.0),
-            f64_param(p, "h").ok_or_else(|| bad("design.slideSize", "missing `h`"))?.clamp(72.0, 4032.0),
+            f64_param(p, "w").ok_or_else(|| bad("design.slideSize", tr(Message::MissingW)))?.clamp(72.0, 4032.0),
+            f64_param(p, "h").ok_or_else(|| bad("design.slideSize", tr(Message::MissingH)))?.clamp(72.0, 4032.0),
         )
     };
     let size = match str_param(p, "orientation") {
         Some("portrait") if size.width > size.height => Size::new(size.height, size.width),
         Some("landscape") if size.height > size.width => Size::new(size.height, size.width),
         Some("portrait" | "landscape") | None => size,
-        Some(o) => return Err(bad("design.slideSize", format!("unknown orientation `{o}`"))),
+        Some(o) => return Err(bad("design.slideSize", tr_format(Message::UnknownOrientationValue, &[&o]))),
     };
     let mode = str_param(p, "scale").unwrap_or("ensureFit").to_string();
     s.edit(|doc, _| {
@@ -86,7 +87,7 @@ pub(super) fn header_footer(s: &mut Session, p: &Value) -> Result<Value> {
             // Refused rather than ignored: a format that renders nothing would leave the
             // placeholder showing its saved text for ever.
             if !lantern_deck_text::datetime::DATE_KINDS.contains(&v) {
-                return Err(bad("design.headerFooter", "dateFormat: one of datetime1…datetime13"));
+                return Err(bad("design.headerFooter", tr(Message::DateFormatOneOfDatetime1Datetime13)));
             }
             hf.date_format = v.into();
         }

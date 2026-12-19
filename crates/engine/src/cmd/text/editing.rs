@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::autocorrect::autocorrect;
 use super::layout::{ctx_for, pos_param};
 use super::{
@@ -18,15 +19,15 @@ pub(super) fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let id = match id_param(p, "id", "text.edit")? {
         Some(i) => i,
-        None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("text.edit", "select a shape with text"))?,
+        None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("text.edit", tr(Message::SelectAShapeWithText)))?,
     };
     let sh = shape_of(s, id)?;
     let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
     let body = match (&sh.kind, cell) {
-        (ShapeKind::Table(t), Some((r, c))) => t.cell(r, c).map(|x| x.text.clone()).ok_or_else(|| bad("text.edit", "no such cell"))?,
-        (ShapeKind::Table(_), None) => return Err(bad("text.edit", "say which `cell` of the table")),
+        (ShapeKind::Table(t), Some((r, c))) => t.cell(r, c).map(|x| x.text.clone()).ok_or_else(|| bad("text.edit", tr(Message::NoSuchCell)))?,
+        (ShapeKind::Table(_), None) => return Err(bad("text.edit", tr(Message::SayWhichCellOfTheTable))),
         (ShapeKind::Shape | ShapeKind::Connector { .. }, _) => sh.text.clone().unwrap_or_default(),
-        _ => return Err(bad("text.edit", "this object doesn't hold text")),
+        _ => return Err(bad("text.edit", tr(Message::ThisObjectDoesntHoldText))),
     };
     let at = pos_param(p, "at").unwrap_or_else(|| ed::end(&body));
     // A shape without a text body gets one on first edit.

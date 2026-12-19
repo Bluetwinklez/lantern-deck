@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Bounded presenter-window messages. The audience owns the show; the remote window
 //! receives previews and sends input, never a second independently advancing show.
+use crate::i18n::{Message, tr, tr_format};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_PREVIEW_SIDE: usize = 640;
@@ -208,13 +209,13 @@ impl View {
         let key = |name: &str| Command::Key { name: name.into(), command: false, shift: false, alt: false, ctrl: false };
         ui.horizontal_wrapped(|ui| {
             ui.heading(&snapshot.elapsed);
-            ui.label(format!("Slide {} of {}", snapshot.slide.saturating_add(1), snapshot.total));
+            ui.label(tr_format(Message::SlideOf, &[&snapshot.slide.saturating_add(1), &snapshot.total]));
             for (label, name) in [("◀ Previous", "ArrowLeft"), ("Next ▶", "ArrowRight")] {
                 if ui.button(label).clicked() {
                     commands.push(key(name));
                 }
             }
-            if ui.button("End Show").clicked() {
+            if ui.button(tr(Message::EndShow)).clicked() {
                 commands.push(Command::End);
             }
         });
@@ -241,7 +242,7 @@ impl View {
         ui.columns(2, |columns| {
             let left = &mut columns[0];
             if snapshot.ended {
-                left.heading("End of slide show");
+                left.heading(tr(Message::EndOfSlideShow));
             } else if let Some(texture) = &self.current {
                 let response = left.add(
                     egui::Image::new(texture)
@@ -263,10 +264,10 @@ impl View {
                 }
             }
             if snapshot.zoom_armed {
-                left.label("Click the preview to zoom.");
+                left.label(tr(Message::ClickThePreviewToZoom));
             }
             let right = &mut columns[1];
-            right.label("Next");
+            right.label(tr(Message::Next));
             if let Some(texture) = &self.next {
                 right.add(egui::Image::new(texture).fit_to_exact_size(fit_preview(
                     texture.size_vec2(),
@@ -274,10 +275,10 @@ impl View {
                     right.available_height() * 0.45,
                 )));
             } else {
-                right.label("End of slide show");
+                right.label(tr(Message::EndOfSlideShow));
             }
             right.horizontal(|ui| {
-                ui.label("Notes");
+                ui.label(tr(Message::Notes));
                 if ui.button("A−").clicked() {
                     commands.push(key(egui::Key::OpenBracket.name()));
                 }
@@ -306,10 +307,10 @@ impl View {
                 .map(|(i, p)| p.image().map(|image| ui.ctx().load_texture(format!("remote-grid-{i}"), image, egui::TextureOptions::LINEAR)))
                 .collect();
         }
-        ui.heading("All slides");
-        ui.label("Choose a slide to show it, or press G to return.");
+        ui.heading(tr(Message::AllSlides));
+        ui.label(tr(Message::ChooseASlideToShowItOrPress));
         if snapshot.total > crate::show::GRID_CAP {
-            ui.label(format!("First {} slides", crate::show::GRID_CAP));
+            ui.label(tr_format(Message::FirstSlides, &[&crate::show::GRID_CAP]));
         }
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {

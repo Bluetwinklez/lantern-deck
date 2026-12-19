@@ -4,6 +4,7 @@
 //! Each deck is a few slides of our own text on one of our themes. Nothing here is copied from
 //! another product's templates.
 
+use crate::i18n::{Message, tr_format};
 use std::sync::Arc;
 
 use lantern_deck_geom::Size;
@@ -206,17 +207,17 @@ fn text_with_levels(text: &str) -> TextBody {
 pub fn build(name: &str, size: Size) -> Result<Presentation> {
     let starter = find(name).ok_or_else(|| {
         let names = starters().iter().map(|t| t.name).collect::<Vec<_>>().join(", ");
-        bad("file.new", format!("no template `{name}`; use {names}"))
+        bad("file.new", tr_format(Message::NoTemplateValueUseValue, &[&name, &names]))
     })?;
     let theme = lantern_deck_model::theme::builtin_themes()
         .into_iter()
         .find(|t| t.name.eq_ignore_ascii_case(starter.theme))
-        .ok_or_else(|| bad("file.new", format!("template `{}` names a missing theme `{}`", starter.name, starter.theme)))?;
+        .ok_or_else(|| bad("file.new", tr_format(Message::TemplateValueNamesAMissingThemeValue, &[&starter.name, &starter.theme])))?;
     let mut doc = defaults::blank_presentation(size, theme, false);
     for seed in starter.slides {
         let key = Value::String(seed.layout.to_string());
         let layout = find_layout(&doc, &key, 0)
-            .ok_or_else(|| bad("file.new", format!("template `{}` uses an unknown layout `{}`", starter.name, seed.layout)))?;
+            .ok_or_else(|| bad("file.new", tr_format(Message::TemplateValueUsesAnUnknownLayoutValue, &[&starter.name, &seed.layout])))?;
         let mut slide = defaults::new_slide(&mut doc, layout).ok_or_else(|| bad("file.new", crate::cmd::NO_ID_SPACE))?;
         if !seed.title.is_empty()
             && let Some(sh) = slide.shapes.iter_mut().find(|sh| sh.ph_type().is_some_and(|k| k.is_title()))
@@ -231,7 +232,7 @@ pub fn build(name: &str, size: Size) -> Result<Presentation> {
             }
         }
         if bodies.next().is_some() {
-            return Err(bad("file.new", format!("template `{}` has more text than the `{}` layout holds", starter.name, seed.layout)));
+            return Err(bad("file.new", tr_format(Message::TemplateValueHasMoreTextThanTheValue, &[&starter.name, &seed.layout])));
         }
         if !seed.notes.is_empty() {
             slide.notes = text_with_levels(seed.notes);

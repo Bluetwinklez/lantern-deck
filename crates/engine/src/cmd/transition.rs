@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Transitions tab.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::sync::Arc;
 
 use lantern_deck_model::Transition;
@@ -14,17 +15,17 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "transition.set",
-            "Transition",
+            crate::i18n::undo_labels::Label::TransitionSet.english(),
             ["Transitions", "Transition to This Slide"],
             None,
             "{kind: none|morph|fade|push|wipe|split|reveal|cut|randomBar|shape|uncover|cover|flash|… (transition.list), option?, duration?: ms, index?}",
             has_slide,
             set
         ),
-        cmd!("transition.options", "Effect Options", ["Transitions", "Transition to This Slide"], None, "{option, index?}", has_slide, options),
+        cmd!("transition.options", crate::i18n::undo_labels::Label::AnimationOptions.english(), ["Transitions", "Transition to This Slide"], None, "{option, index?}", has_slide, options),
         cmd!(
             "transition.timing",
-            "Timing",
+            crate::i18n::undo_labels::Label::AnimationTiming.english(),
             ["Transitions", "Timing"],
             None,
             "{duration?: ms, onClick?: bool, after?: ms | null, index?}",
@@ -33,14 +34,14 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "transition.sound",
-            "Sound",
+            crate::i18n::undo_labels::Label::TransitionSound.english(),
             ["Transitions", "Timing"],
             None,
             "{builtin?: chime|click|camera|whoosh|drumRoll|laser | path? | data: base64, name?, none?: true (No Sound), stopPrevious?: true, loop?: bool (Loop Until Next Sound), index?} — the sound plays as the slide comes in",
             has_slide,
             sound
         ),
-        cmd!("transition.applyAll", "Apply To All", ["Transitions", "Timing"], None, "{}", has_slide, apply_all),
+        cmd!("transition.applyAll", crate::i18n::undo_labels::Label::TransitionApplyAll.english(), ["Transitions", "Timing"], None, "{}", has_slide, apply_all),
         cmd!(query "transition.list", "Transition Gallery", [], None, "{} → [{id, label, category, duration, options}]", always, list),
     ]
 }
@@ -55,9 +56,9 @@ fn slide_indices(s: &Session, p: &Value, cmd: &str) -> Result<Vec<usize>> {
 }
 
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
-    let kind = str_param(p, "kind").ok_or_else(|| bad("transition.set", "missing `kind`"))?;
+    let kind = str_param(p, "kind").ok_or_else(|| bad("transition.set", tr(Message::MissingKind)))?;
     let info =
-        TRANSITIONS.iter().find(|t| t.0.eq_ignore_ascii_case(kind)).ok_or_else(|| bad("transition.set", format!("unknown transition `{kind}`")))?;
+        TRANSITIONS.iter().find(|t| t.0.eq_ignore_ascii_case(kind)).ok_or_else(|| bad("transition.set", tr_format(Message::UnknownTransitionValue, &[&kind])))?;
     let option = str_param(p, "option").map(String::from).or_else(|| info.4.first().map(|o| o.to_string())).unwrap_or_default();
     let duration = p.get("duration").and_then(Value::as_u64).map(|v| v.min(59_000) as u32);
     let list = slide_indices(s, p, "transition.set")?;
@@ -83,7 +84,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn options(s: &mut Session, p: &Value) -> Result<Value> {
-    let option = str_param(p, "option").ok_or_else(|| bad("transition.options", "missing `option`"))?.to_string();
+    let option = str_param(p, "option").ok_or_else(|| bad("transition.options", tr(Message::MissingOption)))?.to_string();
     let list = slide_indices(s, p, "transition.options")?;
     s.edit(|doc, _| {
         for i in list {
@@ -159,7 +160,7 @@ fn sound(s: &mut Session, p: &Value) -> Result<Value> {
     let wants_file = p.get("path").is_some() || p.get("data").is_some() || p.get("builtin").is_some();
     if !wants_file {
         // Only Loop Until Next Sound changes.
-        let Some(l) = looping else { return Err(bad("transition.sound", "give `path`, `data`, `builtin`, `none`, `stopPrevious` or `loop`")) };
+        let Some(l) = looping else { return Err(bad("transition.sound", tr(Message::GivePathDataBuiltinNoneStopPreviousOrLoop))) };
         edit_all(s, &|t| t.sound_loop = l && t.sound.is_some())?;
         return Ok(json!({"loop": l}));
     }
@@ -167,9 +168,9 @@ fn sound(s: &mut Session, p: &Value) -> Result<Value> {
         Some(id) => {
             let (id, label) = crate::sounds::BUILTIN.iter().find(|b| b.0.eq_ignore_ascii_case(id)).ok_or_else(|| {
                 let ids: Vec<&str> = crate::sounds::BUILTIN.iter().map(|b| b.0).collect();
-                bad("transition.sound", format!("unknown built-in sound `{id}` (one of {})", ids.join(", ")))
+                bad("transition.sound", tr_format(Message::UnknownBuiltInSoundValueOneOfValue, &[&id, &ids.join(", ")]))
             })?;
-            let bytes = crate::sounds::builtin(id).ok_or_else(|| bad("transition.sound", "built-in sound failed"))?;
+            let bytes = crate::sounds::builtin(id).ok_or_else(|| bad("transition.sound", tr(Message::BuiltInSoundFailed)))?;
             (format!("{label}.wav"), bytes)
         }
         None => super::insert::media_bytes(p, "transition.sound")?,
@@ -179,7 +180,7 @@ fn sound(s: &mut Session, p: &Value) -> Result<Value> {
     let audible = lantern_deck_media::probe(&bytes).is_ok_and(|i| i.audio.is_some());
     let bytes = Arc::try_unwrap(bytes).unwrap_or_else(|a| (*a).clone());
     if !audible && !ct.starts_with("audio/") {
-        return Err(bad("transition.sound", format!("{name} is not a sound file ({ct})")));
+        return Err(bad("transition.sound", tr_format(Message::ValueIsNotASoundFileValue, &[&name, &ct])));
     }
     let lp = looping.unwrap_or(false);
     let media = s.edit(|doc, _| {

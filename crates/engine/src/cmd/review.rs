@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Review tab: comments, spelling, accessibility; Slide Show requests.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::sync::Arc;
 
 use lantern_deck_model::Comment;
@@ -13,10 +14,10 @@ use crate::{Result, Session, Target, UiRequest};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("comment.add", "New Comment", ["Review", "Comments"], Some("Cmd+Alt+M"), "{text, x?, y?, id?: shape}", has_slide, add),
-        cmd!("comment.reply", "Reply", ["Comments"], None, "{index, text}", has_slide, reply),
-        cmd!("comment.delete", "Delete Comment", ["Review", "Comments"], None, "{index? | all?: bool}", has_slide, delete),
-        cmd!("comment.resolve", "Resolve Thread", ["Comments"], None, "{index, resolved?: bool}", has_slide, resolve),
+        cmd!("comment.add", crate::i18n::undo_labels::Label::CommentAdd.english(), ["Review", "Comments"], Some("Cmd+Alt+M"), "{text, x?, y?, id?: shape}", has_slide, add),
+        cmd!("comment.reply", crate::i18n::undo_labels::Label::CommentReply.english(), ["Comments"], None, "{index, text}", has_slide, reply),
+        cmd!("comment.delete", crate::i18n::undo_labels::Label::CommentDelete.english(), ["Review", "Comments"], None, "{index? | all?: bool}", has_slide, delete),
+        cmd!("comment.resolve", crate::i18n::undo_labels::Label::CommentResolve.english(), ["Comments"], None, "{index, resolved?: bool}", has_slide, resolve),
         cmd!(query "comment.list", "Comments", [], None, "{slide?} → comments", has_slide, list),
         cmd!(
             noundo "comment.next",
@@ -40,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "review.spelling", "Spelling", ["Review", "Proofing"], Some("F7"), "{lang?, ignore?:[word]} → [{slide, shape?, row?, col?, notes?, para, start, end, word, lang, suggestions}] (shapes, table cells and notes; repeated words as {repeated, deleteFrom}; runs marked noProof skipped; each run in its own language, lang? for runs without one; Hunspell dictionaries installed on the system, else a built-in list of common misspellings)", has_doc, spelling),
         cmd!(
             "review.spellingChange",
-            "Change Spelling",
+            crate::i18n::undo_labels::Label::ReviewSpellingChange.english(),
             ["Review", "Proofing"],
             None,
             "{shape, word, to, all?, para?, start?, row?, col?} → {changed} (replace the whole word in that shape's text, the one at para/start, or in every shape with all)",
@@ -52,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "review.thesaurus", "Thesaurus", ["Review", "Proofing"], None, "{word? (default: the selected word, or the word at the caret)} → {word, senses: [{word, synonyms}]}", has_doc, thesaurus),
         cmd!(
             "review.replaceWord",
-            "Insert Synonym",
+            crate::i18n::undo_labels::Label::ReviewReplaceWord.english(),
             [],
             None,
             "{with}: replace the selected word (or the word at the caret) while editing text",
@@ -63,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "review.revisions", "Revisions", [], None, "{} → {name, changes: [{kind: inserted|deleted|changed, slide (0-based), number (editor's), onlyIn?: deck|file, revised, details}]}; `onlyIn: deck` = only in the open deck, `file` = only in the compared file; accepting takes the file's side", has_doc, revisions),
         cmd!(
             "review.accept",
-            "Accept Revision",
+            crate::i18n::undo_labels::Label::ReviewAccept.english(),
             ["Review", "Compare"],
             None,
             "{index} | {all: true} — accept the compared file's side of a change (or all): what is only in the file is added, what is only in the open deck is deleted (all: true leaves the deck's last remaining slide in place), a changed slide becomes the file's",
@@ -87,7 +88,7 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         cmd!(
             "show.setup",
-            "Set Up Slide Show…",
+            crate::i18n::undo_labels::Label::ShowSetup.english(),
             ["Slide Show", "Set Up"],
             None,
             "{type?: speaker|browsed|kiosk, loop?: bool, noNarration?, noAnimation?, useTimings?, showMediaControls?, from?, to?, custom?: name}",
@@ -96,7 +97,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "show.customShow",
-            "Custom Slide Show",
+            crate::i18n::undo_labels::Label::ShowCustomShow.english(),
             ["Slide Show", "Start Slide Show"],
             None,
             "{name, slides: [index]} | {name, delete: true}",
@@ -130,12 +131,12 @@ fn now() -> String {
 }
 
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
-    let text = str_param(p, "text").ok_or_else(|| bad("comment.add", "missing `text`"))?.to_string();
+    let text = str_param(p, "text").ok_or_else(|| bad("comment.add", tr(Message::MissingText)))?.to_string();
     let author = s.prefs.author.clone();
     let shape = id_param(p, "id", "comment.add")?.or_else(|| s.active().and_then(|d| d.selection.shapes.first().copied()));
     let (x, y) = (f64_or(p, "x", 10.0), f64_or(p, "y", 10.0));
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.add", "no slide"))?);
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.add", tr(Message::NoSlide)))?);
         let initials: String = author.split_whitespace().filter_map(|w| w.chars().next()).collect();
         sl.comments.push(Comment { author: author.clone(), initials, text, date: now(), x, y, resolved: false, replies: vec![], shape });
         Ok(json!({"index": sl.comments.len() - 1}))
@@ -143,12 +144,12 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn reply(s: &mut Session, p: &Value) -> Result<Value> {
-    let i = usize_param(p, "index").ok_or_else(|| bad("comment.reply", "missing `index`"))?;
+    let i = usize_param(p, "index").ok_or_else(|| bad("comment.reply", tr(Message::MissingIndex)))?;
     let text = str_param(p, "text").unwrap_or("").to_string();
     let author = s.prefs.author.clone();
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.reply", "no slide"))?);
-        let c = sl.comments.get_mut(i).ok_or_else(|| bad("comment.reply", "no such comment"))?;
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.reply", tr(Message::NoSlide)))?);
+        let c = sl.comments.get_mut(i).ok_or_else(|| bad("comment.reply", tr(Message::NoSuchComment)))?;
         c.replies.push(Comment { author, text, date: now(), ..Default::default() });
         Ok(())
     })?;
@@ -162,7 +163,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => Some(
             v.as_u64()
                 .and_then(|v| usize::try_from(v).ok())
-                .ok_or_else(|| bad("comment.delete", format!("`index` is not a valid comment index: {v}")))?,
+                .ok_or_else(|| bad("comment.delete", tr_format(Message::IndexIsNotAValidCommentIndexValue, &[&v])))?,
         ),
     };
     s.edit(|doc, sel| {
@@ -172,13 +173,13 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
             }
             return Ok(());
         }
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.delete", "no slide"))?);
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.delete", tr(Message::NoSlide)))?);
         match i {
             Some(i) if i < sl.comments.len() => {
                 sl.comments.remove(i);
             }
             None => sl.comments.clear(),
-            _ => return Err(bad("comment.delete", "no such comment")),
+            _ => return Err(bad("comment.delete", tr(Message::NoSuchComment))),
         }
         Ok(())
     })?;
@@ -186,11 +187,11 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
-    let i = usize_param(p, "index").ok_or_else(|| bad("comment.resolve", "missing `index`"))?;
+    let i = usize_param(p, "index").ok_or_else(|| bad("comment.resolve", tr(Message::MissingIndex)))?;
     let v = bool_or(p, "resolved", true);
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.resolve", "no slide"))?);
-        sl.comments.get_mut(i).ok_or_else(|| bad("comment.resolve", "no such comment"))?.resolved = v;
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("comment.resolve", tr(Message::NoSlide)))?);
+        sl.comments.get_mut(i).ok_or_else(|| bad("comment.resolve", tr(Message::NoSuchComment)))?.resolved = v;
         Ok(())
     })?;
     ok()
@@ -223,7 +224,7 @@ fn neighbour(s: &mut Session, p: &Value, forward: bool) -> Result<Value> {
         (comment_threads(&st.doc), usize_param(p, "slide").unwrap_or(st.selection.slide), super::opt_usize_param(p, "index", cmd)?)
     };
     if threads.is_empty() {
-        return Err(bad(cmd, "no comments"));
+        return Err(bad(cmd, tr(Message::NoComments)));
     }
     let pos = index.and_then(|i| threads.iter().position(|&(sl, c)| sl == slide && c == i));
     let target = match (pos, forward) {
@@ -233,7 +234,7 @@ fn neighbour(s: &mut Session, p: &Value, forward: bool) -> Result<Value> {
         (None, false) => threads.iter().copied().rev().find(|(sl, _)| *sl < slide),
     };
     let Some((slide, index)) = target else {
-        return Err(bad(cmd, "no more comments"));
+        return Err(bad(cmd, tr(Message::NoMoreComments)));
     };
     s.select(|doc, sel| {
         sel.slide = slide;
@@ -414,7 +415,7 @@ fn spelling(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn add_to_dictionary(_s: &mut Session, p: &Value) -> Result<Value> {
-    let word = str_param(p, "word").filter(|w| !w.trim().is_empty()).ok_or_else(|| bad("review.addToDictionary", "missing `word`"))?;
+    let word = str_param(p, "word").filter(|w| !w.trim().is_empty()).ok_or_else(|| bad("review.addToDictionary", tr(Message::MissingWord)))?;
     crate::spell::add_user_word(word).map_err(|e| bad("review.addToDictionary", e.to_string()))?;
     Ok(json!({"word": word.trim(), "file": crate::spell::user_dictionary_path().map(|p| p.display().to_string())}))
 }
@@ -450,17 +451,17 @@ fn replace_word(text: &mut String, from: &str, to: &str, all: bool) -> usize {
 }
 
 fn spelling_change(s: &mut Session, p: &Value) -> Result<Value> {
-    let word = str_param(p, "word").filter(|w| !w.is_empty()).ok_or_else(|| bad("review.spellingChange", "missing `word`"))?.to_string();
-    let to = str_param(p, "to").ok_or_else(|| bad("review.spellingChange", "missing `to`"))?.to_string();
+    let word = str_param(p, "word").filter(|w| !w.is_empty()).ok_or_else(|| bad("review.spellingChange", tr(Message::MissingWord)))?.to_string();
+    let to = str_param(p, "to").ok_or_else(|| bad("review.spellingChange", tr(Message::MissingTo)))?.to_string();
     let all = bool_or(p, "all", false);
     let shape = p.get("shape").and_then(Value::as_u64);
     if shape.is_none() && !all {
-        return Err(bad("review.spellingChange", "give `shape`, or `all: true`"));
+        return Err(bad("review.spellingChange", tr(Message::GiveShapeOrAllTrue)));
     }
     // One exact occurrence (a squiggled word): paragraph `para`, from character `start`.
     if let (Some(id), Some(para), Some(start)) = (shape, usize_param(p, "para"), usize_param(p, "start")) {
-        let id = lantern_deck_model::ShapeId(u32::try_from(id).map_err(|_| bad("review.spellingChange", "bad `shape`"))?);
-        let end = start.checked_add(word.chars().count()).ok_or_else(|| bad("review.spellingChange", "bad `start`"))?;
+        let id = lantern_deck_model::ShapeId(u32::try_from(id).map_err(|_| bad("review.spellingChange", tr(Message::BadShape)))?);
+        let end = start.checked_add(word.chars().count()).ok_or_else(|| bad("review.spellingChange", tr(Message::BadStart)))?;
         let cell = usize_param(p, "row").zip(usize_param(p, "col"));
         let slide = {
             let st = s.doc()?;
@@ -473,11 +474,11 @@ fn spelling_change(s: &mut Session, p: &Value) -> Result<Value> {
                     })
                     .is_some_and(|pp| pp.text().chars().skip(start).take(end - start).collect::<String>() == word)
             });
-            found.ok_or_else(|| bad("review.spellingChange", "the word isn't there"))?
+            found.ok_or_else(|| bad("review.spellingChange", tr(Message::TheWordIsntThere)))?
         };
         s.edit(|doc, _| {
-            let sl = doc.slides.get_mut(slide).ok_or_else(|| bad("review.spellingChange", "no slide"))?;
-            let sh = lantern_deck_model::find_shape_mut(&mut Arc::make_mut(sl).shapes, id).ok_or_else(|| bad("review.spellingChange", "no shape"))?;
+            let sl = doc.slides.get_mut(slide).ok_or_else(|| bad("review.spellingChange", tr(Message::NoSlide)))?;
+            let sh = lantern_deck_model::find_shape_mut(&mut Arc::make_mut(sl).shapes, id).ok_or_else(|| bad("review.spellingChange", tr(Message::NoShape)))?;
             let pp = match (cell, &mut sh.kind) {
                 (Some((r, c)), lantern_deck_model::ShapeKind::Table(tb)) => tb.cell_mut(r, c).and_then(|cl| cl.text.paragraphs.get_mut(para)),
                 (Some(_), _) => None,
@@ -626,7 +627,7 @@ fn setup(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn custom_show(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = str_param(p, "name").ok_or_else(|| bad("show.customShow", "missing `name`"))?.to_string();
+    let name = str_param(p, "name").ok_or_else(|| bad("show.customShow", tr(Message::MissingName)))?.to_string();
     let delete = bool_or(p, "delete", false);
     let idx: Vec<usize> =
         p.get("slides").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).map(|v| v as usize).collect()).unwrap_or_default();
@@ -663,9 +664,9 @@ fn thesaurus(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn insert_synonym(s: &mut Session, p: &Value) -> Result<Value> {
-    let with = str_param(p, "with").filter(|w| !w.trim().is_empty()).ok_or_else(|| bad("review.replaceWord", "missing `with`"))?.to_string();
+    let with = str_param(p, "with").filter(|w| !w.trim().is_empty()).ok_or_else(|| bad("review.replaceWord", tr(Message::MissingWith)))?.to_string();
     if with.chars().count() > 200 {
-        return Err(bad("review.replaceWord", "too long"));
+        return Err(bad("review.replaceWord", tr(Message::TooLong)));
     }
     let collapsed = s.doc()?.selection.text.as_ref().is_some_and(|t| t.anchor == t.caret);
     if collapsed {
@@ -675,12 +676,12 @@ fn insert_synonym(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn comparing(s: &Session) -> std::result::Result<(), String> {
-    if s.active().is_some_and(|d| d.compare.is_some()) { Ok(()) } else { Err("not comparing".into()) }
+    if s.active().is_some_and(|d| d.compare.is_some()) { Ok(()) } else { Err(Message::NotComparing.english().into()) }
 }
 
 fn revised_bytes(p: &Value) -> Result<(String, Vec<u8>)> {
     if let Some(data) = str_param(p, "data") {
-        let bytes = base64_decode(data).ok_or_else(|| bad("review.compare", "invalid base64 `data`"))?;
+        let bytes = base64_decode(data).ok_or_else(|| bad("review.compare", tr(Message::InvalidBase64Data)))?;
         return Ok((str_param(p, "name").unwrap_or("Revised").to_string(), bytes));
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -688,11 +689,11 @@ fn revised_bytes(p: &Value) -> Result<(String, Vec<u8>)> {
         let bytes = crate::io::read_file(path).map_err(crate::EngineError::Other)?;
         return Ok((path.to_string(), bytes));
     }
-    Err(bad("review.compare", "give `path` or `data`"))
+    Err(bad("review.compare", tr(Message::GivePathOrData)))
 }
 
 fn revisions_json(st: &crate::DocState) -> Result<Value> {
-    let c = st.compare.as_ref().ok_or_else(|| bad("review.revisions", "not comparing"))?;
+    let c = st.compare.as_ref().ok_or_else(|| bad("review.revisions", tr(Message::NotComparing)))?;
     let name = std::path::Path::new(&c.name).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| c.name.clone());
     Ok(json!({"name": name, "changes": crate::compare::pending(&st.doc, c), "byPosition": c.by_position}))
 }
@@ -712,12 +713,12 @@ fn revisions(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 fn accept(s: &mut Session, p: &Value) -> Result<Value> {
-    let cmp = s.doc()?.compare.clone().ok_or_else(|| bad("review.accept", "not comparing"))?;
+    let cmp = s.doc()?.compare.clone().ok_or_else(|| bad("review.accept", tr(Message::NotComparing)))?;
     let rev = cmp.revised.clone();
     let all = bool_param(p, "all").unwrap_or(false);
     let index = usize_param(p, "index");
     if !all && index.is_none() {
-        return Err(bad("review.accept", "give `index` or `all`"));
+        return Err(bad("review.accept", tr(Message::GiveIndexOrAll)));
     }
     s.edit(|doc, sel| {
         let mut accepted = 0usize;
@@ -741,7 +742,7 @@ fn accept(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         if accepted == 0 {
-            return Err(bad("review.accept", "no such revision"));
+            return Err(bad("review.accept", tr(Message::NoSuchRevision)));
         }
         Ok(json!({"accepted": accepted}))
     })
@@ -751,15 +752,15 @@ fn reject(s: &mut Session, p: &Value) -> Result<Value> {
     let all = bool_param(p, "all").unwrap_or(false);
     let index = usize_param(p, "index");
     if !all && index.is_none() {
-        return Err(bad("review.reject", "give `index` or `all`"));
+        return Err(bad("review.reject", tr(Message::GiveIndexOrAll)));
     }
     let st = s.doc_mut()?;
     let doc = st.doc.clone();
-    let c = st.compare.as_mut().ok_or_else(|| bad("review.reject", "not comparing"))?;
+    let c = st.compare.as_mut().ok_or_else(|| bad("review.reject", tr(Message::NotComparing)))?;
     let pending = crate::compare::pending(&doc, c);
     let picked: Vec<_> = if all { pending } else { pending.into_iter().nth(index.unwrap_or(0)).into_iter().collect() };
     if picked.is_empty() {
-        return Err(bad("review.reject", "no such revision"));
+        return Err(bad("review.reject", tr(Message::NoSuchRevision)));
     }
     c.rejected.extend(picked.iter().map(|ch| crate::compare::ChangeKey::of(&doc, ch)));
     Ok(json!({"rejected": picked.len()}))

@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{
     Arc, Fill, NO_ID_SPACE, PhType, Result, Run, RunKind, Session, Shape, ShapeId, Size, Target, TextBody, Value, bad, bool_param, json,
     master_index, ok, opt_usize_param, rect_param, str_param,
@@ -28,7 +29,7 @@ pub(super) fn master_view(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn in_handout(s: &Session) -> std::result::Result<(), String> {
-    if s.active().is_some_and(|d| d.selection.target == Target::Handout) { Ok(()) } else { Err("open View ▸ Handout Master first".into()) }
+    if s.active().is_some_and(|d| d.selection.target == Target::Handout) { Ok(()) } else { Err(Message::OpenHandoutMaster.english().into()) }
 }
 
 /// The four handout-master placeholders PowerPoint offers, in a page of `size`.
@@ -97,7 +98,7 @@ pub(super) fn handout_placeholders(s: &mut Session, p: &Value) -> Result<Value> 
             };
             ids.push(id);
         }
-        let m = Arc::make_mut(doc.handout_master.as_mut().ok_or_else(|| bad("handout.placeholders", "no handout master"))?);
+        let m = Arc::make_mut(doc.handout_master.as_mut().ok_or_else(|| bad("handout.placeholders", tr(Message::NoHandoutMaster)))?);
         for ((key, kind), id) in HANDOUT_KINDS.into_iter().zip(ids) {
             let (Some(on), Some(id)) = (p.get(key).and_then(Value::as_bool), id) else { continue };
             let has = m.shapes.iter().any(|x| x.ph_type() == Some(kind));
@@ -115,7 +116,7 @@ pub(super) fn handout_placeholders(s: &mut Session, p: &Value) -> Result<Value> 
 }
 
 pub(super) fn in_notes_master(s: &Session) -> std::result::Result<(), String> {
-    if s.active().is_some_and(|d| d.selection.target == Target::NotesMaster) { Ok(()) } else { Err("open View ▸ Notes Master first".into()) }
+    if s.active().is_some_and(|d| d.selection.target == Target::NotesMaster) { Ok(()) } else { Err(Message::OpenNotesMaster.english().into()) }
 }
 
 const NOTES_KINDS: [(&str, PhType); 6] = [
@@ -199,7 +200,7 @@ pub(super) fn notes_placeholders(s: &mut Session, p: &Value) -> Result<Value> {
         let size = doc.notes_size;
         let ids: Vec<ShapeId> =
             NOTES_KINDS.iter().map(|_| doc.alloc_id().map(ShapeId).ok_or_else(|| bad("notes.placeholders", NO_ID_SPACE))).collect::<Result<_>>()?;
-        let m = Arc::make_mut(doc.notes_master.as_mut().ok_or_else(|| bad("notes.placeholders", "no notes master"))?);
+        let m = Arc::make_mut(doc.notes_master.as_mut().ok_or_else(|| bad("notes.placeholders", tr(Message::NoNotesMaster)))?);
         for ((key, kind), id) in NOTES_KINDS.into_iter().zip(ids) {
             let Some(on) = p.get(key).and_then(Value::as_bool) else { continue };
             let has = m.shapes.iter().any(|x| x.ph_type() == Some(kind));
@@ -235,7 +236,7 @@ pub(super) fn insert_layout(s: &mut Session, p: &Value) -> Result<Value> {
         let id = lantern_deck_model::LayoutId(doc.alloc_id().ok_or_else(|| bad("master.insertLayout", NO_ID_SPACE))?);
         let tid = ShapeId(doc.alloc_id().ok_or_else(|| bad("master.insertLayout", NO_ID_SPACE))?);
         let size = doc.slide_size;
-        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("master.insertLayout", "no master"))?);
+        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("master.insertLayout", tr(Message::NoMaster)))?);
         let title = m.shapes.iter().find(|x| x.ph_type() == Some(PhType::Title)).cloned().map(|mut t| {
             t.id = tid;
             t.text = Some(TextBody::default());
@@ -276,10 +277,10 @@ fn layout_target(s: &Session, p: &Value, cmd: &str) -> Result<(usize, usize)> {
 
 pub(super) fn rename_layout(s: &mut Session, p: &Value) -> Result<Value> {
     let (mi, li) = layout_target(s, p, "master.renameLayout")?;
-    let name = str_param(p, "name").ok_or_else(|| bad("master.renameLayout", "missing `name`"))?.to_string();
+    let name = str_param(p, "name").ok_or_else(|| bad("master.renameLayout", tr(Message::MissingName)))?.to_string();
     s.edit(|doc, _| {
         let l =
-            doc.masters.get_mut(mi).and_then(|m| Arc::make_mut(m).layouts.get_mut(li)).ok_or_else(|| bad("master.renameLayout", "no such layout"))?;
+            doc.masters.get_mut(mi).and_then(|m| Arc::make_mut(m).layouts.get_mut(li)).ok_or_else(|| bad("master.renameLayout", tr(Message::NoSuchLayout)))?;
         l.name = name;
         Ok(())
     })?;
@@ -289,13 +290,13 @@ pub(super) fn rename_layout(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn delete_layout(s: &mut Session, p: &Value) -> Result<Value> {
     let (mi, li) = layout_target(s, p, "master.deleteLayout")?;
     s.edit(|doc, sel| {
-        let id = doc.masters.get(mi).and_then(|m| m.layouts.get(li)).map(|l| l.id).ok_or_else(|| bad("master.deleteLayout", "no such layout"))?;
+        let id = doc.masters.get(mi).and_then(|m| m.layouts.get(li)).map(|l| l.id).ok_or_else(|| bad("master.deleteLayout", tr(Message::NoSuchLayout)))?;
         if doc.slides.iter().any(|x| x.layout == id) {
-            return Err(bad("master.deleteLayout", "slides use this layout"));
+            return Err(bad("master.deleteLayout", tr(Message::SlidesUseThisLayout)));
         }
-        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("master.deleteLayout", "no master"))?);
+        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("master.deleteLayout", tr(Message::NoMaster)))?);
         if m.layouts.len() <= 1 {
-            return Err(bad("master.deleteLayout", "a master needs at least one layout"));
+            return Err(bad("master.deleteLayout", tr(Message::AMasterNeedsAtLeastOneLayout)));
         }
         m.layouts.remove(li);
         sel.target = Target::Layout { master: mi, layout: li.min(m.layouts.len().saturating_sub(1)) };
@@ -314,7 +315,7 @@ pub(super) fn insert_placeholder(s: &mut Session, p: &Value) -> Result<Value> {
         _ => PhType::Obj,
     };
     if !matches!(s.doc()?.selection.target, Target::Layout { .. }) {
-        return Err(bad("master.insertPlaceholder", "select a layout in Slide Master view"));
+        return Err(bad("master.insertPlaceholder", tr(Message::SelectALayoutInSlideMasterView)));
     }
     let size = s.doc()?.doc.slide_size;
     let rect = rect_param(p, "rect").unwrap_or(lantern_deck_geom::Xfrm::new(size.width * 0.25, size.height * 0.3, size.width * 0.5, size.height * 0.4));
@@ -333,7 +334,7 @@ pub(super) fn preserve(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let (on_master, mi, li, current) = match st.selection.target {
         Target::Master { master } => {
-            let on = st.doc.masters.get(master).map(|m| m.preserve).ok_or_else(|| bad("master.preserve", "no such master"))?;
+            let on = st.doc.masters.get(master).map(|m| m.preserve).ok_or_else(|| bad("master.preserve", tr(Message::NoSuchMaster)))?;
             (true, master, 0, on)
         }
         Target::Layout { master, layout } => {
@@ -343,10 +344,10 @@ pub(super) fn preserve(s: &mut Session, p: &Value) -> Result<Value> {
                 .get(master)
                 .and_then(|m| m.layouts.get(layout))
                 .map(|l| l.preserve)
-                .ok_or_else(|| bad("master.preserve", "no such layout"))?;
+                .ok_or_else(|| bad("master.preserve", tr(Message::NoSuchLayout)))?;
             (false, master, layout, on)
         }
-        Target::Slides | Target::Handout | Target::NotesMaster => return Err(bad("master.preserve", "open Slide Master view")),
+        Target::Slides | Target::Handout | Target::NotesMaster => return Err(bad("master.preserve", tr(Message::OpenSlideMasterView))),
     };
     let next = bool_param(p, "preserve").unwrap_or(!current);
     if next == current {
@@ -354,11 +355,11 @@ pub(super) fn preserve(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.edit(|doc, _| {
         if on_master {
-            let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("master.preserve", "no such master"))?);
+            let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("master.preserve", tr(Message::NoSuchMaster)))?);
             m.preserve = next;
         } else {
             let l =
-                doc.masters.get_mut(mi).and_then(|m| Arc::make_mut(m).layouts.get_mut(li)).ok_or_else(|| bad("master.preserve", "no such layout"))?;
+                doc.masters.get_mut(mi).and_then(|m| Arc::make_mut(m).layouts.get_mut(li)).ok_or_else(|| bad("master.preserve", tr(Message::NoSuchLayout)))?;
             l.preserve = next;
         }
         Ok(())
@@ -370,11 +371,11 @@ pub(super) fn placeholders(s: &mut Session, p: &Value) -> Result<Value> {
     let title = bool_param(p, "title");
     let footers = bool_param(p, "footers");
     if title.is_none() && footers.is_none() {
-        return Err(bad("master.placeholders", "give title or footers"));
+        return Err(bad("master.placeholders", tr(Message::GiveTitleOrFooters)));
     }
     let st = s.doc()?;
     if matches!(st.selection.target, Target::Slides) {
-        return Err(bad("master.placeholders", "open Slide Master view"));
+        return Err(bad("master.placeholders", tr(Message::OpenSlideMasterView)));
     }
     let has_title = st.shapes().iter().any(|sh| sh.ph_type().is_some_and(PhType::is_title));
     let has_footers = st.shapes().iter().any(|sh| sh.ph_type().is_some_and(PhType::is_footer_kind));
@@ -399,9 +400,9 @@ pub(super) fn placeholders(s: &mut Session, p: &Value) -> Result<Value> {
         let prototypes = match sel.target {
             Target::Master { master } | Target::Layout { master, .. } => doc.masters.get(master).map(|m| m.shapes.clone()).unwrap_or_default(),
             Target::Slides => Vec::new(),
-            Target::Handout | Target::NotesMaster => return Err(bad("master.placeholders", "open Slide Master view")),
+            Target::Handout | Target::NotesMaster => return Err(bad("master.placeholders", tr(Message::OpenSlideMasterView))),
         };
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("master.placeholders", "open Slide Master view"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("master.placeholders", tr(Message::OpenSlideMasterView)))?;
         if title == Some(false) {
             shapes.retain(|sh| !sh.ph_type().is_some_and(PhType::is_title));
         }

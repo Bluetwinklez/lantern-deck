@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::hit::{constrain_45, line_xfrm, resize_box};
 use super::{
     Affine, DRAW_TABLE, Drag, Mods, Point, Rect, Result, Session, ShapeId, ShapeKind, TextSel, ToolKind, Value, Vec2, Xfrm, cmd, json, set_warp_adj,
@@ -155,7 +156,7 @@ impl Session {
                     h.value_at(orig.affine().inverse() * p)
                 };
                 self.edit(|doc, sel| {
-                    let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("adjust", "no slide"))?;
+                    let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("adjust", tr(Message::NoSlide)))?;
                     if let Some(sh) = lantern_deck_model::find_shape_mut(list, id) {
                         set_warp_adj(sh, &name, &base, index, v);
                     }
@@ -174,7 +175,7 @@ impl Session {
                     return Ok(Value::Null);
                 }
                 if !moved {
-                    self.begin(if column { "Column Width" } else { "Row Height" });
+                    self.begin(if column { Message::ColumnWidth } else { Message::RowHeight });
                 }
                 // An inner column border moves between its two columns (the table keeps its
                 // width); the right edge widens the last column and the table. A row's height is
@@ -224,7 +225,7 @@ impl Session {
             return Ok(Value::Null);
         }
         if !moved {
-            self.begin(if duplicate { "Duplicate" } else { "Move" });
+            self.begin(if duplicate { Message::Duplicate } else { Message::Move });
             if duplicate {
                 // Alt-drag: drag a copy, leave the original.
                 self.execute_dup_in_place(&ids)?;
@@ -246,7 +247,7 @@ impl Session {
         self.tool.guides = guides;
         let origs2: Vec<(ShapeId, Xfrm)> = if duplicate { ids_now.iter().copied().zip(origs.iter().map(|o| o.1)).collect() } else { origs.clone() };
         self.edit(|doc, sel| {
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("move", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("move", tr(Message::NoSlide)))?;
             for (id, o) in &origs2 {
                 if let Some(sh) = lantern_deck_model::find_shape_mut(list, *id) {
                     sh.xfrm = Some(Xfrm { x: o.x + d.x, y: o.y + d.y, ..*o });
@@ -290,7 +291,7 @@ impl Session {
             vec![(index, h.value_at(local))]
         };
         self.edit(|doc, sel| {
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("adjust", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("adjust", tr(Message::NoSlide)))?;
             if let Some(sh) = lantern_deck_model::find_shape_mut(list, id)
                 && let lantern_deck_model::Geom::Preset { name, adj } = &mut sh.geom
             {

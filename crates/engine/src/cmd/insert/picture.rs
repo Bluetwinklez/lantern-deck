@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     EngineError, MediaClip, NO_ID_SPACE, PictureFill, Result, Session, Shape, ShapeKind, Value, Xfrm, add_shape, bad, base64_decode, default_rect,
     json, rect_param, str_param, xfrm_of,
@@ -7,7 +8,7 @@ use super::{
 /// Read media bytes from `data` (base64) or `path`.
 pub(crate) fn media_bytes(p: &Value, cmd: &str) -> Result<(String, Vec<u8>)> {
     if let Some(d) = str_param(p, "data") {
-        let bytes = base64_decode(d).ok_or_else(|| bad(cmd, "invalid base64 `data`"))?;
+        let bytes = base64_decode(d).ok_or_else(|| bad(cmd, tr(Message::InvalidBase64Data)))?;
         return Ok((str_param(p, "name").unwrap_or("media").to_string(), bytes));
     }
     if let Some(path) = str_param(p, "path") {
@@ -15,7 +16,7 @@ pub(crate) fn media_bytes(p: &Value, cmd: &str) -> Result<(String, Vec<u8>)> {
         let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "media".into());
         return Ok((name, bytes));
     }
-    Err(bad(cmd, "missing `path` or `data`"))
+    Err(bad(cmd, tr(Message::MissingPathOrData)))
 }
 
 pub fn content_type(name: &str, bytes: &[u8]) -> &'static str {
@@ -77,7 +78,7 @@ pub fn content_type(name: &str, bytes: &[u8]) -> &'static str {
 /// Add the original SVG and a PNG fallback together so consumers of either representation
 /// can display the picture. Other formats keep their existing single media item.
 pub(crate) fn add_picture_media(s: &mut Session, cmd: &str, name: &str, ct: &str, bytes: Vec<u8>) -> Result<PictureFill> {
-    let unreadable = || EngineError::Other(format!("{name}: the picture can't be read"));
+    let unreadable = || EngineError::Other(tr_format(Message::UnreadablePicture, &[&name]));
     let fallback = if ct == "image/svg+xml" {
         let pixels = lantern_deck_render::decode_image(&bytes).ok_or_else(unreadable)?;
         let mut png = std::io::Cursor::new(Vec::new());
@@ -116,10 +117,10 @@ pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
     let (name, bytes) = media_bytes(p, "insert.picture")?;
     let ct = content_type(&name, &bytes);
     if !ct.starts_with("image/") {
-        return Err(bad("insert.picture", format!("{name} is not a picture")));
+        return Err(bad("insert.picture", tr_format(Message::ValueIsNotAPicture, &[&name])));
     }
     if ct != "image/svg+xml" && lantern_deck_render::decode_image(&bytes).is_none() {
-        return Err(EngineError::Other(format!("{name}: the picture can't be read")));
+        return Err(EngineError::Other(tr_format(Message::UnreadablePicture, &[&name])));
     }
     let (w, h) = fitted(s, &bytes, ct == "image/svg+xml");
     // Into a selected empty picture/content placeholder, if there is one.
@@ -165,7 +166,7 @@ pub(super) fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         // Replace the placeholder with the picture (it keeps the placeholder link).
         let phv = s.doc()?.shape(ph_id).and_then(|x| x.ph.clone());
         s.edit(|doc, sel| {
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("insert.picture", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("insert.picture", tr(Message::NoSlide)))?;
             if let Some(sh) = list.iter_mut().find(|x| x.id == ph_id) {
                 sh.kind = shape.kind.clone();
                 sh.xfrm = Some(rect);
@@ -194,12 +195,12 @@ fn media(s: &mut Session, p: &Value, video: bool) -> Result<Value> {
     let has_video = info.as_ref().is_ok_and(|i| i.video.is_some());
     let has_audio = info.as_ref().is_ok_and(|i| i.audio.is_some());
     match &info {
-        Ok(_) if video && !has_video => return Err(bad(cmd, format!("{name} has no video"))),
-        Ok(_) if !video && !has_audio && !has_video => return Err(bad(cmd, format!("{name} has no audio"))),
+        Ok(_) if video && !has_video => return Err(bad(cmd, tr_format(Message::ValueHasNoVideo, &[&name]))),
+        Ok(_) if !video && !has_audio && !has_video => return Err(bad(cmd, tr_format(Message::ValueHasNoAudio, &[&name]))),
         // Not something we can read: embed it anyway when the type says it's media (it still
         // round-trips through PPTX), otherwise refuse.
-        Err(_) if video && !ct.starts_with("video/") => return Err(bad(cmd, format!("{name} is not a supported video ({ct})"))),
-        Err(_) if !video && !ct.starts_with("audio/") => return Err(bad(cmd, format!("{name} is not a supported audio file ({ct})"))),
+        Err(_) if video && !ct.starts_with("video/") => return Err(bad(cmd, tr_format(Message::ValueIsNotASupportedVideoValue, &[&name, &ct]))),
+        Err(_) if !video && !ct.starts_with("audio/") => return Err(bad(cmd, tr_format(Message::ValueIsNotASupportedAudioFileValue, &[&name, &ct]))),
         _ => {}
     }
     let (duration_ms, width, height, playable) = match &info {

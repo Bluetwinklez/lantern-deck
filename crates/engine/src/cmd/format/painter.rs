@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{
     Bullet, Effects, Fill, Line, ParaProps, Result, RunProps, Session, Shape, Strike, Value, bad, base64_decode, bool_or, current_para, current_run,
     ed, edit_shapes, format_run, ids_param, json, ok, resolve, str_param,
@@ -73,7 +74,7 @@ fn covered_paragraphs(s: &Session) -> Vec<usize> {
 }
 
 pub(super) fn painter_apply(s: &mut Session, p: &Value) -> Result<Value> {
-    let Some((painted, sticky)) = s.painter.clone() else { return Err(bad("format.painterApply", "pick formatting with the Format Painter first")) };
+    let Some((painted, sticky)) = s.painter.clone() else { return Err(bad("format.painterApply", tr(Message::PickFormattingWithTheFormatPainterFirst))) };
     if !sticky {
         s.painter = None;
     }
@@ -127,13 +128,13 @@ pub(super) fn state(s: &mut Session, _p: &Value) -> Result<Value> {
 
 /// Add a font from its bytes for this session (it then shows in the font menu and draws).
 pub(super) fn font_add(_s: &mut Session, p: &Value) -> Result<Value> {
-    let data = str_param(p, "data").and_then(base64_decode).ok_or_else(|| bad("font.add", "missing or invalid base64 `data`"))?;
+    let data = str_param(p, "data").and_then(base64_decode).ok_or_else(|| bad("font.add", tr(Message::MissingOrInvalidBase64Data)))?;
     if data.len() > 64 << 20 {
-        return Err(bad("font.add", "font file larger than 64 MB"));
+        return Err(bad("font.add", tr(Message::FontFileLargerThanMB)));
     }
     let faces = lantern_deck_fonts::FontDb::global().add_font(data);
     if faces == 0 {
-        return Err(bad("font.add", "not a font Lantern Deck can read (or already added)"));
+        return Err(bad("font.add", tr(Message::NotAFontLanternDeckCanReadOr)));
     }
     Ok(json!({"faces": faces}))
 }

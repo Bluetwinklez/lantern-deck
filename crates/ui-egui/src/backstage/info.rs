@@ -17,7 +17,7 @@ const SAVE_TYPE_MESSAGES: [(&str, Message, Message); 10] = [
     ("jpegAll", Message::SaveTypeAllJpeg, Message::SaveTypeAllJpegDetail),
 ];
 
-// English file descriptions for the desktop host's native picker.
+// English file descriptions for callers that need stable format metadata.
 pub const SAVE_TYPES: [(&str, &str, &str); 10] = {
     let mut types = [("", "", ""); SAVE_TYPE_MESSAGES.len()];
     let mut i = 0;

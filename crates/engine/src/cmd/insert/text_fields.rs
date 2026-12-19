@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{
     ColorRef, Fill, Result, RunKind, SchemeSlot, Session, TextBody, Value, Xfrm, add_shape, bad, bool_or, bool_param, json, new_text_box, ok,
     rect_param, str_param, usize_param,
@@ -90,18 +91,18 @@ fn date_opts(p: &Value) -> Result<DateOpts> {
     if p.get("format").is_some() {
         let f = str_param(p, "format").filter(|f| DATE_FORMATS.contains(f));
         if f.is_none() {
-            return Err(bad("insert.dateTime", "`format` must be datetime1..datetime13"));
+            return Err(bad("insert.dateTime", tr(Message::FormatMustBeDatetime1Datetime13)));
         }
     }
     if p.get("update").is_some() && bool_param(p, "update").is_none() {
-        return Err(bad("insert.dateTime", "`update` must be true or false"));
+        return Err(bad("insert.dateTime", tr(Message::UpdateMustBeTrueOrFalse)));
     }
     let lang = if p.get("language").is_some() {
         let raw = str_param(p, "language").filter(|l| !l.trim().is_empty());
         let Some(raw) = raw else {
-            return Err(bad("insert.dateTime", "`language` must be en-US, en-GB, fr-FR, ja-JP or sv-SE"));
+            return Err(bad("insert.dateTime", tr(Message::LanguageMustBeEnUSEnGBFr)));
         };
-        Some(canon_lang(raw).ok_or_else(|| bad("insert.dateTime", "`language` must be en-US, en-GB, fr-FR, ja-JP or sv-SE"))?.to_string())
+        Some(canon_lang(raw).ok_or_else(|| bad("insert.dateTime", tr(Message::LanguageMustBeEnUSEnGBFr)))?.to_string())
     } else {
         None
     };
@@ -116,7 +117,7 @@ fn date_sample(format: &str, lang: Option<&str>) -> Result<String> {
     use lantern_deck_text::datetime::{DateTime, field_text};
     let probe = DateTime::new(2026, 10, 9, 20, 5, 7);
     if field_text(format, lang, probe).is_none() {
-        return Err(bad("insert.dateTime", "this format isn't available in that language"));
+        return Err(bad("insert.dateTime", tr(Message::ThisFormatIsntAvailableInThatLanguage)));
     }
     Ok(DateTime::now_local().and_then(|now| field_text(format, lang, now)).unwrap_or_default())
 }
@@ -177,7 +178,7 @@ fn write_master_date(s: &mut Session, o: &DateOpts) -> Result<Value> {
     if !has_date {
         return Err(bad(
             "insert.dateTime",
-            "this master has no date placeholder; show it with handout.placeholders or notes.placeholders {date: true}",
+            tr(Message::ThisMasterHasNoDatePlaceholderShowIt),
         ));
     }
     // The text the master holds afterwards, which the answer reports (it can differ from the
@@ -287,9 +288,9 @@ fn stamp_caret_lang(s: &mut Session, lang: &str) -> Result<()> {
 }
 
 pub(super) fn symbol(s: &mut Session, p: &Value) -> Result<Value> {
-    let t = str_param(p, "text").ok_or_else(|| bad("insert.symbol", "missing `text`"))?.to_string();
+    let t = str_param(p, "text").ok_or_else(|| bad("insert.symbol", tr(Message::MissingText)))?.to_string();
     if s.doc()?.selection.text.is_none() {
-        return Err(bad("insert.symbol", "place the insertion point in text first"));
+        return Err(bad("insert.symbol", tr(Message::PlaceTheInsertionPointInTextFirst)));
     }
     crate::cmd::text::insert_text(s, &t, None)
 }

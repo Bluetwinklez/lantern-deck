@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::autocorrect::undo_auto_list;
 use super::editing::{inherited_aligns, insert_text, promote_rtl_if_needed};
 use super::ime::{composition_range, model_pos, walk_backward, walk_forward};
@@ -38,7 +39,7 @@ pub(super) struct CellText {
 }
 
 pub(super) fn insert(s: &mut Session, p: &Value) -> Result<Value> {
-    let text = str_param(p, "text").ok_or_else(|| bad("text.insert", "missing `text`"))?.to_string();
+    let text = str_param(p, "text").ok_or_else(|| bad("text.insert", tr(Message::MissingText)))?.to_string();
     insert_text(s, &text, None)
 }
 
@@ -97,14 +98,14 @@ pub(super) fn delete_surrounding(s: &mut Session, p: &Value) -> Result<Value> {
     let after = count_param(p, "after");
     let bytes = bool_or(p, "bytes", false);
     let st = s.doc()?;
-    let t = st.selection.text.clone().ok_or_else(|| bad("text.deleteSurrounding", "not editing text"))?;
-    let body = body_of(st, &t).ok_or_else(|| bad("text.deleteSurrounding", "the text being edited is gone"))?;
+    let t = st.selection.text.clone().ok_or_else(|| bad("text.deleteSurrounding", tr(Message::NotEditingText)))?;
+    let body = body_of(st, &t).ok_or_else(|| bad("text.deleteSurrounding", tr(Message::TheTextBeingEditedIsGone)))?;
     let comp = composition_range(body, st.composition.as_ref());
     // The ranges are in the same logical coordinates `ime_surrounding` publishes: one byte for a
     // paragraph separator and for a soft line break. A range may therefore cross paragraphs.
     let ordered = {
-        let a = model_pos(body, t.anchor).ok_or_else(|| bad("text.deleteSurrounding", "the selection is not in the text"))?;
-        let b = model_pos(body, t.caret).ok_or_else(|| bad("text.deleteSurrounding", "the selection is not in the text"))?;
+        let a = model_pos(body, t.anchor).ok_or_else(|| bad("text.deleteSurrounding", tr(Message::TheSelectionIsNotInTheText)))?;
+        let b = model_pos(body, t.caret).ok_or_else(|| bad("text.deleteSurrounding", tr(Message::TheSelectionIsNotInTheText)))?;
         if a <= b { (a, b) } else { (b, a) }
     };
     // The selection (or the input method's pre-edit) stays exactly where it is. Only whole
@@ -147,7 +148,7 @@ pub(super) fn delete_surrounding(s: &mut Session, p: &Value) -> Result<Value> {
             };
         }
     } else {
-        push_undo(s.doc_mut()?, HistoryEntry { label: "Delete Text".into(), doc: before_doc, selection: before_sel, vertex_kind });
+        push_undo(s.doc_mut()?, HistoryEntry { label: Message::DeleteText.english().into(), doc: before_doc, selection: before_sel, vertex_kind });
     }
     Ok(json!({"deleted": deleted}))
 }
@@ -184,7 +185,7 @@ pub(super) fn move_caret(s: &mut Session, p: &Value) -> Result<Value> {
     let to = str_param(p, "to").unwrap_or("right").to_string();
     let extend = bool_or(p, "extend", false);
     let st = s.doc()?;
-    let t = st.selection.text.clone().ok_or_else(|| bad("text.move", "not editing text"))?;
+    let t = st.selection.text.clone().ok_or_else(|| bad("text.move", tr(Message::NotEditingText)))?;
     let body = body_of(st, &t).cloned().unwrap_or_default();
     let layout = layout_for(st, &t);
     let lp = |c: Pos| lantern_deck_text::Pos { para: c.0, ch: c.1 };
@@ -236,7 +237,7 @@ pub(super) fn move_caret(s: &mut Session, p: &Value) -> Result<Value> {
                 _ => (caret.0, body.paragraphs.get(caret.0).map(|x| x.char_len()).unwrap_or(0)),
             },
         },
-        other => return Err(bad("text.move", format!("unknown direction `{other}`"))),
+        other => return Err(bad("text.move", tr_format(Message::UnknownDirectionValue, &[&other]))),
     };
     let new = (new.0.min(body.paragraphs.len().saturating_sub(1)), new.1.min(body.paragraphs.get(new.0).map(|x| x.char_len()).unwrap_or(0)));
     s.select(|_, sel| {
@@ -252,7 +253,7 @@ pub(super) fn move_caret(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn select(s: &mut Session, p: &Value) -> Result<Value> {
-    let a = pos_param(p, "anchor").ok_or_else(|| bad("text.select", "missing `anchor`"))?;
+    let a = pos_param(p, "anchor").ok_or_else(|| bad("text.select", tr(Message::MissingAnchor)))?;
     let c = pos_param(p, "caret").unwrap_or(a);
     s.select(|_, sel| {
         if let Some(t) = sel.text.as_mut() {
@@ -265,7 +266,7 @@ pub(super) fn select(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn select_all(s: &mut Session, _p: &Value) -> Result<Value> {
     let st = s.doc()?;
-    let t = st.selection.text.clone().ok_or_else(|| bad("text.selectAll", "not editing text"))?;
+    let t = st.selection.text.clone().ok_or_else(|| bad("text.selectAll", tr(Message::NotEditingText)))?;
     let end = body_of(st, &t).map(ed::end).unwrap_or((0, 0));
     s.select(|_, sel| {
         if let Some(t) = sel.text.as_mut() {
@@ -278,7 +279,7 @@ pub(super) fn select_all(s: &mut Session, _p: &Value) -> Result<Value> {
 
 pub(super) fn select_word(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
-    let t = st.selection.text.clone().ok_or_else(|| bad("text.selectWord", "not editing text"))?;
+    let t = st.selection.text.clone().ok_or_else(|| bad("text.selectWord", tr(Message::NotEditingText)))?;
     let at = pos_param(p, "at").unwrap_or(t.caret);
     let body = body_of(st, &t).cloned().unwrap_or_default();
     let (a, b) = ed::word_at(&body, at);
@@ -293,7 +294,7 @@ pub(super) fn select_word(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub(super) fn select_para(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
-    let t = st.selection.text.clone().ok_or_else(|| bad("text.selectParagraph", "not editing text"))?;
+    let t = st.selection.text.clone().ok_or_else(|| bad("text.selectParagraph", tr(Message::NotEditingText)))?;
     let at = pos_param(p, "at").unwrap_or(t.caret);
     let body = body_of(st, &t);
     // Clamp to the last paragraph so a huge index can neither overflow nor select past the body.
@@ -325,10 +326,10 @@ pub(crate) fn apply_leading_tabs(para: &mut lantern_deck_model::text::Paragraph)
 }
 
 pub(super) fn set(s: &mut Session, p: &Value) -> Result<Value> {
-    let text = str_param(p, "text").ok_or_else(|| bad("text.set", "missing `text`"))?.to_string();
+    let text = str_param(p, "text").ok_or_else(|| bad("text.set", tr(Message::MissingText)))?.to_string();
     let id = match id_param(p, "id", "text.set")? {
         Some(i) => i,
-        None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("text.set", "missing `id` (or select a shape)"))?,
+        None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("text.set", tr(Message::MissingIdOrSelectAShape)))?,
     };
     let cell = p.get("cell").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize)));
     let inherited = inherited_aligns(s, id);
@@ -338,7 +339,7 @@ pub(super) fn set(s: &mut Session, p: &Value) -> Result<Value> {
             (ShapeKind::Table(_), None) => None,
             _ => Some(sh.text.get_or_insert_with(TextBody::default)),
         };
-        let Some(body) = target else { return Err(bad("text.set", "no text here (tables need `cell`)")) };
+        let Some(body) = target else { return Err(bad("text.set", tr(Message::NoTextHereTablesNeedCell))) };
         let keep = body.paragraphs.first().and_then(|p| p.runs.first()).map(|r| r.props.clone()).unwrap_or_default();
         let levels: Vec<(u8, lantern_deck_model::text::ParaProps)> = body.paragraphs.iter().map(|p| (p.level, p.props.clone())).collect();
         let mut nb = TextBody::from_text(&text);
@@ -368,10 +369,10 @@ pub(super) fn get(s: &mut Session, p: &Value) -> Result<Value> {
         Some(i) => i,
         None => match &st.selection.text {
             Some(t) => t.shape,
-            None => st.selection.shapes.first().copied().ok_or_else(|| bad("text.get", "missing `id`"))?,
+            None => st.selection.shapes.first().copied().ok_or_else(|| bad("text.get", tr(Message::MissingId)))?,
         },
     };
-    let sh = st.shape(id).ok_or_else(|| bad("text.get", "no such shape"))?;
+    let sh = st.shape(id).ok_or_else(|| bad("text.get", tr(Message::NoSuchShape)))?;
     let t = sh.text.clone().unwrap_or_default();
     Ok(json!({"text": t.text(), "paragraphs": t.paragraphs.iter().map(|p| json!({"level": p.level, "text": p.text()})).collect::<Vec<_>>()}))
 }

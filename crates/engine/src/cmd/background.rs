@@ -4,6 +4,7 @@
 //! close to the pixel before it (gradients and soft shadows) and to the edge colour it started
 //! from (so it can't leak into the subject). It turns transparent, with a one-pixel soft edge.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::collections::VecDeque;
 
 use lantern_deck_model::{ShapeId, ShapeKind};
@@ -18,7 +19,7 @@ const MAX_PIXELS: u64 = 16_000_000;
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "picture.removeBackground",
-        "Remove Background",
+        crate::i18n::undo_labels::Label::PictureRemoveBackground.english(),
         ["Picture Format", "Adjust"],
         None,
         "{tolerance?: 0..100 (how different a colour may be from the edge's, default 20), ids?}",
@@ -146,7 +147,7 @@ fn remove_background(s: &mut Session, p: &Value) -> Result<Value> {
             let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(item.data.as_slice())).with_guessed_format() else { continue };
             let Ok((iw, ih)) = reader.into_dimensions() else { continue };
             if u64::from(iw) * u64::from(ih) > MAX_PIXELS {
-                return Err(bad("picture.removeBackground", format!("{iw}×{ih} pixels is too large; compress the picture first")));
+                return Err(bad("picture.removeBackground", tr_format(Message::ValueValuePixelsIsTooLargeCompressThe, &[&iw, &ih])));
             }
             let Ok(dynimg) = image::load_from_memory(&item.data) else { continue };
             let mut img = dynimg.to_rgba8();
@@ -162,7 +163,7 @@ fn remove_background(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     if done.is_empty() {
-        return Err(bad("picture.removeBackground", "no background found: select a picture whose edges show its background"));
+        return Err(bad("picture.removeBackground", tr(Message::NoBackgroundFoundSelectAPictureWhoseEdges)));
     }
     let n = done.len();
     s.edit(|doc, sel| {
@@ -170,7 +171,7 @@ fn remove_background(s: &mut Session, p: &Value) -> Result<Value> {
             .into_iter()
             .map(|(id, name, png)| Ok((id, doc.add_media(&name, "image/png", png).ok_or_else(|| bad("picture.removeBackground", NO_ID_SPACE))?)))
             .collect::<Result<_>>()?;
-        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("picture.removeBackground", "no slide"))?;
+        let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("picture.removeBackground", tr(Message::NoSlide)))?;
         for (id, media) in added {
             if let Some(sh) = lantern_deck_model::find_shape_mut(shapes, id)
                 && let ShapeKind::Picture { fill } = &mut sh.kind

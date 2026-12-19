@@ -5,6 +5,7 @@
 //! selection. It does not edit, and Arrange All is not here. Closing the window leaves the
 //! presentation open.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_render::RenderOpts;
 use egui::{Color32, CornerRadius, Rect, RichText, pos2, vec2};
 use serde_json::{Value, json};
@@ -95,12 +96,12 @@ pub fn show(app: &mut SlideApp, ctx: &egui::Context) {
                         ui.horizontal_centered(|ui| {
                             ui.label(RichText::new(title.clone()).font(crate::theme::bold(13.0)).color(t.text));
                             ui.add_space(16.0);
-                            ui.label(RichText::new(format!("Slide {} of {n}", slide + 1)).color(t.text_dim).font(crate::theme::font(13.0)));
+                            ui.label(RichText::new(tr_format(Message::SlideOf, &[&(slide + 1), &n])).color(t.text_dim).font(crate::theme::font(13.0)));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.add_enabled(slide + 1 < n, egui::Button::new("Next")).clicked() {
+                                if ui.add_enabled(slide + 1 < n, egui::Button::new(tr(Message::Next))).clicked() {
                                     let _ = app.run("view.newWindow", json!({"delta": 1}));
                                 }
-                                if ui.add_enabled(slide > 0, egui::Button::new("Previous")).clicked() {
+                                if ui.add_enabled(slide > 0, egui::Button::new(tr(Message::Previous))).clicked() {
                                     let _ = app.run("view.newWindow", json!({"delta": -1}));
                                 }
                             });

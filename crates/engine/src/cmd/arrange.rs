@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Arrange: order, group, align, distribute, rotate and flip.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_geom::{Point, Rect, Xfrm};
 use lantern_deck_model::{Shape, ShapeId, ShapeKind};
 use serde_json::{Value, json};
@@ -15,35 +16,35 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "guide.add",
-            "Add Guide",
+            crate::i18n::undo_labels::Label::GuideAdd.english(),
             ["View", "Show", "Guides"],
             None,
             "{vertical: bool, pos?: pt (default: the slide's centre)} → {index}. `defaults: true` adds the two centre guides when there are none",
             has_doc,
             guide_add
         ),
-        cmd!("guide.move", "Move Guide", [], None, "{index, pos: pt}", has_doc, guide_move),
-        cmd!("guide.delete", "Delete Guide", [], None, "{index}", has_doc, guide_delete),
+        cmd!("guide.move", crate::i18n::undo_labels::Label::GuideMove.english(), [], None, "{index, pos: pt}", has_doc, guide_move),
+        cmd!("guide.delete", crate::i18n::undo_labels::Label::GuideDelete.english(), [], None, "{index}", has_doc, guide_delete),
         cmd!(query "guide.list", "Guides", [], None, "{} → [{vertical, pos}]", has_doc, guide_list),
-        cmd!("arrange.bringToFront", "Bring to Front", ["Arrange"], Some("Cmd+Shift+]"), "{ids?}", has_selection, |s, p| order(s, p, 2)),
-        cmd!("arrange.bringForward", "Bring Forward", ["Arrange"], Some("Cmd+]"), "{ids?}", has_selection, |s, p| order(s, p, 1)),
-        cmd!("arrange.sendBackward", "Send Backward", ["Arrange"], Some("Cmd+["), "{ids?}", has_selection, |s, p| order(s, p, -1)),
-        cmd!("arrange.sendToBack", "Send to Back", ["Arrange"], Some("Cmd+Shift+["), "{ids?}", has_selection, |s, p| order(s, p, -2)),
+        cmd!("arrange.bringToFront", crate::i18n::undo_labels::Label::ArrangeBringToFront.english(), ["Arrange"], Some("Cmd+Shift+]"), "{ids?}", has_selection, |s, p| order(s, p, 2)),
+        cmd!("arrange.bringForward", crate::i18n::undo_labels::Label::ArrangeBringForward.english(), ["Arrange"], Some("Cmd+]"), "{ids?}", has_selection, |s, p| order(s, p, 1)),
+        cmd!("arrange.sendBackward", crate::i18n::undo_labels::Label::ArrangeSendBackward.english(), ["Arrange"], Some("Cmd+["), "{ids?}", has_selection, |s, p| order(s, p, -1)),
+        cmd!("arrange.sendToBack", crate::i18n::undo_labels::Label::ArrangeSendToBack.english(), ["Arrange"], Some("Cmd+Shift+["), "{ids?}", has_selection, |s, p| order(s, p, -2)),
         cmd!(
             "arrange.reorder",
-            "Reorder Objects",
+            crate::i18n::undo_labels::Label::ArrangeReorder.english(),
             ["Arrange"],
             None,
             "{id, index: position among its siblings (0 = back; a group's child stays in its group)} → {index}",
             has_slide,
             reorder
         ),
-        cmd!("arrange.group", "Group", ["Arrange"], Some("Cmd+Alt+G"), "{ids?}", has_two, group),
-        cmd!("arrange.ungroup", "Ungroup", ["Arrange"], Some("Cmd+Alt+Shift+G"), "{ids?}", has_selection, ungroup),
-        cmd!("arrange.regroup", "Regroup", ["Arrange"], Some("Cmd+Alt+J"), "{}", has_doc, regroup),
+        cmd!("arrange.group", crate::i18n::undo_labels::Label::ArrangeGroup.english(), ["Arrange"], Some("Cmd+Alt+G"), "{ids?}", has_two, group),
+        cmd!("arrange.ungroup", crate::i18n::undo_labels::Label::ArrangeUngroup.english(), ["Arrange"], Some("Cmd+Alt+Shift+G"), "{ids?}", has_selection, ungroup),
+        cmd!("arrange.regroup", crate::i18n::undo_labels::Label::ArrangeRegroup.english(), ["Arrange"], Some("Cmd+Alt+J"), "{}", has_doc, regroup),
         cmd!(
             "arrange.align",
-            "Align",
+            crate::i18n::undo_labels::Label::ArrangeAlign.english(),
             ["Arrange", "Align or Distribute"],
             None,
             "{edge: left|center|right|top|middle|bottom, to?: slide|selection (default: slide for one object), ids?}",
@@ -52,22 +53,22 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "arrange.distribute",
-            "Distribute",
+            crate::i18n::undo_labels::Label::ArrangeDistribute.english(),
             ["Arrange", "Align or Distribute"],
             None,
             "{dir: horizontal|vertical, to?: slide|selection, ids?}",
             has_selection,
             distribute
         ),
-        cmd!("arrange.rotateLeft", "Rotate Left 90°", ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
+        cmd!("arrange.rotateLeft", crate::i18n::undo_labels::Label::ArrangeRotateLeft.english(), ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
             .execute("shape.rotate", &with_param(p, "by", json!(-90.0)))),
-        cmd!("arrange.rotateRight", "Rotate Right 90°", ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
+        cmd!("arrange.rotateRight", crate::i18n::undo_labels::Label::ArrangeRotateRight.english(), ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
             .execute("shape.rotate", &with_param(p, "by", json!(90.0)))),
-        cmd!("arrange.flipHorizontal", "Flip Horizontal", ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
+        cmd!("arrange.flipHorizontal", crate::i18n::undo_labels::Label::ArrangeFlipHorizontal.english(), ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
             .execute("shape.flip", &with_param(p, "axis", json!("horizontal")))),
-        cmd!("arrange.flipVertical", "Flip Vertical", ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
+        cmd!("arrange.flipVertical", crate::i18n::undo_labels::Label::ArrangeFlipVertical.english(), ["Arrange", "Rotate or Flip"], None, "{ids?}", has_selection, |s, p| s
             .execute("shape.flip", &with_param(p, "axis", json!("vertical")))),
-        cmd!("arrange.nudge", "Nudge", [], None, "{dx, dy, ids?} (arrow keys: 6 pt, with Alt 1 pt)", has_selection, |s, p| s
+        cmd!("arrange.nudge", crate::i18n::undo_labels::Label::ArrangeNudge.english(), [], None, "{dx, dy, ids?} (arrow keys: 6 pt, with Alt 1 pt)", has_selection, |s, p| s
             .execute("shape.move", p)),
     ]
 }
@@ -81,7 +82,7 @@ fn order(s: &mut Session, p: &Value, how: i32) -> Result<Value> {
         return ok();
     }
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange", tr(Message::NoSlide)))?;
         order_tree(list, &ids, how, 0);
         Ok(())
     })?;
@@ -145,22 +146,22 @@ fn order_list(list: &mut Vec<Shape>, ids: &[ShapeId], how: i32) {
 /// Move one shape to `index` among its siblings (0 = back): the Selection pane's drag and drop.
 /// A shape stays in the list that holds it, so a group's child stays in its group.
 fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = id_param(p, "id", "arrange.reorder")?.ok_or_else(|| bad("arrange.reorder", "missing `id`"))?;
-    let to = usize_param(p, "index").ok_or_else(|| bad("arrange.reorder", "missing `index`"))?;
+    let id = id_param(p, "id", "arrange.reorder")?.ok_or_else(|| bad("arrange.reorder", tr(Message::MissingId)))?;
+    let to = usize_param(p, "index").ok_or_else(|| bad("arrange.reorder", tr(Message::MissingIndex)))?;
     let st = s.doc()?;
     let siblings: &[Shape] = match lantern_deck_model::parent_of(st.shapes(), id) {
-        None => return Err(bad("arrange.reorder", "no such shape")),
+        None => return Err(bad("arrange.reorder", tr(Message::NoSuchShape))),
         Some(None) => st.shapes(),
         Some(Some(g)) => st.shape(g).map(Shape::children).unwrap_or(&[]),
     };
-    let from = siblings.iter().position(|x| x.id == id).ok_or_else(|| bad("arrange.reorder", "no such shape"))?;
+    let from = siblings.iter().position(|x| x.id == id).ok_or_else(|| bad("arrange.reorder", tr(Message::NoSuchShape)))?;
     if from == to.min(siblings.len().saturating_sub(1)) {
         return Ok(json!({"index": from}));
     }
     s.edit(|doc, sel| {
-        let tree = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange.reorder", "no slide"))?;
-        let list = lantern_deck_model::sibling_list_mut(tree, id).ok_or_else(|| bad("arrange.reorder", "no such shape"))?;
-        let i = list.iter().position(|x| x.id == id).ok_or_else(|| bad("arrange.reorder", "no such shape"))?;
+        let tree = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange.reorder", tr(Message::NoSlide)))?;
+        let list = lantern_deck_model::sibling_list_mut(tree, id).ok_or_else(|| bad("arrange.reorder", tr(Message::NoSuchShape)))?;
+        let i = list.iter().position(|x| x.id == id).ok_or_else(|| bad("arrange.reorder", tr(Message::NoSuchShape)))?;
         let sh = list.remove(i);
         let at = to.min(list.len());
         list.insert(at, sh);
@@ -197,10 +198,10 @@ fn group(s: &mut Session, p: &Value) -> Result<Value> {
         let current = super::current_shapes(doc, sel).cloned().unwrap_or_default();
         let mut members: Vec<Shape> = current.iter().filter(|x| ids.contains(&x.id)).cloned().collect();
         if members.len() < 2 {
-            return Err(bad("arrange.group", "select two or more objects on the slide"));
+            return Err(bad("arrange.group", tr(Message::SelectTwoOrMoreObjectsOnTheSlide)));
         }
         if group_depth(&members) + 1 > MAX_GROUP_DEPTH {
-            return Err(bad("arrange.group", format!("groups can be nested at most {MAX_GROUP_DEPTH} deep")));
+            return Err(bad("arrange.group", tr_format(Message::GroupsCanBeNestedAtMostValueDeep, &[&MAX_GROUP_DEPTH])));
         }
         for m in &mut members {
             if m.xfrm.is_none() {
@@ -210,7 +211,7 @@ fn group(s: &mut Session, p: &Value) -> Result<Value> {
             m.ph = None;
         }
         let xs: Vec<Xfrm> = members.iter().filter_map(|m| m.xfrm).collect();
-        let b = union_bounds(&xs).ok_or_else(|| bad("arrange.group", "nothing to group"))?;
+        let b = union_bounds(&xs).ok_or_else(|| bad("arrange.group", tr(Message::NothingToGroup)))?;
         let gx = Xfrm::new(b.x0, b.y0, b.width(), b.height());
         let id = ShapeId(doc.alloc_id().ok_or_else(|| bad("arrange.group", NO_ID_SPACE))?);
         let n = super::current_shapes(doc, sel).map(|v| v.len()).unwrap_or(0);
@@ -221,7 +222,7 @@ fn group(s: &mut Session, p: &Value) -> Result<Value> {
             kind: ShapeKind::Group { children: members, child: gx },
             ..Default::default()
         };
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange.group", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange.group", tr(Message::NoSlide)))?;
         let at = list.iter().rposition(|x| ids.contains(&x.id)).unwrap_or(list.len());
         list.insert(at + 1, g);
         list.retain(|x| !ids.contains(&x.id));
@@ -345,7 +346,7 @@ pub fn child_to_parent(group: &Xfrm, ch: &Xfrm, c: &Xfrm) -> Xfrm {
 fn ungroup(s: &mut Session, p: &Value) -> Result<Value> {
     let ids = targets(s, p)?;
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange.ungroup", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("arrange.ungroup", tr(Message::NoSlide)))?;
         let mut out = Vec::with_capacity(list.len());
         let mut new_sel = vec![];
         for sh in list.drain(..) {
@@ -412,9 +413,9 @@ fn regroup(s: &mut Session, _p: &Value) -> Result<Value> {
             // The ungroup's selection held the group id; its children are the current selection when nothing else changed.
             let _ = prev_group;
             let ids = s.doc()?.selection.shapes.clone();
-            if ids.len() >= 2 { s.execute("arrange.group", &json!({"ids": ids})) } else { Err(bad("arrange.regroup", "nothing to regroup")) }
+            if ids.len() >= 2 { s.execute("arrange.group", &json!({"ids": ids})) } else { Err(bad("arrange.regroup", tr(Message::NothingToRegroup))) }
         }
-        None => Err(bad("arrange.regroup", "nothing to regroup")),
+        None => Err(bad("arrange.regroup", tr(Message::NothingToRegroup))),
     }
 }
 
@@ -425,14 +426,14 @@ fn align_to(cmd: &str, p: &Value) -> Result<Option<bool>> {
         None => Ok(None),
         Some(Some("slide")) => Ok(Some(true)),
         Some(Some("selection")) => Ok(Some(false)),
-        Some(_) => Err(bad(cmd, "`to` must be slide or selection")),
+        Some(_) => Err(bad(cmd, tr(Message::ToMustBeSlideOrSelection))),
     }
 }
 
 fn align(s: &mut Session, p: &Value) -> Result<Value> {
     let edge = match str_param(p, "edge") {
         Some(e @ ("left" | "center" | "right" | "top" | "middle" | "bottom")) => e.to_string(),
-        _ => return Err(bad("arrange.align", "`edge` must be left, center, right, top, middle or bottom")),
+        _ => return Err(bad("arrange.align", tr(Message::EdgeMustBeLeftCenterRightTopMiddle))),
     };
     let to = align_to("arrange.align", p)?;
     let ids = targets(s, p)?;
@@ -468,7 +469,7 @@ fn distribute(s: &mut Session, p: &Value) -> Result<Value> {
     let horiz = match p.get("dir").map(Value::as_str) {
         None | Some(Some("horizontal")) => true,
         Some(Some("vertical")) => false,
-        Some(_) => return Err(bad("arrange.distribute", "`dir` must be horizontal or vertical")),
+        Some(_) => return Err(bad("arrange.distribute", tr(Message::DirMustBeHorizontalOrVertical))),
     };
     let to = align_to("arrange.distribute", p)?;
     let ids = targets(s, p)?;
@@ -540,7 +541,7 @@ fn guide_add(s: &mut Session, p: &Value) -> Result<Value> {
     let limit = guide_limit(s, vertical)?;
     let pos = p.get("pos").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(limit / 2.0).clamp(0.0, limit);
     if s.doc()?.doc.guides.len() >= MAX_GUIDES {
-        return Err(bad("guide.add", "too many guides"));
+        return Err(bad("guide.add", tr(Message::TooManyGuides)));
     }
     s.edit(|doc, _| {
         doc.guides.push(lantern_deck_model::DrawGuide { vertical, pos });
@@ -549,9 +550,9 @@ fn guide_add(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn guide_index(s: &Session, p: &Value, cmd: &str) -> Result<usize> {
-    let i = usize_param(p, "index").ok_or_else(|| bad(cmd, "missing `index`"))?;
+    let i = usize_param(p, "index").ok_or_else(|| bad(cmd, tr(Message::MissingIndex)))?;
     if i >= s.doc()?.doc.guides.len() {
-        return Err(bad(cmd, "no such guide"));
+        return Err(bad(cmd, tr(Message::NoSuchGuide)));
     }
     Ok(i)
 }
@@ -560,7 +561,7 @@ fn guide_move(s: &mut Session, p: &Value) -> Result<Value> {
     let i = guide_index(s, p, "guide.move")?;
     let vertical = s.doc()?.doc.guides.get(i).is_some_and(|g| g.vertical);
     let limit = guide_limit(s, vertical)?;
-    let pos = p.get("pos").and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| bad("guide.move", "missing `pos`"))?.clamp(0.0, limit);
+    let pos = p.get("pos").and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| bad("guide.move", tr(Message::MissingPos)))?.clamp(0.0, limit);
     s.edit(|doc, _| {
         if let Some(g) = doc.guides.get_mut(i) {
             g.pos = pos;

@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{Arc, Result, Session, TextSel, Value, bad, body_mut, body_of, ed, edit_text, json, str_param};
 
 /// Built-in AutoCorrect replacements (common slips and symbols).
@@ -344,16 +345,16 @@ pub(super) fn autocorrect_options(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if let Some(Value::Array(a)) = p.get("add") {
         let (Some(from), Some(to)) = (a.first().and_then(Value::as_str), a.get(1).and_then(Value::as_str)) else {
-            return Err(bad("text.autocorrect", "`add` is [from, to]"));
+            return Err(bad("text.autocorrect", tr(Message::AddIsFromTo)));
         };
         let from = from.trim();
         if from.is_empty() || from.chars().any(char::is_whitespace) || from.chars().count() > 64 || to.chars().count() > 255 {
-            return Err(bad("text.autocorrect", "`from` is one word (up to 64 characters), `to` up to 255"));
+            return Err(bad("text.autocorrect", tr(Message::FromIsOneWordUpToCharactersTo)));
         }
         pr.ac_entries.retain(|(k, _)| k != from);
         pr.ac_removed.retain(|k| !k.eq_ignore_ascii_case(from));
         if pr.ac_entries.len() >= 2000 {
-            return Err(bad("text.autocorrect", "the list is full"));
+            return Err(bad("text.autocorrect", tr(Message::TheListIsFull)));
         }
         pr.ac_entries.push((from.to_string(), to.to_string()));
     }

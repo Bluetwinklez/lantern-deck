@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Table Design and Table Layout tabs.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_geom::{Affine, Point, Rect};
 use lantern_deck_model::{Shape, ShapeKind, Table};
 use serde_json::{Value, json};
@@ -13,46 +14,46 @@ use crate::{DocState, Result, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("table.insertRowAbove", "Insert Above", ["Table Layout", "Rows & Columns"], None, "{row?, id?}", has_selection, |s, p| rows_cols(
+        cmd!("table.insertRowAbove", crate::i18n::undo_labels::Label::TableInsertRowAbove.english(), ["Table Layout", "Rows & Columns"], None, "{row?, id?}", has_selection, |s, p| rows_cols(
             s,
             p,
             "rowAbove",
             "table.insertRowAbove"
         )),
-        cmd!("table.insertRowBelow", "Insert Below", ["Table Layout", "Rows & Columns"], None, "{row?, id?}", has_selection, |s, p| rows_cols(
+        cmd!("table.insertRowBelow", crate::i18n::undo_labels::Label::TableInsertRowBelow.english(), ["Table Layout", "Rows & Columns"], None, "{row?, id?}", has_selection, |s, p| rows_cols(
             s,
             p,
             "rowBelow",
             "table.insertRowBelow"
         )),
-        cmd!("table.insertColumnLeft", "Insert Left", ["Table Layout", "Rows & Columns"], None, "{col?, id?}", has_selection, |s, p| rows_cols(
+        cmd!("table.insertColumnLeft", crate::i18n::undo_labels::Label::TableInsertColumnLeft.english(), ["Table Layout", "Rows & Columns"], None, "{col?, id?}", has_selection, |s, p| rows_cols(
             s,
             p,
             "colLeft",
             "table.insertColumnLeft"
         )),
-        cmd!("table.insertColumnRight", "Insert Right", ["Table Layout", "Rows & Columns"], None, "{col?, id?}", has_selection, |s, p| rows_cols(
+        cmd!("table.insertColumnRight", crate::i18n::undo_labels::Label::TableInsertColumnRight.english(), ["Table Layout", "Rows & Columns"], None, "{col?, id?}", has_selection, |s, p| rows_cols(
             s,
             p,
             "colRight",
             "table.insertColumnRight"
         )),
-        cmd!("table.deleteRow", "Delete Rows", ["Table Layout", "Rows & Columns"], None, "{row?, id?}", has_selection, |s, p| rows_cols(
+        cmd!("table.deleteRow", crate::i18n::undo_labels::Label::TableDeleteRow.english(), ["Table Layout", "Rows & Columns"], None, "{row?, id?}", has_selection, |s, p| rows_cols(
             s,
             p,
             "delRow",
             "table.deleteRow"
         )),
-        cmd!("table.deleteColumn", "Delete Columns", ["Table Layout", "Rows & Columns"], None, "{col?, id?}", has_selection, |s, p| rows_cols(
+        cmd!("table.deleteColumn", crate::i18n::undo_labels::Label::TableDeleteColumn.english(), ["Table Layout", "Rows & Columns"], None, "{col?, id?}", has_selection, |s, p| rows_cols(
             s,
             p,
             "delCol",
             "table.deleteColumn"
         )),
-        cmd!("table.merge", "Merge Cells", ["Table Layout", "Merge"], None, "{from: [r, c], to: [r, c], id?}", has_selection, merge),
+        cmd!("table.merge", crate::i18n::undo_labels::Label::TableMerge.english(), ["Table Layout", "Merge"], None, "{from: [r, c], to: [r, c], id?}", has_selection, merge),
         cmd!(
             "table.split",
-            "Split Cells",
+            crate::i18n::undo_labels::Label::TableSplit.english(),
             ["Table Layout", "Merge"],
             None,
             "{cell?: [r, c] (else the edited cell), id?} | {row?: index, col?: index, id?}",
@@ -61,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "table.style",
-            "Table Styles",
+            crate::i18n::undo_labels::Label::TableStyle.english(),
             ["Table Design", "Table Styles"],
             None,
             "{style: medium2-accent1|light1-accent2|dark1-tx1|grid|none…, id?}",
@@ -70,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "table.options",
-            "Table Style Options",
+            crate::i18n::undo_labels::Label::TableOptions.english(),
             ["Table Design", "Table Style Options"],
             None,
             "{headerRow?: bool, totalRow?: bool, bandedRows?: bool, firstColumn?: bool, lastColumn?: bool, bandedColumns?: bool, id?}",
@@ -79,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "table.cellFill",
-            "Shading",
+            crate::i18n::undo_labels::Label::TableCellFill.english(),
             ["Table Design", "Table Styles"],
             None,
             "{color? | none?, cells?: [[r,c],…] (default: selected cells or all), id?}",
@@ -88,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "table.borders",
-            "Borders",
+            crate::i18n::undo_labels::Label::TableBorders.english(),
             ["Table Design", "Draw Borders"],
             None,
             "{which: all|outside|inside|insideH|insideV|top|bottom|left|right|diagDown|diagUp|none, color?, width?: pt, dash?: solid|dash|dot…, cells?: [[r,c],…] (default: selected cells or all), id?}",
@@ -97,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "table.cellMargins",
-            "Cell Margins",
+            crate::i18n::undo_labels::Label::TableCellMargins.english(),
             ["Table Layout", "Alignment"],
             None,
             "{preset?: normal|none|narrow|wide, left?, right?, top?, bottom?: pt, cells?, id?}",
@@ -106,30 +107,30 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "table.cellAlign",
-            "Align Cell Text",
+            crate::i18n::undo_labels::Label::TableCellAlign.english(),
             ["Table Layout", "Alignment"],
             None,
             "{anchor?: top|middle|bottom (vertical; top when neither anchor nor align is given), align?: left|center|right|justify (horizontal, applied to every paragraph of the cells), cells?, id?}",
             has_selection,
             cell_align
         ),
-        cmd!("table.distributeRows", "Distribute Rows", ["Table Layout", "Cell Size"], None, "{id?}", has_selection, |s, p| distribute(s, p, true)),
-        cmd!("table.distributeColumns", "Distribute Columns", ["Table Layout", "Cell Size"], None, "{id?}", has_selection, |s, p| distribute(
+        cmd!("table.distributeRows", crate::i18n::undo_labels::Label::TableDistributeRows.english(), ["Table Layout", "Cell Size"], None, "{id?}", has_selection, |s, p| distribute(s, p, true)),
+        cmd!("table.distributeColumns", crate::i18n::undo_labels::Label::TableDistributeColumns.english(), ["Table Layout", "Cell Size"], None, "{id?}", has_selection, |s, p| distribute(
             s, p, false
         )),
         cmd!(
             "table.columnWidth",
-            "Width",
+            crate::i18n::undo_labels::Label::TableColumnWidth.english(),
             ["Table Layout", "Cell Size"],
             None,
             "{col, width: pt, keepTotal?: bool (the next column absorbs the change), id?}",
             has_selection,
             column_width
         ),
-        cmd!("table.rowHeight", "Height", ["Table Layout", "Cell Size"], None, "{row, height: pt, id?}", has_selection, row_height),
+        cmd!("table.rowHeight", crate::i18n::undo_labels::Label::TableRowHeight.english(), ["Table Layout", "Cell Size"], None, "{row, height: pt, id?}", has_selection, row_height),
         cmd!(
             "table.drawLine",
-            "Draw Table",
+            crate::i18n::undo_labels::Label::TableDrawLine.english(),
             ["Table Design", "Draw Borders"],
             None,
             "{from: [x, y], to: [x, y] slide pt, id?: table (default: the one under `from`)} splits the cells the line crosses",
@@ -138,7 +139,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "table.eraseLine",
-            "Table Eraser",
+            crate::i18n::undo_labels::Label::TableEraseLine.english(),
             ["Table Design", "Draw Borders"],
             None,
             "{at: [x, y] slide pt, id?, tol?: pt (default 6)} merges the two cells on either side of the nearest border",
@@ -258,7 +259,7 @@ fn cell_param(p: &Value, key: &str, cmd: &str) -> Result<Option<(usize, usize)>>
     let idx = |x: &Value| x.as_u64().and_then(|x| usize::try_from(x).ok());
     match v.as_array().map(Vec::as_slice) {
         Some([r, c]) if let (Some(r), Some(c)) = (idx(r), idx(c)) => Ok(Some((r, c))),
-        _ => Err(bad(cmd, format!("`{key}` is not a valid cell: {v}"))),
+        _ => Err(bad(cmd, tr_format(Message::ValueIsNotAValidCellValue, &[&key, &v]))),
     }
 }
 
@@ -282,7 +283,7 @@ fn with_table(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut Table) -> R
                 .map(|t| t.shape)
                 .or(st.selection.cells.map(|c| c.0))
                 .or_else(|| st.selection.shapes.first().copied())
-                .ok_or_else(|| bad(cmd, "select a table"))?
+                .ok_or_else(|| bad(cmd, tr(Message::SelectATable)))?
         }
     };
     let r = edit_shapes(s, &json!({"id": id}), cmd, |sh| match &mut sh.kind {
@@ -290,7 +291,7 @@ fn with_table(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut Table) -> R
             // Edits walk the grid: bound it first (a loaded table need not be normalized yet).
             // An over-cap table is refused, not trimmed: a trim would delete rows while reporting success.
             if t.over_cap() {
-                return Err(bad(cmd, format!("the table is larger than {} cells; edit refused", lantern_deck_model::table::MAX_CELLS)));
+                return Err(bad(cmd, tr_format(Message::TheTableIsLargerThanValueCellsEdit, &[&lantern_deck_model::table::MAX_CELLS])));
             }
             t.normalize();
             f(t)?;
@@ -302,7 +303,7 @@ fn with_table(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut Table) -> R
             }
             Ok(())
         }
-        _ => Err(bad(cmd, "not a table")),
+        _ => Err(bad(cmd, tr(Message::NotATable))),
     })?;
     // The edited cell may have moved out of range.
     s.select(|doc, sel| {
@@ -334,17 +335,17 @@ fn rows_cols(s: &mut Session, p: &Value, op: &str, name: &'static str) -> Result
                     _ => t.insert_col(c.saturating_add(1)),
                 };
                 if !ok {
-                    return Err(bad(name, format!("the table is at its {}-cell limit", lantern_deck_model::table::MAX_CELLS)));
+                    return Err(bad(name, tr_format(Message::TheTableIsAtItsValueCellLimit, &[&lantern_deck_model::table::MAX_CELLS])));
                 }
             }
             "delRow" => {
                 if !t.delete_row(r) {
-                    return Err(bad(name, "can't delete the last row"));
+                    return Err(bad(name, tr(Message::CantDeleteTheLastRow)));
                 }
             }
             _ => {
                 if !t.delete_col(c) {
-                    return Err(bad(name, "can't delete the last column"));
+                    return Err(bad(name, tr(Message::CantDeleteTheLastColumn)));
                 }
             }
         }
@@ -354,13 +355,13 @@ fn rows_cols(s: &mut Session, p: &Value, op: &str, name: &'static str) -> Result
 
 fn merge(s: &mut Session, p: &Value) -> Result<Value> {
     let sel = s.doc()?.selection.cells;
-    let from = cell_param(p, "from", "table.merge")?.or(sel.map(|c| c.1)).ok_or_else(|| bad("table.merge", "missing `from`"))?;
-    let to = cell_param(p, "to", "table.merge")?.or(sel.map(|c| c.2)).ok_or_else(|| bad("table.merge", "missing `to`"))?;
+    let from = cell_param(p, "from", "table.merge")?.or(sel.map(|c| c.1)).ok_or_else(|| bad("table.merge", tr(Message::MissingFrom)))?;
+    let to = cell_param(p, "to", "table.merge")?.or(sel.map(|c| c.2)).ok_or_else(|| bad("table.merge", tr(Message::MissingTo)))?;
     with_table(
         s,
         p,
         "table.merge",
-        move |t| if t.merge(from.0, from.1, to.0, to.1) { Ok(()) } else { Err(bad("table.merge", "can't merge those cells")) },
+        move |t| if t.merge(from.0, from.1, to.0, to.1) { Ok(()) } else { Err(bad("table.merge", tr(Message::CantMergeThoseCells))) },
     )
 }
 
@@ -369,11 +370,11 @@ fn split(s: &mut Session, p: &Value) -> Result<Value> {
         Some(c) => c,
         None => at(s, p, "table.split")?,
     };
-    with_table(s, p, "table.split", move |t| if t.split(cell.0, cell.1) { Ok(()) } else { Err(bad("table.split", "that cell isn't merged")) })
+    with_table(s, p, "table.split", move |t| if t.split(cell.0, cell.1) { Ok(()) } else { Err(bad("table.split", tr(Message::ThatCellIsntMerged))) })
 }
 
 fn style(s: &mut Session, p: &Value) -> Result<Value> {
-    let st = str_param(p, "style").ok_or_else(|| bad("table.style", "missing `style`"))?.to_string();
+    let st = str_param(p, "style").ok_or_else(|| bad("table.style", tr(Message::MissingStyle)))?.to_string();
     with_table(s, p, "table.style", move |t| {
         t.style = st.clone();
         Ok(())
@@ -415,16 +416,16 @@ fn target_cells(s: &Session, p: &Value, cmd: &str) -> Result<impl Fn(&Table) -> 
     let cells: Option<Vec<(usize, usize)>> = match p.get("cells") {
         None | Some(Value::Null) => None,
         Some(Value::Array(a)) if a.len() > MAX_CELLS => {
-            return Err(bad(cmd, format!("`cells` lists {} cells; at most {MAX_CELLS}", a.len())));
+            return Err(bad(cmd, tr_format(Message::CellsListsValueCellsAtMostValue, &[&a.len(), &MAX_CELLS])));
         }
         Some(Value::Array(a)) => Some(
             a.iter()
                 .map(|c| {
-                    cell_param(&json!({ "cell": c }), "cell", cmd)?.ok_or_else(|| bad(cmd, format!("`cells` entry {c} is not a [row, col] cell")))
+                    cell_param(&json!({ "cell": c }), "cell", cmd)?.ok_or_else(|| bad(cmd, tr_format(Message::CellsEntryValueIsNotARowCol, &[&c])))
                 })
                 .collect::<Result<_>>()?,
         ),
-        Some(v) => return Err(bad(cmd, format!("`cells` is a list of [row, col] cells, not {v}"))),
+        Some(v) => return Err(bad(cmd, tr_format(Message::CellsIsAListOfRowColCells, &[&v]))),
     };
     let st = s.doc()?;
     // A selected range grows over the merged cells it touches; with only a caret, the caret's cell is used.
@@ -434,7 +435,7 @@ fn target_cells(s: &Session, p: &Value, cmd: &str) -> Result<impl Fn(&Table) -> 
         // Each listed cell must be in the table, so a command never reports success for a cell
         // it could not edit.
         (Some(c), _) => match c.iter().find(|(r, c)| *r >= t.n_rows() || *c >= t.n_cols()) {
-            Some((r, c)) => Err(bad(&cmd, format!("no cell [{r}, {c}]: the table has {} rows and {} columns", t.n_rows(), t.n_cols()))),
+            Some((r, c)) => Err(bad(&cmd, tr_format(Message::NoCellValueValueTheTableHasValue, &[&r, &c, &t.n_rows(), &t.n_cols()]))),
             None => Ok(c.clone()),
         },
         (None, Some((a, b, range))) => {
@@ -470,14 +471,14 @@ fn borders(s: &mut Session, p: &Value) -> Result<Value> {
     let which = str_param(p, "which").unwrap_or("all").to_string();
     const WHICH: [&str; 12] = ["all", "outside", "inside", "insideH", "insideV", "top", "bottom", "left", "right", "diagDown", "diagUp", "none"];
     if !WHICH.contains(&which.as_str()) {
-        return Err(bad("table.borders", format!("unknown `which` {which:?}; one of {}", WHICH.join(", "))));
+        return Err(bad("table.borders", tr_format(Message::UnknownWhichValueOneOfValue, &[&format_args!("{:?}", which), &WHICH.join(", ")])));
     }
     let color = color_param(p, "color").unwrap_or_else(|| lantern_deck_model::ColorRef::rgb(lantern_deck_color::Rgba::rgb(0, 0, 0)));
     let width = f64_param(p, "width").filter(|w| w.is_finite()).unwrap_or(1.0).clamp(0.0, 100.0);
     let mut line = Line::solid(color, width);
     if let Some(d) = str_param(p, "dash").filter(|d| *d != "solid") {
         if !lantern_deck_model::style::Dash::PRESETS.contains(&d) {
-            return Err(bad("table.borders", format!("unknown dash {d:?}; one of {}", lantern_deck_model::style::Dash::PRESETS.join(", "))));
+            return Err(bad("table.borders", tr_format(Message::UnknownDashValueOneOfValue, &[&format_args!("{:?}", d), &lantern_deck_model::style::Dash::PRESETS.join(", ")])));
         }
         line.dash = Some(lantern_deck_model::style::Dash::Preset { name: d.to_string() });
     }
@@ -555,7 +556,7 @@ fn cell_margins(s: &mut Session, p: &Value) -> Result<Value> {
         Some("narrow") => [3.6; 4],
         Some("wide") => [14.4, 14.4, 14.4, 14.4],
         Some("normal") | None => [7.2, 7.2, 3.6, 3.6],
-        Some(o) => return Err(bad("table.cellMargins", format!("unknown preset {o:?}; one of normal, none, narrow, wide"))),
+        Some(o) => return Err(bad("table.cellMargins", tr_format(Message::UnknownPresetValueOneOfNormalNoneNarrow, &[&format_args!("{:?}", o)]))),
     };
     let side = |k: &str, i: usize| f64_param(p, k).filter(|v| v.is_finite()).map_or(base[i], |v| v.clamp(0.0, 400.0));
     let m = [side("left", 0), side("right", 1), side("top", 2), side("bottom", 3)];
@@ -575,7 +576,7 @@ fn cell_align(s: &mut Session, p: &Value) -> Result<Value> {
     // A value that is not a string is refused, not taken as absent.
     for k in ["align", "anchor"] {
         if p.get(k).is_some_and(|v| !v.is_null() && !v.is_string()) {
-            return Err(bad("table.cellAlign", format!("`{k}` is a name such as {}", if k == "align" { "left or center" } else { "top or middle" })));
+            return Err(bad("table.cellAlign", tr_format(Message::ValueIsANameSuchAsValue, &[&k, &(if k == "align" { "left or center" } else { "top or middle" })])));
         }
     }
     // Without `align`, the vertical anchor is the whole command (top when not given).
@@ -585,7 +586,7 @@ fn cell_align(s: &mut Session, p: &Value) -> Result<Value> {
         Some("center" | "centre" | "ctr") => Some(Align::Center),
         Some("right" | "r") => Some(Align::Right),
         Some("justify" | "just") => Some(Align::Justify),
-        Some(o) => return Err(bad("table.cellAlign", format!("unknown align {o:?}; one of left, center, right, justify"))),
+        Some(o) => return Err(bad("table.cellAlign", tr_format(Message::UnknownAlignValueOneOfLeftCenterRight, &[&format_args!("{:?}", o)]))),
     };
     let anchor = match (str_param(p, "anchor"), align) {
         (None, Some(_)) => None,
@@ -593,7 +594,7 @@ fn cell_align(s: &mut Session, p: &Value) -> Result<Value> {
             "middle" | "center" | "ctr" => Anchor::Middle,
             "bottom" | "b" => Anchor::Bottom,
             "top" | "t" => Anchor::Top,
-            o => return Err(bad("table.cellAlign", format!("unknown anchor {o:?}; one of top, middle, bottom"))),
+            o => return Err(bad("table.cellAlign", tr_format(Message::UnknownAnchorValueOneOfTopMiddleBottom, &[&format_args!("{:?}", o)]))),
         }),
     };
     let targets = target_cells(s, p, "table.cellAlign")?;
@@ -629,7 +630,7 @@ fn distribute(s: &mut Session, p: &Value, rows: bool) -> Result<Value> {
 
 fn column_width(s: &mut Session, p: &Value) -> Result<Value> {
     let (_, c) = at(s, p, "table.columnWidth")?;
-    let w = f64_param(p, "width").ok_or_else(|| bad("table.columnWidth", "missing `width`"))?.clamp(4.0, 4000.0);
+    let w = f64_param(p, "width").ok_or_else(|| bad("table.columnWidth", tr(Message::MissingWidth)))?.clamp(4.0, 4000.0);
     let keep_total = bool_or(p, "keepTotal", false);
     with_table(s, p, "table.columnWidth", move |t| {
         // Keeping the table's width, the column to the right gives or takes the difference (dragging
@@ -658,7 +659,7 @@ fn column_width(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn row_height(s: &mut Session, p: &Value) -> Result<Value> {
     let (r, _) = at(s, p, "table.rowHeight")?;
-    let h = f64_param(p, "height").ok_or_else(|| bad("table.rowHeight", "missing `height`"))?.clamp(4.0, 4000.0);
+    let h = f64_param(p, "height").ok_or_else(|| bad("table.rowHeight", tr(Message::MissingHeight)))?.clamp(4.0, 4000.0);
     with_table(s, p, "table.rowHeight", move |t| {
         if let Some(x) = t.rows.get_mut(r) {
             x.height = h;
@@ -670,7 +671,7 @@ fn row_height(s: &mut Session, p: &Value) -> Result<Value> {
 fn select_cells(s: &mut Session, p: &Value) -> Result<Value> {
     let id = match id_param(p, "id", "table.selectCells")? {
         Some(i) => i,
-        None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("table.selectCells", "select a table"))?,
+        None => s.doc()?.selection.shapes.first().copied().ok_or_else(|| bad("table.selectCells", tr(Message::SelectATable)))?,
     };
     let from = cell_param(p, "from", "table.selectCells")?.unwrap_or((0, 0));
     let to = cell_param(p, "to", "table.selectCells")?.unwrap_or(from);
@@ -806,21 +807,21 @@ pub(crate) fn table_at(s: &Session, p: &Value, at: (f64, f64)) -> Option<(lanter
 }
 
 fn draw_line(s: &mut Session, p: &Value) -> Result<Value> {
-    let from = point_param(p, "from").ok_or_else(|| bad("table.drawLine", "missing `from`"))?;
-    let to = point_param(p, "to").ok_or_else(|| bad("table.drawLine", "missing `to`"))?;
-    let (id, o) = table_at(s, p, from).ok_or_else(|| bad("table.drawLine", "no table there"))?;
+    let from = point_param(p, "from").ok_or_else(|| bad("table.drawLine", tr(Message::MissingFrom)))?;
+    let to = point_param(p, "to").ok_or_else(|| bad("table.drawLine", tr(Message::MissingTo)))?;
+    let (id, o) = table_at(s, p, from).ok_or_else(|| bad("table.drawLine", tr(Message::NoTableThere)))?;
     let (a, b) = ((from.0 - o.0, from.1 - o.1), (to.0 - o.0, to.1 - o.1));
     with_table(s, &json!({"id": id.0}), "table.drawLine", move |t| {
-        if crate::drawtable::draw_line(t, a, b) { Ok(()) } else { Err(bad("table.drawLine", "the line doesn't divide any cell")) }
+        if crate::drawtable::draw_line(t, a, b) { Ok(()) } else { Err(bad("table.drawLine", tr(Message::TheLineDoesntDivideAnyCell))) }
     })
 }
 
 fn erase_line(s: &mut Session, p: &Value) -> Result<Value> {
-    let at = point_param(p, "at").ok_or_else(|| bad("table.eraseLine", "missing `at`"))?;
+    let at = point_param(p, "at").ok_or_else(|| bad("table.eraseLine", tr(Message::MissingAt)))?;
     let tol = p.get("tol").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(6.0).clamp(0.5, 50.0);
-    let (id, o) = table_at(s, p, at).ok_or_else(|| bad("table.eraseLine", "no table there"))?;
+    let (id, o) = table_at(s, p, at).ok_or_else(|| bad("table.eraseLine", tr(Message::NoTableThere)))?;
     let q = (at.0 - o.0, at.1 - o.1);
     with_table(s, &json!({"id": id.0}), "table.eraseLine", move |t| {
-        if crate::drawtable::erase_at(t, q, tol) { Ok(()) } else { Err(bad("table.eraseLine", "no border to erase there")) }
+        if crate::drawtable::erase_at(t, q, tol) { Ok(()) } else { Err(bad("table.eraseLine", tr(Message::NoBorderToEraseThere))) }
     })
 }

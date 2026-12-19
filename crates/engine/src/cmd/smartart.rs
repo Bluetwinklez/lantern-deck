@@ -187,7 +187,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.setNodes",
-            "Edit Diagram Text",
+            crate::i18n::undo_labels::Label::SmartArtSetNodes.english(),
             ["Diagram Design", "Create Graphic"],
             None,
             "{id?, nodes?: [{text, level}], lines?: [string] (leading tabs set the level), index?, text?, title?} (index + text edits one node; title: its Name and Title box)",
@@ -196,7 +196,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.addNode",
-            "Add Shape",
+            crate::i18n::undo_labels::Label::SmartArtAddNode.english(),
             ["Diagram Design", "Create Graphic"],
             None,
             "{id?, index?, position?: after|before|below|above|assistant, text?} → {index} (default: after the last node)",
@@ -205,18 +205,18 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.removeNode",
-            "Remove Shape",
+            crate::i18n::undo_labels::Label::SmartArtRemoveNode.english(),
             ["Diagram Design", "Create Graphic"],
             None,
             "{id?, index} (its sub-points move up one level)",
             has_selection,
             remove_node
         ),
-        cmd!("smartArt.promote", "Promote", ["Diagram Design", "Create Graphic"], None, "{id?, index}", has_selection, promote),
-        cmd!("smartArt.demote", "Demote", ["Diagram Design", "Create Graphic"], None, "{id?, index}", has_selection, demote),
+        cmd!("smartArt.promote", crate::i18n::undo_labels::Label::SmartArtPromote.english(), ["Diagram Design", "Create Graphic"], None, "{id?, index}", has_selection, promote),
+        cmd!("smartArt.demote", crate::i18n::undo_labels::Label::SmartArtDemote.english(), ["Diagram Design", "Create Graphic"], None, "{id?, index}", has_selection, demote),
         cmd!(
             "smartArt.layout",
-            "Change Layout",
+            crate::i18n::undo_labels::Label::SmartArtLayout.english(),
             ["Diagram Design", "Layouts"],
             None,
             "{id?, kind: list|blockList|hBulletList|process|chevron|verticalProcess|stepUp|cycle|blockCycle|radial|hierarchy|pyramid|invertedPyramid|matrix|titledMatrix|pictureList|pictureCaption|pictureProcess|pictureHList|timeline|venn|target|textCycle|continuousCycle|horizontalHierarchy|gridMatrix|gear|funnel|segmentedCycle|multidirectionalCycle|orgChart|halfCircleOrgChart|cycleMatrix|segmentedPyramid|pie|nameTitleOrgChart|verticalBoxList|trapezoidList|tableList|accentProcess|continuousBlockProcess|bendingProcess|linearVenn|stackedVenn|nestedTarget}",
@@ -225,7 +225,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.fromText",
-            "Convert to Diagram",
+            crate::i18n::undo_labels::Label::SmartArtFromText.english(),
             ["Home", "Paragraph"],
             None,
             "{id?, kind?} → {id} (a text box or placeholder becomes a Diagram graphic in its place: one node per paragraph, indent levels kept)",
@@ -234,7 +234,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.toText",
-            "Convert to Text",
+            crate::i18n::undo_labels::Label::SmartArtToText.english(),
             ["Diagram Design", "Reset"],
             None,
             "{id?} → {id} (the graphic becomes a text box of its outline, bulleted by level)",
@@ -243,7 +243,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.toShapes",
-            "Convert to Shapes",
+            crate::i18n::undo_labels::Label::SmartArtToShapes.english(),
             ["Diagram Design", "Reset"],
             None,
             "{id?} (the graphic becomes a plain group of its shapes; the outline is dropped)",
@@ -252,7 +252,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.picture",
-            "Insert Picture in Diagram",
+            crate::i18n::undo_labels::Label::SmartArtPicture.english(),
             ["Diagram Design", "Create Graphic"],
             None,
             "{id?, index, data?: base64 | path?: string | reset?: bool} (the node's picture placeholder in picture layouts)",
@@ -261,7 +261,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.style",
-            "Diagram Styles",
+            crate::i18n::undo_labels::Label::SmartArtStyle.english(),
             ["Diagram Design", "Diagram Styles"],
             None,
             "{id?, style: flat|subtle|intense|outline|polished|inset|cartoon|powder|brick}",
@@ -270,7 +270,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "smartArt.colors",
-            "Change Colors",
+            crate::i18n::undo_labels::Label::SmartArtColors.english(),
             ["Diagram Design", "Diagram Styles"],
             None,
             "{id?, colors: colorful|range23|range34|range45|range56|accent1|…|accent6|accent1Grad|…|accent6Grad}",

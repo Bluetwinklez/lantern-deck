@@ -5,24 +5,26 @@
 //! roots ([`crate::file_access`]) are checked in one place. A command module that called
 //! `std::fs` itself would bypass them; a test in `file_access` keeps that from happening.
 
+use crate::i18n::{Message, tr_format};
+
 /// The bytes of the file at `path`, inside the automation read root when there is one.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
     crate::file_access::check_read(path)?;
     let meta = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?;
     if !meta.is_file() {
-        return Err(format!("{path}: not a regular file"));
+        return Err(tr_format(Message::ValueNotARegularFile, &[&path]));
     }
     const MAX_FILE_SIZE: u64 = 2 << 30; // 2 GiB
     if meta.len() > MAX_FILE_SIZE {
-        return Err(format!("{path}: file size {} exceeds 2 GiB limit", meta.len()));
+        return Err(tr_format(Message::ValueFileSizeValueExceedsGiBLimit, &[&path, &meta.len()]));
     }
     std::fs::read(path).map_err(|e| format!("{path}: {e}"))
 }
 
 #[cfg(target_arch = "wasm32")]
 pub fn read_file(path: &str) -> Result<Vec<u8>, String> {
-    Err(format!("{path}: files are opened through the browser on the web"))
+    Err(tr_format(Message::ValueFilesAreOpenedThroughTheBrowserOn, &[&path]))
 }
 
 /// Write `bytes` to the file at `path`, inside the automation write root when there is one.
@@ -107,7 +109,7 @@ fn write_file_inner(path: &str, bytes: &[u8], replace: bool) -> Result<(), Strin
 
 #[cfg(target_arch = "wasm32")]
 pub fn write_file(path: &str, _bytes: &[u8]) -> Result<(), String> {
-    Err(format!("{path}: saving to a path is not available in the browser"))
+    Err(tr_format(Message::ValueSavingToAPathIsNotAvailable, &[&path]))
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Inspection for agents: the deck, slides and shapes as JSON (verify work without screenshots).
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_model::resolve::{self, Ctx};
 use lantern_deck_model::text::Hyperlink;
 use lantern_deck_model::{Shape, ShapeKind};
@@ -115,7 +116,7 @@ fn round(v: f64) -> f64 {
 fn slide(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let i = usize_param(p, "index").unwrap_or(st.selection.slide);
-    let sl = st.doc.slides.get(i).ok_or_else(|| bad("slide.inspect", format!("no slide {i}")))?;
+    let sl = st.doc.slides.get(i).ok_or_else(|| bad("slide.inspect", tr_format(Message::NoSlideAtIndex, &[&i])))?;
     let ctx = Ctx::for_slide(&st.doc, sl);
     let shapes: Vec<Value> = sl.shapes.iter().map(|sh| shape_summary(ctx.as_ref(), sh, 0)).collect();
     let bg = ctx.as_ref().map(|c| match resolve::background(c, Some(sl)) {
@@ -141,7 +142,7 @@ fn slide(s: &mut Session, p: &Value) -> Result<Value> {
 fn actions(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let i = opt_usize_param(p, "index", "slide.actions")?.unwrap_or(st.selection.slide);
-    let sl = st.doc.slides.get(i).ok_or_else(|| bad("slide.actions", format!("no slide {i}")))?;
+    let sl = st.doc.slides.get(i).ok_or_else(|| bad("slide.actions", tr_format(Message::NoSlideAtIndex, &[&i])))?;
     let mut found = Vec::new();
     for sh in &sl.shapes {
         collect_actions(sh, &mut Vec::new(), &mut found);
@@ -205,8 +206,8 @@ fn action_entry(owner: Value, event: &str, link: &Hyperlink) -> Value {
 fn shape(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let id =
-        id_param(p, "id", "shape.inspect")?.or_else(|| st.selection.shapes.first().copied()).ok_or_else(|| bad("shape.inspect", "missing `id`"))?;
-    let sh = st.shape(id).ok_or_else(|| bad("shape.inspect", format!("no shape {id}")))?;
+        id_param(p, "id", "shape.inspect")?.or_else(|| st.selection.shapes.first().copied()).ok_or_else(|| bad("shape.inspect", tr(Message::MissingId)))?;
+    let sh = st.shape(id).ok_or_else(|| bad("shape.inspect", tr_format(Message::NoShapeValue, &[&id])))?;
     let x = xfrm_of(&st.doc, &st.selection, sh);
     Ok(json!({"shape": serde_json::to_value(sh).unwrap_or_default(), "box": x}))
 }

@@ -3,7 +3,11 @@ use std::path::{Path, PathBuf};
 
 const BANNED: &[&str] = &["SmartArt", "WordArt"];
 const ALLOWED: &[&str] = &["SmartArt Design"];
-const ROOTS: &[&str] = &["src", "../engine/src/cmd"];
+const ROOTS: &[&str] = &["src", "../engine/src/cmd", "../engine/src/locales"];
+const TEXT_CALLS: &[&str] = &[
+    ".label(", ".heading(", ".button(", ".small_button(", ".menu_button(", ".link(", ".hint_text(", ".on_hover_text(",
+    ".on_disabled_hover_text(", ".selected_text(", ".set_status(", "Label::new(", "Button::new(", "RichText::new(",
+];
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -187,10 +191,6 @@ fn catalog_copy(prefix: &str, literal: &str) -> bool {
         outside_fields.push_str(part.split_once('}').map_or(part, |(_, tail)| tail));
     }
     let text = outside_fields.trim();
-    const TEXT_CALLS: &[&str] = &[
-        ".label(", ".heading(", ".button(", ".small_button(", ".menu_button(", ".link(", ".hint_text(", ".on_hover_text(",
-        ".on_disabled_hover_text(", ".selected_text(", ".set_status(", "Label::new(", "Button::new(", "RichText::new(",
-    ];
     text.chars().any(char::is_alphabetic)
         && (text.chars().next().is_some_and(char::is_uppercase)
             || text.starts_with('(')
@@ -267,6 +267,54 @@ fn ribbon_panels_and_canvas_use_catalog_for_display_copy() {
     check_catalog_roots(&["ribbon.rs", "ribbon", "panels.rs", "panels", "canvas.rs", "canvas"]);
 }
 
+fn before_format(prefix: &str) -> &str {
+    let prefix = prefix.trim_end();
+    prefix.strip_suffix("format!(").map_or(prefix, str::trim_end)
+}
+
+fn direct_display_copy(prefix: &str, literal: &str) -> bool {
+    let call = before_format(prefix);
+    TEXT_CALLS.iter().any(|suffix| call.ends_with(suffix))
+        && catalog_copy(call, literal)
+        && !matches!(literal, "A+" | "A-" | "A−" | "RRGGBB" | "{w} pt")
+}
+
+fn second_argument(prefix: &str, call: &str) -> bool {
+    let Some((_, first)) = prefix.rsplit_once(call) else { return false };
+    let Some(first) = first.trim_end().strip_suffix(',') else { return false };
+    let first = first.trim();
+    first.strip_prefix('"').and_then(|s| s.strip_suffix('"')).is_some_and(|s| !s.contains('"'))
+        || (!first.is_empty() && first.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'&' | b':')))
+}
+
+fn engine_catalog_copy(prefix: &str, literal: &str) -> bool {
+    let call = before_format(prefix);
+    (second_argument(call, "bad(")
+        || second_argument(call, "cmd!(")
+        || call.ends_with("EngineError::Other(")
+        || call.ends_with("Err(")
+        || call.ends_with(".begin(")
+        || call.ends_with(".commit_named(")
+        || call.ends_with("HistoryEntry { label:"))
+        && literal.chars().any(char::is_alphabetic)
+        && !matches!(literal, "{path}: {e}" | "{name}: {e}" | "{name}: {other}" | "{}: {e}")
+}
+
+#[test]
+fn whole_crate_uses_catalog_for_display_copy() {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut failures = Vec::new();
+    check_tree(&base.join("src"), &mut failures, |path, prefix, literal| {
+        direct_display_copy(prefix, literal) && !catalog_exception(path, literal)
+    });
+    check_tree(&base.join("../engine/src"), &mut failures, |_, prefix, literal| engine_catalog_copy(prefix, literal));
+    check_tree(&base.join("../../apps/lantern-deck/src"), &mut failures, |_, prefix, _| {
+        prefix.trim_end().ends_with(".add_filter(")
+    });
+    failures.sort();
+    assert!(failures.is_empty(), "Move display strings to the message catalog:\n{}", failures.join("\n"));
+}
+
 #[test]
 fn catalog_guard_flags_plain_and_formatted_copy() {
     assert!(catalog_copy("ui.label(", "hello"));
@@ -275,6 +323,11 @@ fn catalog_guard_flags_plain_and_formatted_copy() {
     assert!(catalog_copy("", "Remove from Recent"));
     assert!(!catalog_copy("", "file.openBytes"));
     assert!(!catalog_copy("format!(", "{count:.2}%"));
+    assert!(direct_display_copy("app.set_status(\n    format!(\n", "Could not read {name}"));
+    assert!(engine_catalog_copy("bad(\n    CMD,\n    format!(\n", "Missing {key}"));
+    assert!(engine_catalog_copy("cmd!(\n    \"edit.delete\",\n    ", "Delete"));
+    assert!(!engine_catalog_copy("cmd!(query \"slide.list\", ", "Slides"));
+    assert!(!engine_catalog_copy("cmd!(\"edit.delete\", ", "123"));
 }
 
 #[test]

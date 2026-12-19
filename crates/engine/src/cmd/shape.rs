@@ -2,6 +2,7 @@
 //! Shape Format: position and size, rotation, flips, geometry, fill, outline, effects, styles,
 //! names and alt text.
 
+use crate::i18n::{Message, tr};
 use std::collections::HashMap;
 
 use lantern_deck_color::{ColorTransform, Rgba, SchemeSlot};
@@ -32,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.connect",
-            "Connect Shapes",
+            crate::i18n::undo_labels::Label::ShapeConnect.english(),
             [],
             None,
             "{from: shape id, to: shape id, fromSite?, toSite?: site index (default: the closest pair), id?: existing line to glue (else a new connector), preset?: straightConnector1|bentConnector3|curvedConnector3} → {id}",
@@ -41,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.freeform",
-            "Freeform",
+            crate::i18n::undo_labels::Label::ShapeFreeform.english(),
             ["Insert", "Shapes"],
             None,
             "{points: [[x, y], …] slide pt (≥ 2), closed?: bool (filled shape), smooth?: bool (curve through the points)} → {id}",
@@ -50,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "draw.inkToShape",
-            "Ink to Shape",
+            crate::i18n::undo_labels::Label::DrawInkToShape.english(),
             ["Draw", "Convert"],
             None,
             "{} → {shapes: [ids], kept: n} turns recognisable ink strokes on the slide into lines, rectangles, ellipses and triangles",
@@ -60,18 +61,18 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "shape.sites", "Connection Sites", [], None, "{id} → [[x, y]] connection sites in slide points", has_slide, sites),
         cmd!(
             "shape.move",
-            "Move",
+            crate::i18n::Message::Move.english(),
             [],
             None,
             "{dx?: pt (relative), dy?: pt (relative), ids?} | {x?: pt (absolute), y?: pt (absolute), ids?}",
             has_selection,
             move_by
         ),
-        cmd!("shape.resize", "Size", ["Shape Format", "Size"], None, "{w?: pt, h?: pt, lockAspect?: bool, ids?}", has_selection, resize),
-        cmd!("shape.setBounds", "Position and Size", [], None, "{x, y, w, h, ids?}", has_selection, set_bounds),
+        cmd!("shape.resize", crate::i18n::Message::Size.english(), ["Shape Format", "Size"], None, "{w?: pt, h?: pt, lockAspect?: bool, ids?}", has_selection, resize),
+        cmd!("shape.setBounds", crate::i18n::undo_labels::Label::ShapeSetBounds.english(), [], None, "{x, y, w, h, ids?}", has_selection, set_bounds),
         cmd!(
             "shape.rotate",
-            "Rotation",
+            crate::i18n::Message::Rotation.english(),
             ["Shape Format", "Arrange", "Rotate"],
             None,
             "{deg?: absolute, by?: relative, ids?, gesture?: move|end}",
@@ -80,19 +81,19 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.sizePosition",
-            "Size and Position…",
+            crate::i18n::undo_labels::Label::ShapeSizePosition.english(),
             ["Shape Format", "Size"],
             None,
             "{x?, y?: pt, w?, h?: pt, rot?: deg, scaleW?, scaleH?: percent of the current size (100 = unchanged), lockAspect?: bool, ids?} — with none of those keys, opens the dialog",
             has_selection,
             size_position
         ),
-        cmd!("shape.flip", "Flip", ["Shape Format", "Arrange", "Rotate"], None, "{axis: horizontal|vertical, ids?}", has_selection, flip),
-        cmd!("shape.adjust", "Adjust Shape", [], None, "{index, value (file units), ids?}", has_selection, adjust),
-        cmd!("shape.change", "Change Shape", ["Shape Format", "Insert Shapes", "Edit Shape"], None, "{preset, ids?}", has_selection, change),
+        cmd!("shape.flip", crate::i18n::undo_labels::Label::ShapeFlip.english(), ["Shape Format", "Arrange", "Rotate"], None, "{axis: horizontal|vertical, ids?}", has_selection, flip),
+        cmd!("shape.adjust", crate::i18n::Message::AdjustShape.english(), [], None, "{index, value (file units), ids?}", has_selection, adjust),
+        cmd!("shape.change", crate::i18n::undo_labels::Label::ShapeChange.english(), ["Shape Format", "Insert Shapes", "Edit Shape"], None, "{preset, ids?}", has_selection, change),
         cmd!(
             "shape.smoothCorners",
-            "Smooth Corners",
+            crate::i18n::undo_labels::Label::ShapeSmoothCorners.english(),
             ["Shape Format", "Insert Shapes", "Edit Shape"],
             None,
             "{smoothing: 0..100 (%), radius?: pt (default: the rounded rectangle's own), ids?} → rectangle outline with smoothed (squircle) corners",
@@ -101,7 +102,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.fill",
-            "Shape Fill",
+            crate::i18n::undo_labels::Label::ShapeFill.english(),
             ["Shape Format", "Shape Styles"],
             None,
             "{color? | none?: true | background?: true (the slide background shows through; shapes and text boxes only) | gradient?: {stops: [[pos 0..1, color]], kind?: linear|radial|rectangular|path, angle?: deg (linear), focus?: [l, t, r, b] fractions (radial, rectangular and path: where the first stop sits), rotateWithShape?: bool (false keeps linear and radial gradients upright on the slide; rectangular and path gradients turn with the shape when drawn)} | picture?: base64 | pattern?: {preset, fg, bg} | transparency?: 0..1 | reset?: true, ids?}; pictureProps?: {tile?: bool, offsetX?, offsetY?: pt, scaleX?, scaleY?: 0..10, align?: tl|t|tr|l|ctr|r|bl|b|br, mirror?: none|x|y|xy, stretch?: [l, t, r, b] fractions, rotateWithShape?: bool} adjusts a picture fill; a group also formats its members",
@@ -110,7 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.line",
-            "Shape Outline",
+            crate::i18n::undo_labels::Label::ShapeLine.english(),
             ["Shape Format", "Shape Styles"],
             None,
             "{color?, none?, width?: pt, dash?: solid|dot|dash|lgDash|dashDot|sysDot|sysDash, cap?: flat|round|square, join?: round|bevel|miter, compound?: single|double|thickThin|thinThick|triple, head?: none|triangle|stealth|diamond|oval|arrow, tail?, headSize?: sm|med|lg, tailSize?, reset?, ids?}; a group also formats its members",
@@ -119,7 +120,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.effects",
-            "Shape Effects",
+            crate::i18n::undo_labels::Label::ShapeEffects.english(),
             ["Shape Format", "Shape Styles"],
             None,
             "{shadow?: none|outer|inner|perspective|{color, blur, dist, dir}, glow?: none|{color, radius}, softEdges?: pt, reflection?: none|tight|half|full, bevel?: none|circle|…, threeD?: {camera?: preset, rotX?, rotY?, rotZ?: deg, z?: pt, bevelTop?, bevelBottom?: none|circle|…, bevelTopW?, bevelTopH?, bevelBottomW?, bevelBottomH?, depth?, contour?: pt, material?, lighting?, reset?: true}, shadowProps?: {color?, transparency?: 0..1, size?: 0.01..2 (1 = 100%), blur?: pt, dist?: pt, dir?: deg}, glowProps?: {color?, transparency?, radius?: pt}, reflectionProps?: {transparency?, size?: 0..1, dist?: pt, blur?: pt}, reset?, ids?} (the *Props keys adjust the current effect, adding a default one when there is none)",
@@ -128,29 +129,29 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.quickStyle",
-            "Quick Styles",
+            crate::i18n::undo_labels::Label::ShapeQuickStyle.english(),
             ["Home", "Drawing"],
             None,
             "{index: 0..41 (theme style row×accent), ids?}",
             has_selection,
             quick_style
         ),
-        cmd!("shape.rename", "Rename", ["Selection Pane"], None, "{name, id?}", has_selection, rename),
-        cmd!("shape.altText", "Alt Text", ["Shape Format", "Accessibility"], None, "{text, decorative?: bool, ids?}", has_selection, alt_text),
-        cmd!("shape.visible", "Show/Hide", ["Selection Pane"], None, "{visible?: bool, ids?}", has_selection, visible),
+        cmd!("shape.rename", crate::i18n::undo_labels::Label::ShapeRename.english(), ["Selection Pane"], None, "{name, id?}", has_selection, rename),
+        cmd!("shape.altText", crate::i18n::undo_labels::Label::ShapeAltText.english(), ["Shape Format", "Accessibility"], None, "{text, decorative?: bool, ids?}", has_selection, alt_text),
+        cmd!("shape.visible", crate::i18n::undo_labels::Label::ShapeVisible.english(), ["Selection Pane"], None, "{visible?: bool, ids?}", has_selection, visible),
         cmd!(
             "shape.lock",
-            "Lock",
+            crate::i18n::undo_labels::Label::ShapeLock.english(),
             ["Selection Pane"],
             None,
             "{locked?: bool (default: toggle), ids?} (a group locks or unlocks with everything in it)",
             has_selection,
             lock
         ),
-        cmd!("shape.setDefault", "Set as Default Shape", [], None, "{}", has_selection, set_default),
+        cmd!("shape.setDefault", crate::i18n::undo_labels::Label::ShapeSetDefault.english(), [], None, "{}", has_selection, set_default),
         cmd!(
             "picture.crop",
-            "Crop",
+            crate::i18n::undo_labels::Label::PictureCrop.english(),
             ["Picture Format", "Size"],
             None,
             "{left?: fraction 0..1, top?: fraction 0..1, right?: fraction 0..1, bottom?: fraction 0..1, ids?}",
@@ -159,7 +160,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "picture.adjust",
-            "Corrections",
+            crate::i18n::undo_labels::Label::PictureAdjust.english(),
             ["Picture Format", "Adjust"],
             None,
             "{brightness?: -1..1, contrast?: -1..1, saturation?: 0..4, grayscale?: bool, transparency?: 0..1, reset?: bool, ids?}",
@@ -168,7 +169,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "picture.reset",
-            "Reset Picture",
+            crate::i18n::undo_labels::Label::PictureReset.english(),
             ["Picture Format", "Adjust"],
             None,
             "{ids?} (discards the picture's formatting: adjustments, artistic effect, crop, transparency, picture-style effects and outline; the frame shape from Change Shape or Crop to Shape, the size and the position stay)",
@@ -177,7 +178,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "picture.change",
-            "Change Picture",
+            crate::i18n::undo_labels::Label::PictureChange.english(),
             ["Picture Format", "Adjust"],
             None,
             "{path? | data: base64, name?, ids?}",
@@ -186,7 +187,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "media.options",
-            "Playback",
+            crate::i18n::undo_labels::Label::MediaOptions.english(),
             ["Playback"],
             None,
             "{autoplay?, loop?, rewind?, acrossSlides?, hide?, fullScreen?, volume?: 0..1, trimStart?: ms, trimEnd?: ms, fadeIn?: ms, fadeOut?: ms, ids?}",
@@ -269,7 +270,7 @@ fn requested_fill(s: &mut Session, p: &Value) -> Result<Option<Option<Fill>>> {
         return Ok(Some(Some(Fill::solid(c))));
     }
     if let Some(g) = p.get("gradient") {
-        let gradient = gradient_param(g).ok_or_else(|| bad("shape.fill", "gradient needs at least two `stops`: [[0, \"#fff\"], [1, \"#000\"]]"))?;
+        let gradient = gradient_param(g).ok_or_else(|| bad("shape.fill", tr(Message::GradientNeedsAtLeastTwoStopsFff)))?;
         return Ok(Some(Some(Fill::Gradient(gradient))));
     }
     if let Some(pt) = p.get("pattern") {
@@ -343,7 +344,7 @@ fn apply_fill(
 }
 
 fn rename(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = str_param(p, "name").ok_or_else(|| bad("shape.rename", "missing `name`"))?.to_string();
+    let name = str_param(p, "name").ok_or_else(|| bad("shape.rename", tr(Message::MissingName)))?.to_string();
     edit_shapes(s, p, "shape.rename", |sh| {
         sh.name = name.clone();
         Ok(())

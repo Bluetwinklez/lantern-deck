@@ -38,7 +38,7 @@ mod profile_root;
 mod system_language;
 
 use lantern_deck_engine::Session;
-use lantern_deck_ui_egui::{Services, SlideApp};
+use lantern_deck_ui_egui::{FileDialogFilter, Services, SlideApp};
 
 struct App(
     SlideApp,
@@ -122,19 +122,21 @@ fn services(native_wayland: bool) -> Services {
         pick_open: Some(Box::new(|purpose: &str| {
             let d = rfd::FileDialog::new();
             let d = match purpose {
-                "picture" => d.add_filter("Pictures", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg"]),
+                "picture" => d.add_filter(FileDialogFilter::Pictures.label(), &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg"]),
                 "audio" => d.add_filter(
-                    "Audio",
+                    FileDialogFilter::Audio.label(),
                     &["wav", "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "aifc", "caf", "wma", "weba", "mka"],
                 ),
-                "video" => d.add_filter("Video", &["mp4", "m4v", "mov", "webm", "mkv", "wmv"]),
-                "theme" => d.add_filter("Themes and presentations", &["thmx", "pptx", "potx", "ppsx"]).add_filter("Theme files", &["thmx"]),
+                "video" => d.add_filter(FileDialogFilter::Video.label(), &["mp4", "m4v", "mov", "webm", "mkv", "wmv"]),
+                "theme" => d
+                    .add_filter(FileDialogFilter::ThemesAndPresentations.label(), &["thmx", "pptx", "potx", "ppsx"])
+                    .add_filter(FileDialogFilter::ThemeFiles.label(), &["thmx"]),
                 _ => d
-                    .add_filter("Presentations", &["ldeck", "deckcraft", "slidecraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps", "odp"])
-                    .add_filter("Lantern Deck", &["ldeck", "deckcraft", "slidecraft"])
-                    .add_filter("Open XML presentations", &["pptx", "potx", "ppsx"])
-                    .add_filter("Binary presentations", &["ppt", "pot", "pps"])
-                    .add_filter("Outline", &["txt", "md"]),
+                    .add_filter(FileDialogFilter::Presentations.label(), &["ldeck", "deckcraft", "slidecraft", "pptx", "potx", "ppsx", "ppt", "pot", "pps", "odp"])
+                    .add_filter(FileDialogFilter::LanternDeck.label(), &["ldeck", "deckcraft", "slidecraft"])
+                    .add_filter(FileDialogFilter::OpenXml.label(), &["pptx", "potx", "ppsx"])
+                    .add_filter(FileDialogFilter::Binary.label(), &["ppt", "pot", "pps"])
+                    .add_filter(FileDialogFilter::Outline.label(), &["txt", "md"]),
             };
             d.pick_file().map(|p| p.to_string_lossy().to_string())
         })),
@@ -144,13 +146,9 @@ fn services(native_wayland: bool) -> Services {
             // Save As writes presentation files only; the other formats are under Export.
             let presentation = matches!(ext.as_str(), "ldeck" | "pptx" | "potx" | "ppsx" | "odp");
             let dialog = match ext.as_str() {
-                "ldeck" => dialog.add_filter("Lantern Deck", &["ldeck"]),
-                "pptx" | "potx" | "ppsx" => dialog.add_filter("Open XML presentations", &["pptx", "potx", "ppsx"]),
-                "odp" => {
-                    let label = lantern_deck_ui_egui::backstage::SAVE_TYPES.iter()
-                        .find(|(id, _, _)| *id == "odp").map_or(".odp", |entry| entry.1);
-                    dialog.add_filter(label, &["odp"])
-                }
+                "ldeck" => dialog.add_filter(FileDialogFilter::LanternDeck.label(), &["ldeck"]),
+                "pptx" | "potx" | "ppsx" => dialog.add_filter(FileDialogFilter::OpenXml.label(), &["pptx", "potx", "ppsx"]),
+                "odp" => dialog.add_filter(FileDialogFilter::OpenDocument.label(), &["odp"]),
                 _ => dialog,
             };
             dialog.save_file().map(|mut path| {

@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::picture::{content_type, media_bytes};
 use super::{NO_ID_SPACE, Result, Session, ShapeKind, Value, bad, base64_encode, json};
 
@@ -85,7 +86,7 @@ pub(super) fn photo_album_edit(s: &mut Session, p: &Value) -> Result<Value> {
     // delete what it left out, so refuse rather than lose it.
     let st = s.doc()?;
     if items_from_slides(&st.doc, &album_slides(st, &ids)).1 {
-        return Err(bad("insert.photoAlbumEdit", "this album holds more than the editor can carry; editing it would delete the rest"));
+        return Err(bad("insert.photoAlbumEdit", tr(Message::ThisAlbumHoldsMoreThanTheEditorCan)));
     }
     commit_album(s, items, opts, Some((id, ids)))
 }
@@ -107,7 +108,7 @@ fn commit_album(s: &mut Session, items: Vec<AlbumItem>, opts: AlbumOpts, replace
             let st = s.doc()?;
             let indices: Vec<usize> = ids.iter().filter_map(|id| st.doc.slide_index(lantern_deck_model::SlideId(*id as u32))).collect();
             let Some(at) = indices.iter().copied().min() else {
-                return Err(bad("insert.photoAlbumEdit", "that photo album is no longer in this presentation"));
+                return Err(bad("insert.photoAlbumEdit", tr(Message::ThatPhotoAlbumIsNoLongerInThis)));
             };
             s.execute("slide.delete", &json!({"ids": ids}))?;
             Some(at)
@@ -138,7 +139,7 @@ fn album_layout(p: &Value) -> Result<AlbumLayout> {
     let key = match p.get("layout") {
         None => return Ok(AlbumLayout { cols: 1, rows: 1, per: 1, title: false, fit: false }),
         Some(Value::String(s)) => s.as_str(),
-        Some(_) => return Err(bad("insert.photoAlbum", "`layout` must be text")),
+        Some(_) => return Err(bad("insert.photoAlbum", tr(Message::LayoutMustBeText))),
     };
     match album_norm(key).as_str() {
         "fit" => Ok(AlbumLayout { cols: 1, rows: 1, per: 1, title: false, fit: true }),
@@ -148,7 +149,7 @@ fn album_layout(p: &Value) -> Result<AlbumLayout> {
         "2title" | "twotitle" => Ok(AlbumLayout { cols: 2, rows: 1, per: 2, title: true, fit: false }),
         "4" | "four" => Ok(AlbumLayout { cols: 2, rows: 2, per: 4, title: false, fit: false }),
         "4title" | "fourtitle" => Ok(AlbumLayout { cols: 2, rows: 2, per: 4, title: true, fit: false }),
-        _ => Err(bad("insert.photoAlbum", format!("unknown layout `{key}` (use fit, 1, 2, 4, 1title, 2title or 4title)"))),
+        _ => Err(bad("insert.photoAlbum", tr_format(Message::UnknownLayoutValueUseFitTitleTitleOr, &[&key]))),
     }
 }
 
@@ -156,14 +157,14 @@ fn album_frame(p: &Value) -> Result<AlbumFrame> {
     let key = match p.get("frame") {
         None => return Ok(AlbumFrame::None),
         Some(Value::String(s)) => s.as_str(),
-        Some(_) => return Err(bad("insert.photoAlbum", "`frame` must be text")),
+        Some(_) => return Err(bad("insert.photoAlbum", tr(Message::FrameMustBeText))),
     };
     match album_norm(key).as_str() {
         "none" => Ok(AlbumFrame::None),
         "rect" | "rectangle" => Ok(AlbumFrame::Rect),
         "rounded" | "round" | "roundedrect" | "roundedrectangle" => Ok(AlbumFrame::Rounded),
         "simple" | "simpleframe" | "simplewhite" | "white" => Ok(AlbumFrame::Simple),
-        _ => Err(bad("insert.photoAlbum", format!("unknown frame `{key}` (use none, rect, rounded or simple)"))),
+        _ => Err(bad("insert.photoAlbum", tr_format(Message::UnknownFrameValueUseNoneRectRoundedOr, &[&key]))),
     }
 }
 
@@ -171,7 +172,7 @@ fn album_captions(p: &Value) -> Result<bool> {
     match p.get("captions") {
         None => Ok(false),
         Some(Value::Bool(v)) => Ok(*v),
-        Some(_) => Err(bad("insert.photoAlbum", "`captions` must be true or false")),
+        Some(_) => Err(bad("insert.photoAlbum", tr(Message::CaptionsMustBeTrueOrFalse))),
     }
 }
 
@@ -179,7 +180,7 @@ fn album_bool(p: &Value, key: &str) -> Result<bool> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(v)) => Ok(*v),
-        Some(_) => Err(bad("insert.photoAlbum", format!("`{key}` must be true or false"))),
+        Some(_) => Err(bad("insert.photoAlbum", tr_format(Message::ValueMustBeTrueOrFalse, &[&key]))),
     }
 }
 
@@ -214,11 +215,11 @@ fn album_opts(p: &Value) -> Result<AlbumOpts> {
             let name = s.trim();
             let found = lantern_deck_model::theme::builtin_themes().into_iter().find(|t| t.name.eq_ignore_ascii_case(name));
             let Some(t) = found else {
-                return Err(bad("insert.photoAlbum", format!("unknown theme `{name}`")));
+                return Err(bad("insert.photoAlbum", tr_format(Message::UnknownThemeValue, &[&name])));
             };
             Some(t.name)
         }
-        Some(_) => return Err(bad("insert.photoAlbum", "`theme` must be a theme name")),
+        Some(_) => return Err(bad("insert.photoAlbum", tr(Message::ThemeMustBeAThemeName))),
     };
     Ok(AlbumOpts {
         layout_key: layout_key_of(layout),
@@ -235,7 +236,7 @@ fn album_opts(p: &Value) -> Result<AlbumOpts> {
 fn album_finite(item: &Value, key: &str) -> Result<f64> {
     match item.get(key) {
         None | Some(Value::Null) => Ok(0.0),
-        Some(v) => v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad("insert.photoAlbum", format!("`{key}` must be a number"))),
+        Some(v) => v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad("insert.photoAlbum", tr_format(Message::ValueMustBeANumber, &[&key]))),
     }
 }
 
@@ -247,57 +248,57 @@ fn album_rot(item: &Value) -> Result<f64> {
 fn album_unit(item: &Value, key: &str) -> Result<f64> {
     let n = album_finite(item, key)?;
     if !(-1.0..=1.0).contains(&n) {
-        return Err(bad("insert.photoAlbum", format!("`{key}` must be between -1 and 1")));
+        return Err(bad("insert.photoAlbum", tr_format(Message::ValueMustBeBetweenAnd, &[&key])));
     }
     Ok(n)
 }
 
 fn album_items(p: &Value) -> Result<Vec<AlbumItem>> {
     let Some(arr) = p.get("pictures").and_then(Value::as_array) else {
-        return Err(bad("insert.photoAlbum", "`pictures` must be a list"));
+        return Err(bad("insert.photoAlbum", tr(Message::PicturesMustBeAList)));
     };
     if arr.is_empty() {
-        return Err(bad("insert.photoAlbum", "add at least one picture or text box"));
+        return Err(bad("insert.photoAlbum", tr(Message::AddAtLeastOnePictureOrTextBox)));
     }
     if arr.len() > ALBUM_MAX_ITEMS {
-        return Err(bad("insert.photoAlbum", "a photo album holds at most 48 pictures or text boxes"));
+        return Err(bad("insert.photoAlbum", tr(Message::APhotoAlbumHoldsAtMostPicturesOr)));
     }
     let mut items = Vec::with_capacity(arr.len());
     let mut total = 0usize;
     for item in arr {
         let Some(obj) = item.as_object() else {
-            return Err(bad("insert.photoAlbum", "each album item must be a picture or a text box"));
+            return Err(bad("insert.photoAlbum", tr(Message::EachAlbumItemMustBeAPictureOr)));
         };
         let has_media = obj.contains_key("data") || obj.contains_key("path");
         if !has_media {
             let Some(text) = obj.get("text").and_then(Value::as_str) else {
-                return Err(bad("insert.photoAlbum", "each album item needs `path`, `data` or `text`"));
+                return Err(bad("insert.photoAlbum", tr(Message::EachAlbumItemNeedsPathDataOrText)));
             };
             let text = text.trim();
             if text.is_empty() {
-                return Err(bad("insert.photoAlbum", "a text box needs some text"));
+                return Err(bad("insert.photoAlbum", tr(Message::ATextBoxNeedsSomeText)));
             }
             if text.chars().count() > ALBUM_MAX_TEXT {
-                return Err(bad("insert.photoAlbum", "text is longer than 400 characters"));
+                return Err(bad("insert.photoAlbum", tr(Message::TextIsLongerThanCharacters)));
             }
             items.push(AlbumItem::Text(text.to_string()));
             continue;
         }
         let (name, bytes) = media_bytes(item, "insert.photoAlbum")?;
         if bytes.len() > ALBUM_MAX_BYTES {
-            return Err(bad("insert.photoAlbum", format!("{name} is larger than 32 MB")));
+            return Err(bad("insert.photoAlbum", tr_format(Message::ValueIsLargerThanMB, &[&name])));
         }
         let next = total.saturating_add(bytes.len());
         if next > ALBUM_MAX_TOTAL {
-            return Err(bad("insert.photoAlbum", "the album is larger than 64 MB"));
+            return Err(bad("insert.photoAlbum", tr(Message::TheAlbumIsLargerThanMB)));
         }
         total = next;
         let ct = content_type(&name, &bytes);
         if !ct.starts_with("image/") {
-            return Err(bad("insert.photoAlbum", format!("{name} is not a picture")));
+            return Err(bad("insert.photoAlbum", tr_format(Message::ValueIsNotAPicture, &[&name])));
         }
         if ct != "image/svg+xml" && lantern_deck_render::decode_image(&bytes).is_none() {
-            return Err(bad("insert.photoAlbum", format!("{name}: the picture can't be read")));
+            return Err(bad("insert.photoAlbum", tr_format(Message::UnreadablePicture, &[&name])));
         }
         let (px_w, px_h) = image_px(&bytes);
         items.push(AlbumItem::Picture(AlbumPic {
@@ -475,7 +476,7 @@ fn stamp_album_slide(s: &mut Session, album_id: u32, opts: &AlbumOpts) -> Result
     let marker = album_marker(album_id, opts);
     s.edit(|doc, sel| {
         let Some(slide) = doc.slides.get_mut(sel.slide) else {
-            return Err(bad("insert.photoAlbum", "no slide to mark"));
+            return Err(bad("insert.photoAlbum", tr(Message::NoSlideToMark)));
         };
         let slide = std::sync::Arc::make_mut(slide);
         if slide.raw_ext.as_deref().is_none_or(|ext| ext.starts_with("lantern-deck-album:")) {
@@ -529,17 +530,17 @@ fn album_target(s: &Session, p: &Value) -> Result<(u32, Vec<u64>)> {
     if let Some(id) = album_id_param(p) {
         let ids = slides_with_album(&st.doc, id);
         if ids.is_empty() {
-            return Err(bad("insert.photoAlbumEdit", "that photo album is no longer in this presentation"));
+            return Err(bad("insert.photoAlbumEdit", tr(Message::ThatPhotoAlbumIsNoLongerInThis)));
         }
         return Ok((id, ids));
     }
     let Some(slide) = st.doc.slides.get(st.selection.slide) else {
-        return Err(bad("insert.photoAlbumEdit", "this slide is not part of a photo album"));
+        return Err(bad("insert.photoAlbumEdit", tr(Message::ThisSlideIsNotPartOfAPhoto)));
     };
     if let Some(mark) = slide.raw_ext.as_deref().and_then(parse_album_mark) {
         let ids = slides_with_album(&st.doc, mark.id);
         if ids.is_empty() {
-            return Err(bad("insert.photoAlbumEdit", "this slide is not part of a photo album"));
+            return Err(bad("insert.photoAlbumEdit", tr(Message::ThisSlideIsNotPartOfAPhoto)));
         }
         return Ok((mark.id, ids));
     }
@@ -549,7 +550,7 @@ fn album_target(s: &Session, p: &Value) -> Result<(u32, Vec<u64>)> {
             return Ok((0, ids));
         }
     }
-    Err(bad("insert.photoAlbumEdit", "this slide is not part of a photo album"))
+    Err(bad("insert.photoAlbumEdit", tr(Message::ThisSlideIsNotPartOfAPhoto)))
 }
 
 /// Whether a slide holds anything besides album items: shapes, notes, comments, a background, a
@@ -742,7 +743,7 @@ fn insert_album(s: &mut Session, items: Vec<AlbumItem>, opts: &AlbumOpts, at: Op
                     let data = base64_encode(&pic.bytes);
                     let inserted = s.execute("insert.picture", &json!({"name": pic.name, "data": data, "rect": cell.pic}))?;
                     let Some(id) = inserted.get("id").and_then(Value::as_u64) else {
-                        return Err(bad("insert.photoAlbum", "the picture was not inserted"));
+                        return Err(bad("insert.photoAlbum", tr(Message::ThePictureWasNotInserted)));
                     };
                     apply_frame(s, frame, id)?;
                     if opts.grayscale || pic.brightness.abs() > 1e-6 || pic.contrast.abs() > 1e-6 {

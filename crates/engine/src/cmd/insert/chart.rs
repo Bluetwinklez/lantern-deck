@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{
     Chart, ChartType, Result, RunKind, Session, Shape, ShapeKind, Value, Xfrm, add_shape, bad, bool_param, color_value, edit_shapes, json,
     rect_param, str_param,
@@ -69,7 +70,7 @@ fn _kinds() -> RunKind {
 fn with_chart(s: &mut Session, p: &Value, cmd: &str, f: impl Fn(&mut Chart) -> Result<()>) -> Result<Value> {
     edit_shapes(s, p, cmd, |sh| match &mut sh.kind {
         ShapeKind::Chart(c) => f(c),
-        _ => Err(bad(cmd, "not a chart")),
+        _ => Err(bad(cmd, tr(Message::NotAChart))),
     })
 }
 
@@ -183,7 +184,7 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
     let bin_count = p.get("binCount").map(|v| v.as_u64().map(|n| n.clamp(1, lantern_deck_model::chart::MAX_BINS as u64) as u32));
     let bin_size = p.get("binSize").map(|v| v.as_f64().filter(|w| w.is_finite() && *w > 0.0));
     if p.get("binSize").is_some_and(|v| !v.is_null()) && bin_size.flatten().is_none() {
-        return Err(bad("chart.options", "binSize must be a positive number"));
+        return Err(bad("chart.options", tr(Message::BinSizeMustBeAPositiveNumber)));
     }
     // Waterfall total points.
     let subtotals: Option<Vec<usize>> =
@@ -194,7 +195,7 @@ pub(super) fn chart_options(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
         Some(Value::Null) => Some(None),
         Some(v) => {
-            Some(Some(color_value(v).ok_or_else(|| bad("chart.options", "`textColor` is a colour: #RRGGBB, accent1…accent6, tx1…, or null"))?))
+            Some(Some(color_value(v).ok_or_else(|| bad("chart.options", tr(Message::TextColorIsAColourRRGGBBAccent1Accent6Tx1)))?))
         }
     };
     with_chart(s, p, "chart.options", |c| {

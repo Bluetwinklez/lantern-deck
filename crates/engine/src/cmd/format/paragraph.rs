@@ -1,3 +1,4 @@
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     Align, Anchor, AutoFit, Bullet, Result, Session, Spacing, TextDir, Value, bad, bool_or, color_param, current_para, f64_or, f64_param,
     format_body, format_para, json, ok, on_param, resolve, str_param,
@@ -163,7 +164,7 @@ pub(super) fn finite_key(p: &Value, cmd: &str, key: &str) -> Result<Option<f64>>
     match p.get(key) {
         None => Ok(None),
         Some(v) => {
-            let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(cmd, format!("`{key}` must be a finite number")))?;
+            let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad(cmd, tr_format(Message::ValueMustBeAFiniteNumber, &[&key])))?;
             Ok(Some(n))
         }
     }
@@ -182,7 +183,7 @@ fn parse_align(cmd: &str, s: &str) -> Result<Align> {
         "justLow" | "justifyLow" => Align::JustLow,
         "distributed" | "dist" => Align::Distributed,
         "thaiDist" => Align::ThaiDistributed,
-        _ => return Err(bad(cmd, "`align` must be left, center, right, justify, justLow, distributed or thaiDist")),
+        _ => return Err(bad(cmd, tr(Message::AlignMustBeLeftCenterRightJustifyJustLow))),
     })
 }
 
@@ -254,7 +255,7 @@ pub(super) fn paragraph_dialog(s: &mut Session, p: &Value) -> Result<Value> {
     let align = match p.get("align") {
         None => None,
         Some(Value::String(a)) => Some(parse_align(CMD, a)?),
-        Some(_) => return Err(bad(CMD, "`align` must be a string")),
+        Some(_) => return Err(bad(CMD, tr(Message::AlignMustBeAString))),
     };
     let indent_left = finite_key(p, CMD, "indentLeft")?.map(clamp_pt);
     let indent_right = finite_key(p, CMD, "indentRight")?.map(clamp_pt);
@@ -267,10 +268,10 @@ pub(super) fn paragraph_dialog(s: &mut Session, p: &Value) -> Result<Value> {
                 "none" => 0.0,
                 "first" | "firstLine" => by,
                 "hanging" | "hang" => -by,
-                _ => return Err(bad(CMD, "`special` must be none, first or hanging")),
+                _ => return Err(bad(CMD, tr(Message::SpecialMustBeNoneFirstOrHanging))),
             })
         }
-        Some(_) => return Err(bad(CMD, "`special` must be none, first or hanging")),
+        Some(_) => return Err(bad(CMD, tr(Message::SpecialMustBeNoneFirstOrHanging))),
     };
     let space_before = finite_key(p, CMD, "spaceBefore")?;
     let space_after = finite_key(p, CMD, "spaceAfter")?;
@@ -278,7 +279,7 @@ pub(super) fn paragraph_dialog(s: &mut Session, p: &Value) -> Result<Value> {
     let after_kind = str_param(p, "spaceAfterKind");
     for kind in [before_kind, after_kind].into_iter().flatten() {
         if !matches!(kind, "pts" | "pct") {
-            return Err(bad(CMD, "spacing kind must be pts or pct"));
+            return Err(bad(CMD, tr(Message::SpacingKindMustBePtsOrPct)));
         }
     }
     let line_mult = finite_key(p, CMD, "lineSpacing")?.map(|v| v.clamp(0.0, 9.99));
@@ -369,7 +370,7 @@ pub(super) fn columns(s: &mut Session, p: &Value) -> Result<Value> {
             let n = v
                 .as_f64()
                 .filter(|n| n.fract() == 0.0 && (1.0..=16.0).contains(n))
-                .ok_or_else(|| bad(CMD, "`count` must be a whole number from 1 to 16"))?;
+                .ok_or_else(|| bad(CMD, tr(Message::CountMustBeAWholeNumberFromTo)))?;
             Some(n as u32)
         }
     };

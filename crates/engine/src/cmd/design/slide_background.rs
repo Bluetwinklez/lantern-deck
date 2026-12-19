@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::{
     Arc, BTreeSet, Background, Fill, NO_ID_SPACE, Presentation, Result, Session, Target, Value, bad, bool_or, bool_param, color_param, color_value,
     f64_param, ok, opt_usize_param, usize_param, with_param,
@@ -32,7 +33,7 @@ pub(super) fn background(s: &mut Session, p: &Value) -> Result<Value> {
             color: lantern_deck_model::ColorRef::scheme(slots.get(i % 4).copied().unwrap_or(lantern_deck_color::SchemeSlot::Bg1)),
         }))
     } else if let Some(g) = p.get("gradient") {
-        let mut g = crate::cmd::shape::gradient_param(g).ok_or_else(|| bad("design.background", "gradient needs two or more `stops`"))?;
+        let mut g = crate::cmd::shape::gradient_param(g).ok_or_else(|| bad("design.background", tr(Message::GradientNeedsTwoOrMoreStops)))?;
         g.rotate_with_shape = false;
         BgOp::Set(Some(Background::Fill { fill: Fill::Gradient(g) }))
     } else if let Some(pt) = p.get("pattern") {
@@ -61,7 +62,7 @@ pub(super) fn background(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         return Err(bad(
             "design.background",
-            "give `color`, `gradient`, `pattern`, `picture`, `style`, `reset`, `pictureProps`, `transparency` or `copy`",
+            tr(Message::GiveColorGradientPatternPictureStyleResetPictureProps),
         ));
     };
     let all = bool_or(p, "all", false);
@@ -72,10 +73,10 @@ pub(super) fn background(s: &mut Session, p: &Value) -> Result<Value> {
             let picture = matches!(current, Some(Background::Fill { fill: Fill::Picture(_) }));
             let solid = matches!(current, Some(Background::Fill { fill: Fill::Solid { .. } }));
             if props.is_some() && !picture {
-                return Err(bad("design.background", "picture options need a picture background"));
+                return Err(bad("design.background", tr(Message::PictureOptionsNeedAPictureBackground)));
             }
             if transparency.is_some() && !picture && !solid {
-                return Err(bad("design.background", "transparency needs a solid or picture background"));
+                return Err(bad("design.background", tr(Message::TransparencyNeedsASolidOrPictureBackground)));
             }
             let mut next = current.clone();
             if let Some(bg) = next.as_mut() {
@@ -188,7 +189,7 @@ fn copy_slide_background(s: &mut Session) -> Result<Value> {
     let bg = {
         let st = s.doc()?;
         if !matches!(st.selection.target, Target::Slides) {
-            return Err(bad("design.background", "copy applies to slides"));
+            return Err(bad("design.background", tr(Message::CopyAppliesToSlides)));
         }
         let bg = st.doc.slides.get(st.selection.slide).and_then(|sl| sl.background.clone());
         let slides_match = st.doc.slides.iter().all(|sl| sl.background == bg);

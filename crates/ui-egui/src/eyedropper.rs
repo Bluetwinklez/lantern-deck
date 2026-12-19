@@ -10,6 +10,7 @@
 //! Picture Format ▸ Color ▸ Set Transparent Color uses the same pointer, as PowerPoint does: the
 //! click names the colour of the selected picture under it, which turns transparent.
 
+use crate::i18n::{Message, tr};
 use egui::{Color32, Context, CursorIcon, Id, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::SlideApp;
@@ -107,7 +108,7 @@ pub fn tick(app: &mut SlideApp, ctx: &Context) {
 fn begin(app: &mut SlideApp, pick: Pick) {
     let Some(d) = app.session.active() else { return };
     if d.selection.target != lantern_deck_engine::Target::Slides {
-        app.set_status("The Eyedropper takes colours from a slide");
+        app.set_status(tr(Message::TheEyedropperTakesColoursFromASlide));
         return;
     }
     let slide = d.selection.slide;

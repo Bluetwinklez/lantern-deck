@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Picture Format ▸ Color: Recolor presets and Set Transparent Color.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_color::{Rgba, SchemeSlot};
 use lantern_deck_geom::{Affine, Point, Rect, Xfrm};
 use lantern_deck_model::style::{PictureAdjust, PictureMode};
@@ -14,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "picture.recolor",
-            "Recolor",
+            crate::i18n::undo_labels::Label::PictureRecolor.english(),
             ["Picture Format", "Adjust", "Color"],
             None,
             "{preset: none|grayscale|sepia|washout|bw25|bw50|bw75|accent1Dark…accent6Dark|accent1Light…accent6Light|tx2Dark|tx2Light (see picture.recolors), ids?}",
@@ -26,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ))),
         cmd!(
             "picture.transparentColor",
-            "Set Transparent Color",
+            crate::i18n::undo_labels::Label::PictureTransparentColor.english(),
             ["Picture Format", "Adjust", "Color"],
             None,
             "{color: #RRGGBB | at: [x, y] | none: true, ids?} (pixels of that colour become transparent; `at` takes the colour of the picture's own pixel under that slide point, as a click does in PowerPoint)",
@@ -110,9 +111,9 @@ pub fn apply(a: &mut PictureAdjust, preset: &str) -> bool {
 }
 
 fn recolor(s: &mut Session, p: &Value) -> Result<Value> {
-    let preset = str_param(p, "preset").ok_or_else(|| bad("picture.recolor", "missing `preset`"))?.to_string();
+    let preset = str_param(p, "preset").ok_or_else(|| bad("picture.recolor", tr(Message::MissingPreset)))?.to_string();
     if !presets().iter().any(|(id, _)| *id == preset) {
-        return Err(bad("picture.recolor", format!("unknown preset `{preset}`; see picture.recolors")));
+        return Err(bad("picture.recolor", tr_format(Message::UnknownPresetValueSeePictureRecolors, &[&preset])));
     }
     edit_shapes(s, p, "picture.recolor", |sh| {
         if let ShapeKind::Picture { fill } = &mut sh.kind {
@@ -135,8 +136,8 @@ fn transparent_color(s: &mut Session, p: &Value) -> Result<Value> {
     let c = if bool_or(p, "none", false) {
         None
     } else {
-        let hex = str_param(p, "color").ok_or_else(|| bad("picture.transparentColor", "give `color` (#RRGGBB) or `none: true`"))?;
-        Some(Rgba::from_hex(hex.trim_start_matches('#')).ok_or_else(|| bad("picture.transparentColor", format!("bad colour `{hex}`")))?)
+        let hex = str_param(p, "color").ok_or_else(|| bad("picture.transparentColor", tr(Message::GiveColorRRGGBBOrNoneTrue)))?;
+        Some(Rgba::from_hex(hex.trim_start_matches('#')).ok_or_else(|| bad("picture.transparentColor", tr_format(Message::BadColourValue, &[&hex])))?)
     };
     edit_shapes(s, p, "picture.transparentColor", |sh| {
         if let ShapeKind::Picture { fill } = &mut sh.kind {
@@ -153,11 +154,11 @@ fn picture_pixel_at(s: &Session, p: &Value, at: &Value) -> Result<(ShapeId, Rgba
     const CMD: &str = "picture.transparentColor";
     let xy = |i: usize| at.get(i).and_then(Value::as_f64).filter(|v| v.is_finite());
     let (Some(x), Some(y)) = (xy(0), xy(1)) else {
-        return Err(bad(CMD, "`at` is [x, y] in slide units"));
+        return Err(bad(CMD, tr(Message::AtIsXYInSlideUnits)));
     };
     let mut ids = targets(s, p)?;
     let st = s.doc()?;
-    let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(CMD, "no slide"))?;
+    let shapes = current_shapes(&st.doc, &st.selection).ok_or_else(|| bad(CMD, tr(Message::NoSlide)))?;
     // Same order as the hit-test: later in the shape list is in front, and a group's children sit
     // where the group is. The selection order says nothing about what is on top.
     ids.sort_by_cached_key(|id| std::cmp::Reverse(stack_path(shapes, *id)));
@@ -171,12 +172,12 @@ fn picture_pixel_at(s: &Session, p: &Value, at: &Value) -> Result<(ShapeId, Rgba
             continue;
         }
         let PictureMode::Stretch { fill_rect: [l, t, r, b] } = fill.mode else {
-            return Err(bad(CMD, "a tiled picture has no single pixel under a point; give `color`"));
+            return Err(bad(CMD, tr(Message::ATiledPictureHasNoSinglePixelUnder)));
         };
         let inner = Rect::new(l * xf.w, t * xf.h, xf.w - r * xf.w, xf.h - b * xf.h);
         let dest = lantern_deck_render::crop_dest(inner, fill.crop);
         let img =
-            st.doc.media(fill.media).and_then(|m| lantern_deck_render::decode_image(&m.data)).ok_or_else(|| bad(CMD, "the picture can't be read"))?;
+            st.doc.media(fill.media).and_then(|m| lantern_deck_render::decode_image(&m.data)).ok_or_else(|| bad(CMD, tr(Message::ThePictureCantBeRead)))?;
         let (u, v) = ((local.x - dest.x0) / dest.width(), (local.y - dest.y0) / dest.height());
         if !((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)) {
             continue;
@@ -188,11 +189,11 @@ fn picture_pixel_at(s: &Session, p: &Value, at: &Value) -> Result<(ShapeId, Rgba
         // A transparent pixel keeps a colour nobody sees (often black): clearing it would clear
         // that colour where it is drawn.
         if c[3] == 0 {
-            return Err(bad(CMD, "that spot of the picture is already transparent"));
+            return Err(bad(CMD, tr(Message::ThatSpotOfThePictureIsAlreadyTransparent)));
         }
         return Ok((id, Rgba::rgb(c[0], c[1], c[2])));
     }
-    Err(bad(CMD, "the point is not on a selected picture"))
+    Err(bad(CMD, tr(Message::ThePointIsNotOnASelectedPicture)))
 }
 
 /// Where `id` sits in the paint order: its index in each list from the slide down to it. A larger

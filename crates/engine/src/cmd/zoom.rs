@@ -6,6 +6,7 @@
 //! slide after the target slide, or the target section's last slide. In .pptx a zoom is saved as
 //! the linked picture PowerPoint itself writes as the fallback for older versions.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::sync::Arc;
 
 use lantern_deck_geom::Xfrm;
@@ -20,7 +21,7 @@ use crate::{Result, Session};
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "insert.zoom",
-        "Zoom",
+        crate::i18n::undo_labels::Label::InsertZoom.english(),
         ["Insert", "Links"],
         None,
         "{kind?: slide|section|summary (default slide); slides?: [index] (slide and summary zooms); sections?: [index] (section zoom); returnToZoom?: bool (default: on for section and summary, off for slide)}",
@@ -60,7 +61,7 @@ fn indices(p: &Value, key: &str, n: usize, what: &str) -> Result<Vec<usize>> {
             .as_u64()
             .map(|i| i as usize)
             .filter(|i| *i < n)
-            .ok_or_else(|| bad("insert.zoom", format!("there is no {what} {x} (indices count from 0)")))?;
+            .ok_or_else(|| bad("insert.zoom", tr_format(Message::ThereIsNoValueValueIndicesCountFrom, &[&what, &x])))?;
         if !v.contains(&i) {
             v.push(i);
         }
@@ -106,10 +107,10 @@ fn zoom(s: &mut Session, p: &Value) -> Result<Value> {
                 })
                 .collect()
         }
-        other => return Err(bad("insert.zoom", format!("unknown zoom kind `{other}` (slide, section or summary)"))),
+        other => return Err(bad("insert.zoom", tr_format(Message::UnknownZoomKindValueSlideSectionOrSummary, &[&other]))),
     };
     if targets.is_empty() {
-        return Err(bad("insert.zoom", "choose the slides (or sections) to zoom to"));
+        return Err(bad("insert.zoom", tr(Message::ChooseTheSlidesOrSectionsToZoomTo)));
     }
     let back = bool_or(p, "returnToZoom", kind != "slide");
     let size = doc.slide_size;
@@ -183,7 +184,7 @@ fn zoom(s: &mut Session, p: &Value) -> Result<Value> {
             sel.slide = at;
             sel.slides.clear();
         } else {
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("insert.zoom", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("insert.zoom", tr(Message::NoSlide)))?;
             list.extend(shapes);
         }
         sel.shapes = ids.clone();

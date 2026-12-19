@@ -2,6 +2,7 @@
 //! Picture Format ▸ Adjust ▸ Compress Pictures: downsample pictures to a target resolution for
 //! the size they are shown at, and optionally delete their cropped-away areas.
 
+use crate::i18n::{Message, tr};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use crate::{Result, Session};
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "picture.compress",
-        "Compress Pictures",
+        crate::i18n::undo_labels::Label::PictureCompress.english(),
         ["Picture Format", "Adjust"],
         None,
         "{ppi?: 330|220|150|96 (default 220), deleteCropped?: bool (default true), all?: bool (every picture in the presentation; default the selected pictures), ids?} → {pictures, before, after}",
@@ -149,13 +150,13 @@ fn pictures_mut<'a>(
 fn compress(s: &mut Session, p: &Value) -> Result<Value> {
     let ppi = f64_param(p, "ppi").unwrap_or(220.0);
     if !ppi.is_finite() || !(36.0..=1200.0).contains(&ppi) {
-        return Err(bad("picture.compress", "`ppi` must be between 36 and 1200 (PowerPoint offers 330, 220, 150 and 96)"));
+        return Err(bad("picture.compress", tr(Message::PpiOutsideSupportedRange)));
     }
     let delete_cropped = bool_or(p, "deleteCropped", true);
     let all = bool_or(p, "all", false);
     let ids: HashSet<ShapeId> = if all { HashSet::new() } else { targets(s, p)?.into_iter().collect() };
     if !all && ids.is_empty() {
-        return Err(bad("picture.compress", "select a picture, or pass all: true"));
+        return Err(bad("picture.compress", tr(Message::SelectAPictureOrPassAllTrue)));
     }
     let current = s.doc()?.selection.slide;
     s.edit(|doc, _| {

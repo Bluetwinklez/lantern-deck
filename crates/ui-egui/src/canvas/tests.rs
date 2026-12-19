@@ -11,6 +11,107 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use super::*;
 use crate::{Services, SlideApp};
 
+#[test]
+fn slide_content_accesskit_tree_snapshot() {
+    use std::collections::HashMap;
+
+    use egui::accesskit::{Node, NodeId, Role};
+    use lantern_deck_engine::TextSel;
+    use lantern_deck_model::{Shape, ShapeId, ShapeKind, style::PictureFill, table::{Cell, Row, Table}, text::TextBody};
+
+    let mut session = Session::with_new();
+    let st = session.doc_mut().unwrap();
+    let slide = Arc::make_mut(&mut Arc::make_mut(&mut st.doc).slides[0]);
+    let xfrm = Xfrm::new(40.0, 40.0, 240.0, 140.0);
+    slide.shapes = vec![
+        Shape {
+            id: ShapeId(1),
+            name: "Caption".into(),
+            xfrm: Some(xfrm),
+            text: Some(TextBody::from_text("Café\nSky")),
+            ..Default::default()
+        },
+        Shape {
+            id: ShapeId(2),
+            name: "Artwork".into(),
+            xfrm: Some(xfrm),
+            kind: ShapeKind::Group {
+                child: xfrm,
+                children: vec![Shape {
+                    id: ShapeId(3),
+                    name: "Picture 1".into(),
+                    xfrm: Some(xfrm),
+                    kind: ShapeKind::Picture { fill: PictureFill::default() },
+                    title: "Mountain".into(),
+                    descr: "A snowy summit".into(),
+                    ..Default::default()
+                }],
+            },
+            ..Default::default()
+        },
+        Shape { id: ShapeId(4), name: "Hidden".into(), hidden: true, ..Default::default() },
+        Shape { id: ShapeId(5), name: "Decorative".into(), decorative: true, ..Default::default() },
+        Shape {
+            id: ShapeId(6),
+            xfrm: Some(Xfrm::new(40.0, 250.0, 120.0, 40.0)),
+            kind: ShapeKind::Table(Table {
+                cols: vec![120.0],
+                rows: vec![Row { height: 40.0, cells: vec![Cell::new("Elevation")] }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+    ];
+    st.selection.shapes = vec![ShapeId(1), ShapeId(3)];
+    st.selection.text = Some(TextSel { shape: ShapeId(1), anchor: (1, 2), caret: (0, 4), ..Default::default() });
+
+    let mut app = SlideApp::new(session, Services::default());
+    let ctx = egui::Context::default();
+    crate::framework::install_headless(&ctx);
+    ctx.enable_accesskit();
+    let _language = crate::i18n::LanguageScope::enter(crate::i18n::Language::English);
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+    let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| show(&mut app, ui));
+    output.textures_delta.clear();
+    let update = output.platform_output.accesskit_update.expect("canvas accessibility update");
+    let nodes: HashMap<NodeId, Node> = update.nodes.into_iter().collect();
+    let root = crate::framework::document_id().accesskit_id();
+
+    fn snapshot(nodes: &HashMap<NodeId, Node>, id: NodeId, depth: usize, lines: &mut Vec<String>) {
+        let node = &nodes[&id];
+        lines.push(format!(
+            "{}{:?} {:?} {:?} {:?} {:?}",
+            "  ".repeat(depth), node.role(), node.label(), node.value(), node.description(), node.is_selected(),
+        ));
+        for child in node.children() {
+            snapshot(nodes, *child, depth + 1, lines);
+        }
+    }
+    let mut lines = Vec::new();
+    snapshot(&nodes, root, 0, &mut lines);
+    assert_eq!(
+        lines,
+        [
+            "Group Some(\"Slide 1\") None None None",
+            "  Group Some(\"Caption\") None None Some(true)",
+            "    MultilineTextInput None Some(\"Café\\nSky\") None None",
+            "      TextRun None Some(\"Café\\n\") None None",
+            "      TextRun None Some(\"Sky\") None None",
+            "  Group Some(\"Artwork\") None None Some(false)",
+            "    Image Some(\"Mountain\") None Some(\"A snowy summit\") Some(true)",
+            "  Table Some(\"Table\") None None Some(false)",
+            "    Row None None None None",
+            "      Cell None None None None",
+            "        Label None Some(\"Elevation\") None None",
+        ]
+    );
+    let active = &nodes[&nodes[&root].active_descendant().unwrap()];
+    assert_eq!(active.role(), Role::MultilineTextInput);
+    let range = active.text_selection().unwrap();
+    assert_eq!((range.anchor.node, range.anchor.character_index), (active.children()[1], 2));
+    assert_eq!((range.focus.node, range.focus.character_index), (active.children()[0], 4));
+}
+
 /// #745: the resize cursor follows the handle's on-screen diagonal. A 45°-rotated shape's
 /// NW corner sits at the top-right of the screen, where the drag axis is NE-SW — the old
 /// fixed handle-to-cursor mapping showed NW-SE there.

@@ -3,6 +3,7 @@
 //! the outlines of the selected shapes. The result takes the formatting of the first selected
 //! shape, like PowerPoint.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_geom::{PathEl, Rect, Xfrm};
 use lantern_deck_model::{CustomPath, Geom, Shape, ShapeId, ShapeKind};
 use i_overlay::core::fill_rule::FillRule;
@@ -22,7 +23,7 @@ pub const OPS: [(&str, &str); 5] =
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "shape.merge",
-        "Merge Shapes",
+        crate::i18n::undo_labels::Label::ShapeMerge.english(),
         ["Shape Format", "Insert Shapes", "Merge Shapes"],
         None,
         "{op: union|combine|fragment|intersect|subtract, ids?: shapes in selection order (the first one's formatting is kept)} → {ids} (a shape inside a group is refused; ungroup it first)",
@@ -32,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// Why Merge Shapes is unavailable while a shape inside a group is selected.
-pub(crate) const IN_GROUP: &str = "a shape in a group can't be merged; ungroup it first";
+pub(crate) const IN_GROUP: &str = Message::ShapeInGroup.english();
 
 /// Two or more shapes selected, none of them inside a group: the result replaces its sources in
 /// the slide's top-level list, so a member would be drawn outside its group's scale and offset.
@@ -205,18 +206,18 @@ fn area_geom(area: &Area) -> Option<(Xfrm, Geom)> {
 fn merge(s: &mut Session, p: &Value) -> Result<Value> {
     let op = str_param(p, "op").unwrap_or("union").to_ascii_lowercase();
     if !OPS.iter().any(|o| o.0 == op) {
-        return Err(bad("shape.merge", format!("unknown op `{op}` (union, combine, fragment, intersect, subtract)")));
+        return Err(bad("shape.merge", tr_format(Message::UnknownOpValueUnionCombineFragmentIntersectSubtract, &[&op])));
     }
     let ids = targets(s, p)?;
     let st = s.doc()?;
     let shapes: Vec<Shape> = ids.iter().filter_map(|id| st.shape(*id).cloned()).collect();
     if let Some(member) = shapes.iter().find(|x| !st.shapes().iter().any(|t| t.id == x.id)) {
         let name = if member.name.is_empty() { format!("shape {}", member.id.0) } else { format!("`{}`", member.name) };
-        return Err(bad("shape.merge", format!("{name} is in a group; ungroup it first to merge it")));
+        return Err(bad("shape.merge", tr_format(Message::ValueIsInAGroupUngroupItFirst, &[&name])));
     }
     let mergeable = |x: &Shape| matches!(x.kind, ShapeKind::Shape | ShapeKind::Picture { .. }) && !x.is_line();
     if shapes.len() < 2 || !shapes.iter().all(mergeable) {
-        return Err(bad("shape.merge", "select two or more shapes (not lines, groups, tables or charts)"));
+        return Err(bad("shape.merge", tr(Message::SelectTwoOrMoreShapesNotLinesGroups)));
     }
     let areas: Vec<Area> = shapes.iter().map(|x| area_of(&st.doc, &st.selection, x)).collect();
     let results = merge_areas(&op, &areas);
@@ -233,7 +234,7 @@ fn merge(s: &mut Session, p: &Value) -> Result<Value> {
     let drop_text = letters.is_some() || shapes.iter().skip(1).any(|x| letters_of(&st.doc, &st.selection, x).is_some());
     let mut new_ids = vec![];
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.merge", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.merge", tr(Message::NoSlide)))?;
         let at = list.iter().position(|x| x.id == template.id).unwrap_or(list.len());
         let mut made = vec![];
         for (k, area) in results.iter().enumerate() {
@@ -257,7 +258,7 @@ fn merge(s: &mut Session, p: &Value) -> Result<Value> {
             sh.id = ShapeId(doc.alloc_id().ok_or_else(|| bad("shape.merge", NO_ID_SPACE))?);
             new_ids.push(sh.id);
         }
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.merge", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.merge", tr(Message::NoSlide)))?;
         let at = at.min(list.len());
         for (k, sh) in made.into_iter().enumerate() {
             list.insert(at + k, sh);

@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::hit::table_rows;
 use super::{Drag, Guide, HistoryEntry, Point, Rect, Result, Session, Shape, ShapeId, ShapeKind, ToolKind, Value, Vec2, Xfrm, cmd, json, xfrm_of};
 
@@ -50,7 +51,7 @@ impl Session {
             _ => None,
         });
         self.edit(|doc, sel| {
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("tool", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("tool", tr(Message::NoSlide)))?;
             if let Some(sh) = lantern_deck_model::find_shape_mut(list, id) {
                 sh.xfrm = Some(x);
                 if let ShapeKind::Table(t) = &mut sh.kind {
@@ -109,7 +110,7 @@ impl Session {
                 c.ph = None;
             }
             let new_ids: Vec<ShapeId> = copies.iter().map(|c| c.id).collect();
-            let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("duplicate", "no slide"))?;
+            let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("duplicate", tr(Message::NoSlide)))?;
             shapes.extend(copies);
             sel.shapes = new_ids;
             Ok(())
@@ -283,7 +284,7 @@ impl Session {
                 None => {
                     let id = ShapeId(doc.alloc_id().ok_or_else(|| cmd::bad("ink.draw", cmd::NO_ID_SPACE))?);
                     let size = doc.slide_size;
-                    let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("ink", "no slide"))?;
+                    let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("ink", tr(Message::NoSlide)))?;
                     list.push(Shape {
                         id,
                         name: "Ink".into(),
@@ -294,7 +295,7 @@ impl Session {
                     id
                 }
             };
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("ink", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("ink", tr(Message::NoSlide)))?;
             if let Some(sh) = lantern_deck_model::find_shape_mut(list, id)
                 && let ShapeKind::Ink { strokes } = &mut sh.kind
             {
@@ -310,7 +311,7 @@ impl Session {
         let before = st.doc.clone();
         let sel_before = st.selection.clone();
         self.edit(|doc, sel| {
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("ink", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| cmd::bad("ink", tr(Message::NoSlide)))?;
             if let Some(sh) = lantern_deck_model::find_shape_mut(list, ink)
                 && let ShapeKind::Ink { strokes } = &mut sh.kind
             {
@@ -320,7 +321,7 @@ impl Session {
         })?;
         let vertex_kind = self.tool.vertex_kind.clone();
         if let Some(st) = self.active_mut() {
-            crate::push_undo(st, HistoryEntry { label: "Erase".into(), doc: before, selection: sel_before, vertex_kind });
+            crate::push_undo(st, HistoryEntry { label: Message::Erase.english().into(), doc: before, selection: sel_before, vertex_kind });
         }
         Ok(Value::Null)
     }

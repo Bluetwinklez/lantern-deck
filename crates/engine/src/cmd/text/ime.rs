@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::caret::cell_on_slide;
 use super::editing::unlinked_at_link_end;
 use super::layout::{ctx_for, layout_for};
@@ -254,7 +255,7 @@ fn composition_fits(st: &DocState, c: &crate::Composition) -> bool {
 /// or replace the composition with the new preedit. An empty preedit cancels: the presentation
 /// goes back to how it was before the composition began.
 pub(super) fn compose(s: &mut Session, p: &Value) -> Result<Value> {
-    let text = ime_text(str_param(p, "text").ok_or_else(|| bad("text.compose", "missing `text`"))?);
+    let text = ime_text(str_param(p, "text").ok_or_else(|| bad("text.compose", tr(Message::MissingText)))?);
     let n = text.chars().count();
     let active = p.get("active").and_then(Value::as_array).and_then(|a| {
         let (x, y) = (a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize);
@@ -313,7 +314,7 @@ pub(super) fn compose(s: &mut Session, p: &Value) -> Result<Value> {
 /// `text.commit`: the input method's result replaces the composition (or is typed at the
 /// insertion point when there is none) and the whole composition becomes one undo step.
 pub(super) fn commit(s: &mut Session, p: &Value) -> Result<Value> {
-    let text = ime_text(str_param(p, "text").ok_or_else(|| bad("text.commit", "missing `text`"))?);
+    let text = ime_text(str_param(p, "text").ok_or_else(|| bad("text.commit", tr(Message::MissingText)))?);
     if s.doc()?.composition.is_some() || !text.is_empty() {
         compose(s, &json!({"text": text}))?;
     }

@@ -21,6 +21,7 @@
 //! a link) can still win that race. The roots keep an agent to the files it was given; they don't
 //! guard against other programs on the computer.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -98,8 +99,8 @@ impl AutomationRoots {
         };
         if roots.is_empty() {
             return match access {
-                Access::Read => Err(format!("automation filesystem access is not granted: read authority is absent: {path_text}")),
-                Access::Write => Err(format!("automation filesystem access is not granted: write authority is absent: {path_text}")),
+                Access::Read => Err(tr_format(Message::AutomationFilesystemAccessIsNotGrantedReadAuthority, &[&path_text])),
+                Access::Write => Err(tr_format(Message::AutomationFilesystemAccessIsNotGrantedWriteAuthority, &[&path_text])),
             };
         }
         let resolved = resolve(path)?;
@@ -108,8 +109,8 @@ impl AutomationRoots {
         }
         let roots = roots.iter().map(|root| root.shown.display().to_string()).collect::<Vec<_>>().join(", ");
         match access {
-            Access::Read => Err(format!("automation path rejected: outside the read roots {roots}: {path_text}")),
-            Access::Write => Err(format!("automation path rejected: outside the write roots {roots}: {path_text}")),
+            Access::Read => Err(tr_format(Message::AutomationPathRejectedOutsideTheReadRootsValue, &[&roots, &path_text])),
+            Access::Write => Err(tr_format(Message::AutomationPathRejectedOutsideTheWriteRootsValue, &[&roots, &path_text])),
         }
     }
 }
@@ -213,12 +214,12 @@ pub fn check_write_path(path: &Path) -> Result<(), String> {
 /// existing folder's links followed and the rest appended.
 fn resolve(path: &Path) -> Result<PathBuf, String> {
     if path.as_os_str().is_empty() {
-        return Err("automation path rejected: path is empty".into());
+        return Err(tr(Message::AutomationPathRejectedPathIsEmpty).into());
     }
     let shown = path.display();
     // Checked as given: making `…\NUL` absolute gives the device path `\\.\NUL` on Windows.
     if cfg!(windows) && path.components().any(|c| matches!(c, Component::Normal(n) if is_device_name(&n.to_string_lossy()))) {
-        return Err(format!("automation path rejected: reserved device names are not allowed: {shown}"));
+        return Err(tr_format(Message::AutomationPathRejectedReservedDeviceNamesAreNot, &[&shown]));
     }
     let absolute = std::path::absolute(path).map_err(|e| format!("automation path rejected: cannot resolve {shown}: {e}"))?;
     // The names below the nearest existing folder, last first.
@@ -231,11 +232,11 @@ fn resolve(path: &Path) -> Result<PathBuf, String> {
                 return Ok(found);
             }
             Err(e) => match std::fs::symlink_metadata(at) {
-                Ok(m) if m.file_type().is_symlink() => return Err(format!("automation path rejected: a link that leads nowhere: {shown}")),
+                Ok(m) if m.file_type().is_symlink() => return Err(tr_format(Message::AutomationPathRejectedALinkThatLeadsNowhere, &[&shown])),
                 // There, yet its real path can't be had (no permission): nothing to compare.
-                Ok(_) => return Err(format!("automation path rejected: cannot resolve {shown}: {e}")),
+                Ok(_) => return Err(tr_format(Message::AutomationPathRejectedCannotResolveValueValue, &[&shown, &e])),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("automation path rejected: cannot resolve {shown}: {e}")),
+                Err(e) => return Err(tr_format(Message::AutomationPathRejectedCannotResolveValueValue, &[&shown, &e])),
             },
         }
         let parent = at.parent();
@@ -245,12 +246,12 @@ fn resolve(path: &Path) -> Result<PathBuf, String> {
                 at = parent;
             }
             (Some(Component::ParentDir), _) => {
-                return Err(format!("automation path rejected: parent traversal below a folder that doesn't exist: {shown}"));
+                return Err(tr_format(Message::AutomationPathRejectedParentTraversalBelowAFolder, &[&shown]));
             }
             // Down to the root (or drive) and it doesn't exist either.
             _ => {
                 let e = std::io::Error::from(std::io::ErrorKind::NotFound);
-                return Err(format!("automation path rejected: cannot resolve {shown}: {e}"));
+                return Err(tr_format(Message::AutomationPathRejectedCannotResolveValueValue, &[&shown, &e]));
             }
         }
     }

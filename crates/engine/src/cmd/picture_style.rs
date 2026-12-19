@@ -2,6 +2,7 @@
 //! Picture Format ▸ Picture Styles: PowerPoint's quick styles for pictures, each a frame (shape,
 //! outline) and effects applied as one step, replacing the previous style.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_color::{ColorTransform, Rgba};
 use lantern_deck_model::style::{Effects, Reflection, Shadow};
 use lantern_deck_model::{ColorRef, Geom, Line, Shape};
@@ -14,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "picture.style",
-            "Picture Styles",
+            crate::i18n::undo_labels::Label::PictureStyle.english(),
             ["Picture Format", "Picture Styles"],
             None,
             "{style: simpleFrameWhite|dropShadowRectangle|softEdgeOval|… | none (see picture.styles), ids?}",
@@ -155,9 +156,9 @@ pub fn apply(sh: &mut Shape, id: &str) -> bool {
 }
 
 fn style(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = str_param(p, "style").ok_or_else(|| bad("picture.style", "missing `style`"))?.to_string();
+    let id = str_param(p, "style").ok_or_else(|| bad("picture.style", tr(Message::MissingStyle)))?.to_string();
     if id != "none" && look(&id).is_none() {
-        return Err(bad("picture.style", format!("unknown style `{id}`; see picture.styles")));
+        return Err(bad("picture.style", tr_format(Message::UnknownStyleValueSeePictureStyles, &[&id])));
     }
     edit_shapes(s, p, "picture.style", |sh| {
         apply(sh, &id);

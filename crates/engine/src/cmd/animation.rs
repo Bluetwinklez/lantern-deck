@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Animations tab and Animation Pane.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::sync::Arc;
 
 use lantern_deck_model::anim::{ANIMATIONS, AnimClass, AnimStart, Animation, TextBuild, animation_info};
@@ -15,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "animation.set",
-            "Animation Styles",
+            crate::i18n::undo_labels::Label::AnimationSet.english(),
             ["Animations", "Animation"],
             None,
             "{effect: fade|fly|zoom|wipe|appear|spin|pulse|fadeOut|lines|… (animation.list), class?: entrance|emphasis|exit|path, option?, path?: [[x,y],…] or OOXML string, closed?: bool, ids?} — replaces the shapes' animations. path (motion paths): points in slide points, as offsets from where the shape sits, or the OOXML path string (slide fractions) animation.get answers",
@@ -24,18 +25,18 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "animation.add",
-            "Add Animation",
+            crate::i18n::undo_labels::Label::AnimationAdd.english(),
             ["Animations", "Advanced Animation"],
             None,
             "{effect, class?, option?, path?: [[x,y],…] or OOXML string, closed?: bool, start?: onClick|withPrevious|afterPrevious, duration?: ms, delay?: ms, ids?} → {count, path?}",
             has_selection,
             add
         ),
-        cmd!("animation.remove", "Remove Animation", ["Animation Pane"], None, "{index} | {ids? (all of the shapes' animations)}", has_slide, remove),
-        cmd!("animation.move", "Reorder Animation", ["Animations", "Timing"], None, "{index, to}", has_slide, move_anim),
+        cmd!("animation.remove", crate::i18n::undo_labels::Label::AnimationRemove.english(), ["Animation Pane"], None, "{index} | {ids? (all of the shapes' animations)}", has_slide, remove),
+        cmd!("animation.move", crate::i18n::undo_labels::Label::AnimationMove.english(), ["Animations", "Timing"], None, "{index, to}", has_slide, move_anim),
         cmd!(
             "animation.timing",
-            "Timing",
+            crate::i18n::undo_labels::Label::AnimationTiming.english(),
             ["Animations", "Timing"],
             None,
             "{index? (else selected shapes), start?: onClick|withPrevious|afterPrevious, duration?: ms, delay?: ms, repeat?: n, rewind?: bool, trigger?: shape id | null}",
@@ -44,14 +45,14 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "animation.options",
-            "Effect Options",
+            crate::i18n::undo_labels::Label::AnimationOptions.english(),
             ["Animations", "Animation"],
             None,
             "{option?, textBuild?: asOne|byParagraph|byWord|byLetter, path?: [[x,y],…] or OOXML string, closed?: bool, index?}",
             has_slide,
             options
         ),
-        cmd!("animation.clear", "Remove All Animations", [], None, "{index?: slide}", has_slide, clear),
+        cmd!("animation.clear", crate::i18n::undo_labels::Label::AnimationClear.english(), [], None, "{index?: slide}", has_slide, clear),
         cmd!(
             noundo "animation.painter",
             "Animation Painter",
@@ -61,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_selection,
             painter_pick
         ),
-        cmd!("animation.painterApply", "Apply Animation", [], Some("Alt+Shift+V"), "{ids?}", has_selection, painter_apply),
+        cmd!("animation.painterApply", crate::i18n::undo_labels::Label::AnimationPainterApply.english(), [], Some("Alt+Shift+V"), "{ids?}", has_selection, painter_apply),
         cmd!(query "animation.list", "Animation Gallery", [], None, "{} → [{id, label, class, options}]", always, list),
         cmd!(query "animation.get", "Animations on Slide", [], None, "{slide?} → [animation]", has_slide, get),
     ]
@@ -131,19 +132,19 @@ fn resolve_option(allowed: &[&str], given: &str) -> Option<String> {
 }
 
 fn build(p: &Value, slide: (f64, f64)) -> Result<Animation> {
-    let effect = str_param(p, "effect").ok_or_else(|| bad("animation", "missing `effect`"))?;
+    let effect = str_param(p, "effect").ok_or_else(|| bad("animation", tr(Message::MissingEffect)))?;
     let class = class_of(str_param(p, "class"));
     let info = match class {
         Some(c) => animation_info(effect, c),
         None => ANIMATIONS.iter().find(|a| a.0 == effect),
     }
-    .ok_or_else(|| bad("animation", format!("unknown effect `{effect}`")))?;
+    .ok_or_else(|| bad("animation", tr_format(Message::UnknownEffectValue, &[&effect])))?;
     let mut a = Animation {
         class: info.2,
         effect: info.0.to_string(),
         option: match str_param(p, "option") {
             Some(o) => {
-                resolve_option(info.5, o).ok_or_else(|| bad("animation", format!("option `{o}` is not one of {:?} for `{}`", info.5, info.0)))?
+                resolve_option(info.5, o).ok_or_else(|| bad("animation", tr_format(Message::OptionValueIsNotOneOfValueFor, &[&o, &format_args!("{:?}", info.5), &info.0])))?
             }
             None => info.5.first().map(|o| o.to_string()).unwrap_or_default(),
         },
@@ -158,7 +159,7 @@ fn build(p: &Value, slide: (f64, f64)) -> Result<Animation> {
     if a.class == AnimClass::Path {
         a.path = Some(path_param(p, slide)?.unwrap_or_else(|| default_path(&a.effect, &a.option)));
     } else if p.get("path").is_some() {
-        return Err(bad("animation", "`path` only fits a motion path (class `path`)"));
+        return Err(bad("animation", tr(Message::PathOnlyFitsAMotionPathClassPath)));
     }
     if a.effect == "spin" {
         a.amount = Some(360.0);
@@ -223,7 +224,7 @@ fn raw_path_draws(text: &str) -> bool {
 /// to return to the first) or that string itself.
 fn path_param(p: &Value, slide: (f64, f64)) -> Result<Option<String>> {
     let Some(v) = p.get("path") else { return Ok(None) };
-    let refuse = |why: &str| bad("animation", format!("`path` {why}"));
+    let refuse = |why: &str| bad("animation", tr_format(Message::PathValue, &[&why]));
     match v {
         Value::String(text) => {
             let ok = text.len() <= MAX_PATH_TEXT
@@ -281,7 +282,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let ids = targets(s, p)?;
     let a = build(p, slide_extent(s)?)?;
     s.edit(|doc, sel| {
-        let sl = doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.set", "no slide"))?;
+        let sl = doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.set", tr(Message::NoSlide)))?;
         let sl = Arc::make_mut(sl);
         // Replace each shape's animations, keeping their place in the sequence.
         let mut out = vec![];
@@ -320,7 +321,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let a = build(p, slide_extent(s)?)?;
     let path = a.path.clone();
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.add", "no slide"))?);
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.add", tr(Message::NoSlide)))?);
         for (k, id) in ids.iter().enumerate() {
             let mut x = Animation { shape: *id, ..a.clone() };
             if k > 0 {
@@ -339,12 +340,12 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let index = opt_usize_param(p, "index", "animation.remove")?;
     let ids = if index.is_none() { targets(s, p)? } else { vec![] };
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.remove", "no slide"))?);
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.remove", tr(Message::NoSlide)))?);
         match index {
             Some(i) if i < sl.animations.len() => {
                 sl.animations.remove(i);
             }
-            Some(_) => return Err(bad("animation.remove", "no such animation")),
+            Some(_) => return Err(bad("animation.remove", tr(Message::NoSuchAnimation))),
             None => sl.animations.retain(|a| !ids.contains(&a.shape)),
         }
         Ok(())
@@ -353,12 +354,12 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn move_anim(s: &mut Session, p: &Value) -> Result<Value> {
-    let i = opt_usize_param(p, "index", "animation.move")?.ok_or_else(|| bad("animation.move", "missing `index`"))?;
-    let to = usize_param(p, "to").ok_or_else(|| bad("animation.move", "missing `to`"))?;
+    let i = opt_usize_param(p, "index", "animation.move")?.ok_or_else(|| bad("animation.move", tr(Message::MissingIndex)))?;
+    let to = usize_param(p, "to").ok_or_else(|| bad("animation.move", tr(Message::MissingTo)))?;
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.move", "no slide"))?);
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.move", tr(Message::NoSlide)))?);
         if i >= sl.animations.len() {
-            return Err(bad("animation.move", "no such animation"));
+            return Err(bad("animation.move", tr(Message::NoSuchAnimation)));
         }
         let a = sl.animations.remove(i);
         let to = to.min(sl.animations.len());
@@ -372,7 +373,7 @@ fn each_target(s: &mut Session, p: &Value, f: impl Fn(&mut Animation)) -> Result
     let index = opt_usize_param(p, "index", "animation")?;
     let ids = if index.is_none() { targets(s, p)? } else { vec![] };
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation", "no slide"))?);
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation", tr(Message::NoSlide)))?);
         let mut n = 0;
         for (k, a) in sl.animations.iter_mut().enumerate() {
             if index == Some(k) || (index.is_none() && ids.contains(&a.shape)) {
@@ -381,7 +382,7 @@ fn each_target(s: &mut Session, p: &Value, f: impl Fn(&mut Animation)) -> Result
             }
         }
         if n == 0 {
-            return Err(bad("animation", "no animation to change (select an animated object or give `index`)"));
+            return Err(bad("animation", tr(Message::NoAnimationToChangeSelectAnAnimatedObject)));
         }
         Ok(json!({"changed": n}))
     })
@@ -467,7 +468,7 @@ fn list(_s: &mut Session, _p: &Value) -> Result<Value> {
 fn get(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let i = usize_param(p, "slide").unwrap_or(st.selection.slide);
-    let sl = st.doc.slides.get(i).ok_or_else(|| bad("animation.get", "no such slide"))?;
+    let sl = st.doc.slides.get(i).ok_or_else(|| bad("animation.get", tr(Message::NoSuchSlide)))?;
     Ok(serde_json::to_value(&sl.animations).unwrap_or_default())
 }
 
@@ -475,11 +476,11 @@ fn painter_pick(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let id = id_param(p, "id", "animation.painter")?
         .or_else(|| st.selection.shapes.first().copied())
-        .ok_or_else(|| bad("animation.painter", "select an animated shape first"))?;
-    let sl = st.current_slide().ok_or_else(|| bad("animation.painter", "no slide"))?;
+        .ok_or_else(|| bad("animation.painter", tr(Message::SelectAnAnimatedShapeFirst)))?;
+    let sl = st.current_slide().ok_or_else(|| bad("animation.painter", tr(Message::NoSlide)))?;
     let anims: Vec<Animation> = sl.animations.iter().filter(|a| a.shape == id).cloned().collect();
     if anims.is_empty() {
-        return Err(bad("animation.painter", format!("shape {id} has no animations to copy")));
+        return Err(bad("animation.painter", tr_format(Message::ShapeValueHasNoAnimationsToCopy, &[&id])));
     }
     let sticky = bool_or(p, "sticky", false);
     let count = anims.len();
@@ -489,17 +490,17 @@ fn painter_pick(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn painter_apply(s: &mut Session, p: &Value) -> Result<Value> {
     let Some((painted, sticky)) = s.anim_painter.clone() else {
-        return Err(bad("animation.painterApply", "pick animations with the Animation Painter first"));
+        return Err(bad("animation.painterApply", tr(Message::PickAnimationsWithTheAnimationPainterFirst)));
     };
     if !sticky {
         s.anim_painter = None;
     }
     let ids = targets(s, p)?;
     if ids.is_empty() {
-        return Err(bad("animation.painterApply", "no target shapes selected"));
+        return Err(bad("animation.painterApply", tr(Message::NoTargetShapesSelected)));
     }
     s.edit(|doc, sel| {
-        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.painterApply", "no slide"))?);
+        let sl = Arc::make_mut(doc.slides.get_mut(sel.slide).ok_or_else(|| bad("animation.painterApply", tr(Message::NoSlide)))?);
         // As in PowerPoint, painting replaces the target's own animations (painting a shape onto
         // itself doesn't double them). A paragraph effect keeps its paragraph only if the target
         // has that paragraph; otherwise it animates the whole shape.

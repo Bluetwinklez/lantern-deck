@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr};
 use super::layout::fit_text_box;
 use super::{
     DocState, Hyperlink, Pos, Result, RunProps, SELECT_TEXT_OR_SHAPE, Session, ShapeId, ShapeKind, TextBody, TextSel, Value, bad, body_of, ed,
@@ -175,13 +176,13 @@ pub fn format_range(st: &DocState, t: &TextSel) -> (Pos, Pos) {
 /// caret as linked text in the surrounding formatting, as PowerPoint's Insert Hyperlink does.
 pub(crate) fn link_text(s: &mut Session, link: Hyperlink, display: &str) -> Result<Value> {
     let st = s.doc()?;
-    let Some(t) = st.selection.text.clone() else { return Err(bad("insert.hyperlink", "not editing text")) };
+    let Some(t) = st.selection.text.clone() else { return Err(bad("insert.hyperlink", tr(Message::NotEditingText))) };
     let (a, b) = format_range(st, &t);
     if a != b {
         return format_run(s, &move |rp| rp.link = Some(link.clone()));
     }
     if display.is_empty() {
-        return Err(bad("insert.hyperlink", "nothing to link: select text or give `text`"));
+        return Err(bad("insert.hyperlink", tr(Message::NothingToLinkSelectTextOrGiveText)));
     }
     let pos = edit_text(s, |body, t| {
         let mut props = ed::props_at(body, a);
@@ -280,7 +281,7 @@ pub(crate) fn format_body(s: &mut Session, f: &(dyn Fn(&mut lantern_deck_model::
         _ => st.selection.shapes.clone(),
     };
     if ids.is_empty() {
-        return Err(bad("format", "select a shape"));
+        return Err(bad("format", tr(Message::SelectAShape)));
     }
     edit_shapes(s, &json!({"ids": ids}), "format", |sh| {
         f(&mut sh.text.get_or_insert_with(TextBody::default).body);
@@ -299,10 +300,10 @@ pub(super) fn fonts_used(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 pub(super) fn replace_font(s: &mut Session, p: &Value) -> Result<Value> {
-    let from = str_param(p, "from").map(str::trim).filter(|x| !x.is_empty()).ok_or_else(|| bad("font.replace", "missing `from`"))?.to_string();
-    let to = str_param(p, "to").map(str::trim).filter(|x| !x.is_empty()).ok_or_else(|| bad("font.replace", "missing `to`"))?.to_string();
+    let from = str_param(p, "from").map(str::trim).filter(|x| !x.is_empty()).ok_or_else(|| bad("font.replace", tr(Message::MissingFrom)))?.to_string();
+    let to = str_param(p, "to").map(str::trim).filter(|x| !x.is_empty()).ok_or_else(|| bad("font.replace", tr(Message::MissingTo)))?.to_string();
     if to.len() > 256 || to.chars().any(char::is_control) {
-        return Err(bad("font.replace", "`to` is not a font name"));
+        return Err(bad("font.replace", tr(Message::ToIsNotAFontName)));
     }
     // Count on a copy first so a replace that finds nothing leaves no undo step.
     let mut probe = (*s.doc()?.doc).clone();

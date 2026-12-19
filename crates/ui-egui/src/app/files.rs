@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     FilePlace, FilePurpose, FileTarget, InboxEvent, LocatedPlace, PendingFile, RECENT_MAX, SlideApp, Target, UiRequest, Value, ViewMode, dialogs,
     json, media,
@@ -229,7 +230,7 @@ impl SlideApp {
             #[cfg(not(target_arch = "wasm32"))]
             "mov" => ("mov", "mov", false),
             other => {
-                self.set_status(format!("Lantern Deck can't export “{other}”"));
+                self.set_status(tr_format(Message::LanternDeckCantExport, &[&other]));
                 return false;
             }
         };
@@ -246,7 +247,7 @@ impl SlideApp {
             return match self.run("file.export", params) {
                 Ok(result) => {
                     let saved = result.get("path").and_then(Value::as_str).unwrap_or(&path);
-                    self.set_status(format!("Exported {saved}"));
+                    self.set_status(tr_format(Message::Exported, &[&saved]));
                     true
                 }
                 Err(_) => false,
@@ -284,7 +285,7 @@ impl SlideApp {
                 false
             }
             (Ok(_), None) => {
-                self.set_status("Saving a copy needs a file picker, which this window doesn't have.");
+                self.set_status(tr(Message::SavingACopyNeedsAFilePickerWhich));
                 false
             }
         }
@@ -304,7 +305,7 @@ impl SlideApp {
         let preview_path = match self.print_previews.create(&title) {
             Ok(path) => path,
             Err(e) => {
-                self.set_status(format!("Couldn't create a private print preview: {e}"));
+                self.set_status(tr_format(Message::CouldntCreateAPrivatePrintPreview, &[&e]));
                 return false;
             }
         };
@@ -319,7 +320,7 @@ impl SlideApp {
         match self.run("file.export", params) {
             Ok(_) => {
                 self.open_url(&format!("file:///{}", path.replace('\\', "/").trim_start_matches('/')));
-                self.set_status("Opened the presentation as a PDF to print");
+                self.set_status(tr(Message::OpenedThePresentationAsAPDFToPrint));
                 true
             }
             Err(_) => {
@@ -343,6 +344,7 @@ impl SlideApp {
     }
 
     pub fn open_path(&mut self, path: &str) -> Result<(), String> {
+        let _language = crate::i18n::LanguageScope::enter(self.language());
         self.session.execute("file.open", &json!({"path": path})).map_err(|e| e.to_string())?;
         self.note_recent(path);
         Ok(())
@@ -393,7 +395,7 @@ impl SlideApp {
     /// current one (desktop only: the browser picker opens what it picks as a document).
     pub(super) fn pick_and_reuse(&mut self, keep: bool) {
         let Some(pick) = self.services.pick_open.as_mut() else {
-            self.set_status("Reuse Slides needs the desktop app".to_string());
+            self.set_status(tr(Message::ReuseSlidesNeedsTheDesktopApp).to_string());
             return;
         };
         let Some(path) = pick("open") else { return };
@@ -439,7 +441,7 @@ impl SlideApp {
         match result {
             Ok(()) => {
                 self.reuse_target = None;
-                self.set_status(format!("Inserted {} slides", picked.len()));
+                self.set_status(tr_format(Message::InsertedSlides, &[&picked.len()]));
                 true
             }
             Err(e) => {
@@ -519,7 +521,7 @@ impl SlideApp {
         match self.run_immediate("file.saveAs", params) {
             Ok(result) => {
                 if let Some(saved) = result.get("path").and_then(Value::as_str) {
-                    self.set_status(format!("Saved {saved}"));
+                    self.set_status(tr_format(Message::SavedText, &[&saved]));
                     self.ui.recent.retain(|p| p.as_str() != saved);
                     self.ui.recent.insert(0, saved.to_owned());
                 }
@@ -580,7 +582,7 @@ impl SlideApp {
                     match after {
                         AfterSave::Stay => {
                             if let Some(path) = result.get("path").and_then(Value::as_str) {
-                                self.set_status(format!("Saved {path}"));
+                                self.set_status(tr_format(Message::SavedText, &[&path]));
                             }
                         }
                         AfterSave::Close => { let _ = self.run_immediate("file.close", json!({})); }
@@ -682,9 +684,9 @@ impl SlideApp {
                         self.invalidate_recent_probe(saved);
                         self.ui.recent.retain(|p| p.as_str() != saved);
                         self.ui.recent.insert(0, saved.to_owned());
-                        self.set_status(format!("Saved {saved}"));
+                        self.set_status(tr_format(Message::SavedText, &[&saved]));
                     } else {
-                        self.set_status("Saved");
+                        self.set_status(tr(Message::Saved));
                     }
                 }
                 Err(e) => self.set_status(e.to_string()),
@@ -719,7 +721,7 @@ impl SlideApp {
         });
         match saved {
             Ok(()) => {
-                self.set_status(format!("Saved {name}"));
+                self.set_status(tr_format(Message::SavedText, &[&name]));
                 Ok(name)
             }
             Err(e) => {

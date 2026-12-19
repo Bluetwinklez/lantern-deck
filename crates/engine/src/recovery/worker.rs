@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{Snapshot, discard_entries, load, prepare_dir, write_snapshot};
 use crate::{DocState, EngineError, Result, Session};
 use std::collections::{HashMap, HashSet};
@@ -20,7 +21,7 @@ pub(crate) struct Worker {
 }
 
 pub(super) fn worker_error(error: impl std::fmt::Display) -> EngineError {
-    EngineError::Other(format!("AutoRecover worker stopped: {error}"))
+    EngineError::Other(tr_format(Message::AutoRecoverWorkerStoppedValue, &[&error]))
 }
 
 impl Worker {
@@ -129,7 +130,7 @@ impl Session {
     }
 
     fn background_recovery(&self) -> Result<(&Worker, &Path)> {
-        self.recovery_worker.as_ref().zip(self.recovery_dir.as_deref()).ok_or_else(|| EngineError::Other("AutoRecover worker is unavailable".into()))
+        self.recovery_worker.as_ref().zip(self.recovery_dir.as_deref()).ok_or_else(|| EngineError::Other(tr(Message::AutoRecoverWorkerIsUnavailable).into()))
     }
 }
 

@@ -4,7 +4,7 @@ use super::render::{fit, next_rect};
 use super::ui::{draw_laser, draw_strokes};
 use super::zoom::{Zoom, grid_indices, norm_on_slide, paint_grid, see_all_hit, slide_aspect, slide_to_screen, toggle_blank, unit_uv, zoom_frame};
 use super::{Align2, Color32, CornerRadius, Presentation, Rect, RenderOpts, Sense, Show, Stroke, Ui, pos2, theme, vec2};
-use crate::i18n::{Message, tr};
+use crate::i18n::{Message, tr, tr_format};
 
 pub(super) const NOTES_DEFAULT: f32 = 18.0;
 
@@ -174,7 +174,7 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
                     ui.add_space(12.0);
                     ui.label(egui::RichText::new(clock.clone()).size(16.0).color(Color32::from_gray(200)));
                     ui.add_space(20.0);
-                    ui.label(egui::RichText::new(format!("Slide {} of {}", cur + 1, doc.slides.len())).size(16.0).color(Color32::from_gray(200)));
+                    ui.label(egui::RichText::new(tr_format(Message::SlideOf, &[&(cur + 1), &doc.slides.len()])).size(16.0).color(Color32::from_gray(200)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if button(ui, "End Show").clicked() {
                             *keep = false;
@@ -278,7 +278,7 @@ pub(super) fn presenter_window(ctx: &egui::Context, show: &mut Show, doc: &std::
                 let notes_head = Rect::from_min_size(pos2(right.min.x, nr.max.y + 12.0), vec2(right.width(), 28.0));
                 let mut head = ui.new_child(egui::UiBuilder::new().max_rect(notes_head));
                 head.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Notes").size(13.0).color(Color32::from_gray(170)));
+                    ui.label(egui::RichText::new(tr(Message::Notes)).size(13.0).color(Color32::from_gray(170)));
                     if ui.button("A-").clicked() {
                         show.nudge_notes(-NOTES_STEP);
                     }
@@ -342,7 +342,7 @@ fn preview_pointer(ui: &mut Ui, show: &mut Show, doc: &Presentation, rect: Rect)
 pub(super) fn presenter_notes(ui: &mut Ui, notes: &lantern_deck_model::text::TextBody, px: f32) -> egui::Response {
     let color = Color32::from_gray(230);
     if notes.text().is_empty() {
-        ui.label(egui::RichText::new("No notes.").size(px).color(color))
+        ui.label(egui::RichText::new(tr(Message::NoNotes)).size(px).color(color))
     } else {
         crate::notes::view(ui, notes, &crate::notes::Look { size: px, color: Some(color) })
     }

@@ -3,6 +3,7 @@
 //! freezes the window. A modal shows the file being opened and the time so far, and Cancel (or
 //! Escape) gives the window back at once; the abandoned read finishes on its thread and is dropped.
 
+use crate::i18n::{Message, tr, tr_format};
 use crate::SlideApp;
 use crate::control::{ControlResponse, response};
 use lantern_deck_engine::cmd::file::LoadedFile;
@@ -16,6 +17,7 @@ pub(crate) fn start_job_with_wake<T: Send + 'static>(
 ) -> std::io::Result<Receiver<T>> {
     let (tx, rx) = std::sync::mpsc::channel();
     let work = lantern_deck_engine::file_access::inherit_scope(work);
+    let work = lantern_deck_engine::i18n::inherit_language(work);
     std::thread::Builder::new().name(name.into()).spawn(move || {
         let _ = tx.send(work());
         wake();
@@ -80,6 +82,7 @@ impl SlideApp {
     /// Open `path` without blocking the UI: the file is read on a thread and the progress window
     /// shows until it arrives. Without threads (the web build) it opens at once.
     pub fn open_path_in_background(&mut self, path: &str) {
+        let _language = crate::i18n::LanguageScope::enter(self.language());
         #[cfg(target_arch = "wasm32")]
         {
             if let Err(e) = self.open_path(path) {
@@ -158,13 +161,13 @@ impl SlideApp {
             ui.set_width(320.0);
             ui.horizontal(|ui| {
                 ui.add(egui::Spinner::new().size(18.0));
-                ui.label(format!("Opening {name}…"));
+                ui.label(tr_format(Message::Opening, &[&name]));
             });
             ui.add_space(6.0);
             ui.weak(format!("Reading the file: {secs:.0} s"));
             ui.add_space(6.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                cancel = ui.button("Cancel").clicked();
+                cancel = ui.button(tr(Message::OdpCancel)).clicked();
             });
         });
         if cancel || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) || crate::framework::take_window_cancel(ctx) {

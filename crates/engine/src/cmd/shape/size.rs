@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{Result, Session, Value, bad, edit_geometry, f64_param, json, str_param, targets, xfrm_of};
 
 /// Keeps a side length in `0..=MAX_PT` so a huge value cannot exhaust memory when rendering.
@@ -52,7 +53,7 @@ fn finite_key(p: &Value, key: &str) -> Result<Option<f64>> {
         None | Some(Value::Null) => Ok(None),
         Some(v) => match v.as_f64() {
             Some(n) if n.is_finite() => Ok(Some(n)),
-            _ => Err(bad(SIZE_POS, format!("`{key}` must be a finite number"))),
+            _ => Err(bad(SIZE_POS, tr_format(Message::ValueMustBeAFiniteNumber, &[&key]))),
         },
     }
 }
@@ -61,7 +62,7 @@ fn in_range(v: Option<f64>, key: &str, lo: f64, hi: f64) -> Result<Option<f64>> 
     if let Some(n) = v
         && !(lo..=hi).contains(&n)
     {
-        return Err(bad(SIZE_POS, format!("`{key}` is out of range")));
+        return Err(bad(SIZE_POS, tr_format(Message::ValueIsOutOfRange, &[&key])));
     }
     Ok(v)
 }
@@ -70,7 +71,7 @@ fn size_spec(p: &Value) -> Result<SizeSpec> {
     let lock = match p.get("lockAspect") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(bad(SIZE_POS, "`lockAspect` must be true or false")),
+        Some(_) => return Err(bad(SIZE_POS, tr(Message::LockAspectMustBeTrueOrFalse))),
     };
     Ok(SizeSpec {
         x: in_range(finite_key(p, "x")?, "x", -POS_LIMIT, POS_LIMIT)?,
@@ -131,8 +132,8 @@ pub(super) fn size_position(s: &mut Session, p: &Value) -> Result<Value> {
     if !spec.any() {
         let (x, y, w, h, rot) = {
             let st = s.doc()?;
-            let id = targets(s, p)?.first().copied().ok_or_else(|| bad(SIZE_POS, "nothing selected"))?;
-            let sh = st.shape(id).ok_or_else(|| bad(SIZE_POS, "no such shape"))?;
+            let id = targets(s, p)?.first().copied().ok_or_else(|| bad(SIZE_POS, tr(Message::NothingSelected)))?;
+            let sh = st.shape(id).ok_or_else(|| bad(SIZE_POS, tr(Message::NoSuchShape)))?;
             let x = xfrm_of(&st.doc, &st.selection, sh);
             (x.x, x.y, x.w, x.h, x.rot)
         };
@@ -147,7 +148,7 @@ pub(super) fn size_position(s: &mut Session, p: &Value) -> Result<Value> {
         let st = s.doc()?;
         let free: Vec<_> = ids.iter().copied().filter(|id| !st.shape(*id).is_some_and(|sh| sh.locked)).collect::<Vec<_>>();
         if !ids.is_empty() && free.is_empty() {
-            return Err(bad(SIZE_POS, "the object is locked"));
+            return Err(bad(SIZE_POS, tr(Message::TheObjectIsLocked)));
         }
         free.iter().any(|id| {
             st.shape(*id).is_some_and(|sh| {
@@ -173,11 +174,11 @@ pub(super) fn rotate(s: &mut Session, p: &Value) -> Result<Value> {
     // A trackpad twist sends many small steps. `gesture: move` keeps them as one undo;
     // `gesture: end` commits that step and does not rotate again.
     if p.get("gesture").and_then(Value::as_str) == Some("end") {
-        s.commit_named("Rotation");
+        s.commit_named(Message::Rotation);
         return Ok(json!({}));
     }
     if p.get("gesture").and_then(Value::as_str) == Some("move") {
-        s.begin("Rotation");
+        s.begin(Message::Rotation);
     }
     let (abs, by) = (f64_param(p, "deg"), f64_param(p, "by"));
     edit_geometry(s, p, "shape.rotate", |sh| {
@@ -197,7 +198,7 @@ pub(super) fn flip(s: &mut Session, p: &Value) -> Result<Value> {
         let mut graphic = false;
         lantern_deck_model::walk(std::slice::from_ref(&*sh), &mut |x, _| graphic |= x.diagram.is_some());
         if graphic {
-            return Err(bad("shape.flip", "Flip is not available for a Diagram graphic; use `smartArt.layout` to change how it is laid out"));
+            return Err(bad("shape.flip", tr(Message::FlipIsNotAvailableForADiagramGraphic)));
         }
         if let Some(x) = sh.xfrm.as_mut() {
             if v {

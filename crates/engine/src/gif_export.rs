@@ -11,6 +11,7 @@
 //! the total number of pixels encoded is capped, so a request can't exhaust memory or run for
 //! hours.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_model::Presentation;
 use lantern_deck_render::{Image, RenderOpts, TransitionFrames, render_slide};
 use serde_json::Value;
@@ -84,7 +85,7 @@ pub struct GifOutput {
 
 fn width_value(v: &Value) -> Result<u32> {
     let err =
-        || bad(CMD, format!("`width` must be a whole number of pixels from {MIN_WIDTH} to {MAX_WIDTH}, or one of small, medium, large, extraLarge"));
+        || bad(CMD, tr_format(Message::WidthMustBeAWholeNumberOfPixels, &[&MIN_WIDTH, &MAX_WIDTH]));
     match v {
         Value::String(s) => SIZE_PRESETS.iter().find(|(k, _)| k.eq_ignore_ascii_case(s.trim())).map(|(_, w)| *w).ok_or_else(err),
         Value::Number(n) => n.as_u64().and_then(|w| u32::try_from(w).ok()).filter(|w| (MIN_WIDTH..=MAX_WIDTH).contains(w)).ok_or_else(err),
@@ -97,7 +98,7 @@ pub fn check_seconds(s: f64) -> Result<f64> {
     if (MIN_SECONDS..=MAX_SECONDS).contains(&s) {
         Ok(s)
     } else {
-        Err(bad(CMD, format!("`secondsPerSlide` must be from {MIN_SECONDS} to {MAX_SECONDS}")))
+        Err(bad(CMD, tr_format(Message::SecondsPerSlideMustBeFromValueToValue, &[&MIN_SECONDS, &MAX_SECONDS])))
     }
 }
 
@@ -107,7 +108,7 @@ fn given<'a>(p: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 fn optional_bool(p: &Value, key: &str) -> Result<bool> {
-    given(p, key).map_or(Ok(false), |v| v.as_bool().ok_or_else(|| bad(CMD, format!("`{key}` must be true or false"))))
+    given(p, key).map_or(Ok(false), |v| v.as_bool().ok_or_else(|| bad(CMD, tr_format(Message::ValueMustBeTrueOrFalse, &[&key]))))
 }
 
 impl GifOptions {
@@ -120,7 +121,7 @@ impl GifOptions {
             o.width = width_value(v)?;
         }
         if let Some(v) = given(p, "secondsPerSlide") {
-            let s = v.as_f64().ok_or_else(|| bad(CMD, "`secondsPerSlide` must be a number"))?;
+            let s = v.as_f64().ok_or_else(|| bad(CMD, tr(Message::SecondsPerSlideMustBeANumber)))?;
             o.seconds_per_slide = check_seconds(s)?;
         }
         if let Some(v) = given(p, "loop") {
@@ -128,22 +129,22 @@ impl GifOptions {
                 Value::Bool(b) => *b,
                 Value::String(s) if s.eq_ignore_ascii_case("forever") => true,
                 Value::String(s) if s.eq_ignore_ascii_case("once") => false,
-                _ => return Err(bad(CMD, "`loop` must be true (forever), false (once), \"forever\" or \"once\"")),
+                _ => return Err(bad(CMD, tr(Message::LoopMustBeTrueForeverFalseOnceForever))),
             };
         }
         if let Some(v) = given(p, "slides") {
-            let a = v.as_array().ok_or_else(|| bad(CMD, "`slides` must be a list of slide indices"))?;
+            let a = v.as_array().ok_or_else(|| bad(CMD, tr(Message::SlidesMustBeAListOfSlideIndices)))?;
             if a.is_empty() {
-                return Err(bad(CMD, "`slides` is empty"));
+                return Err(bad(CMD, tr(Message::SlidesIsEmpty)));
             }
             if a.len() > MAX_FRAMES {
-                return Err(bad(CMD, format!("a GIF can have at most {MAX_FRAMES} slides")));
+                return Err(bad(CMD, tr_format(Message::AGIFCanHaveAtMostValueSlides, &[&MAX_FRAMES])));
             }
             let list = a
                 .iter()
                 .map(|x| x.as_u64().and_then(|i| usize::try_from(i).ok()))
                 .collect::<Option<Vec<usize>>>()
-                .ok_or_else(|| bad(CMD, "`slides` must be a list of slide indices (0, 1, 2…)"))?;
+                .ok_or_else(|| bad(CMD, tr(Message::SlidesMustBeAListOfSlideIndices2)))?;
             o.slides = Some(list);
         }
         o.include_hidden = optional_bool(p, "includeHidden")?;
@@ -159,7 +160,7 @@ impl GifOptions {
         let chosen: Vec<usize> = match &self.slides {
             Some(list) => {
                 if let Some(i) = list.iter().find(|i| **i >= n) {
-                    return Err(bad(CMD, format!("no slide {i} (the presentation has {n})")));
+                    return Err(bad(CMD, tr_format(Message::NoSlideValueThePresentationHasValue, &[&i, &n])));
                 }
                 list.clone()
             }
@@ -167,10 +168,10 @@ impl GifOptions {
         };
         let frames: Vec<usize> = chosen.into_iter().filter(|i| self.include_hidden || doc.slides.get(*i).is_some_and(|s| !s.hidden)).collect();
         if frames.is_empty() {
-            return Err(bad(CMD, "no slides to export (they are all hidden, or the presentation is empty)"));
+            return Err(bad(CMD, tr(Message::NoSlidesToExportTheyAreAllHidden)));
         }
         if frames.len() > MAX_FRAMES {
-            return Err(bad(CMD, format!("a GIF can have at most {MAX_FRAMES} slides; choose a range")));
+            return Err(bad(CMD, tr_format(Message::AGIFCanHaveAtMostValueSlidesChooseARange, &[&MAX_FRAMES])));
         }
         Ok(frames)
     }
@@ -293,9 +294,9 @@ pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
     let (w, h) = frame_size(doc, opts.width);
     let total = frames.saturating_mul(u64::from(w)).saturating_mul(u64::from(h));
     if frames > MAX_FRAMES as u64 || total > MAX_TOTAL_PIXELS {
-        return Err(bad(CMD, format!("{} slides at {w}×{h} is too large for a GIF; choose a smaller size or fewer slides", timeline.len())));
+        return Err(bad(CMD, tr_format(Message::ValueSlidesAtValueValueIsTooLarge, &[&timeline.len(), &w, &h])));
     }
-    let enc_err = |e: image::ImageError| EngineError::Other(format!("GIF encoding failed: {e}"));
+    let enc_err = |e: image::ImageError| EngineError::Other(tr_format(Message::GIFEncodingFailedValue, &[&e]));
     let mut bytes = Vec::new();
     {
         let mut enc = GifEncoder::new_with_speed(&mut bytes, QUANTIZER_SPEED);
@@ -305,7 +306,7 @@ pub fn encode(doc: &Presentation, opts: &GifOptions) -> Result<GifOutput> {
         }
         render_frames(doc, &timeline, (w, h), |slide, img, delay_cs| {
             let buffer = image::RgbaImage::from_raw(w, h, on_white(img, w, h))
-                .ok_or_else(|| EngineError::Other(format!("GIF export: slide {slide} has no pixels")))?;
+                .ok_or_else(|| EngineError::Other(tr_format(Message::GIFExportSlideValueHasNoPixels, &[&slide])))?;
             let delay = image::Delay::from_numer_denom_ms(u32::from(delay_cs) * 10, 1);
             enc.encode_frame(image::Frame::from_parts(buffer, 0, 0, delay)).map_err(enc_err)
         })?;

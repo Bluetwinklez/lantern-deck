@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! File menu: new, open, save, export, close, properties.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -61,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "file.close", "Close", ["File"], Some("Cmd+W"), "{}", has_doc, close),
         cmd!(
             "file.properties",
-            "Properties",
+            crate::i18n::undo_labels::Label::FileProperties.english(),
             ["File"],
             None,
             "{title?, subject?, author?, keywords?, comments?, category?, company?} → properties",
@@ -104,10 +105,10 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     let template = str_param(p, "template").filter(|t| !t.is_empty());
     let theme_name = str_param(p, "theme").filter(|t| !t.is_empty());
     if template.is_some() && theme_name.is_some() {
-        return Err(bad("file.new", "pass `theme` or `template`, not both"));
+        return Err(bad("file.new", tr(Message::PassThemeOrTemplateNotBoth)));
     }
     if template.is_some() && bool_or(p, "blank", false) {
-        return Err(bad("file.new", "a template is not a blank presentation"));
+        return Err(bad("file.new", tr(Message::ATemplateIsNotABlankPresentation)));
     }
     let size = slide_size(p);
     let (doc, template_name) = if let Some(name) = template {
@@ -167,7 +168,7 @@ fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>, Ve
         return Ok((p, lost_slides, warnings));
     }
     if lantern_deck_pptx::is_encrypted(bytes) {
-        return Err(EngineError::Other(format!("{name} is password-protected. Lantern Deck can't open password-protected presentations yet.")));
+        return Err(EngineError::Other(tr_format(Message::PasswordProtectedPresentation, &[&name])));
     }
     if lantern_deck_odp::sniff(bytes) {
         let mut p = lantern_deck_odp::import(bytes).map_err(|e| EngineError::Other(format!("{name}: {e}")))?;
@@ -177,7 +178,7 @@ fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>, Ve
     if lantern_deck_ppt::sniff(bytes) {
         let (mut p, lost) = lantern_deck_ppt::import_checked(bytes).map_err(|e| match e {
             lantern_deck_ppt::PptError::Encrypted => {
-                EngineError::Other(format!("{name} is password-protected. Lantern Deck can't open password-protected presentations yet."))
+                EngineError::Other(tr_format(Message::PasswordProtectedPresentation, &[&name]))
             }
             other => EngineError::Other(format!("{name}: {other}")),
         })?;
@@ -201,7 +202,7 @@ fn open_other(name: &str, bytes: &[u8]) -> Result<(Presentation, Vec<String>, Ve
         }
         return Ok((p, vec![], vec![]));
     }
-    Err(EngineError::Other(format!("{name}: not a presentation Lantern Deck can read")))
+    Err(EngineError::Other(tr_format(Message::UnreadablePresentation, &[&name])))
 }
 
 /// Fill in each audio and video clip's length and picture size from its bytes: a `.pptx` doesn't
@@ -309,7 +310,7 @@ fn adopt_loaded(s: &mut Session, f: LoadedFile, used_fonts: Option<Vec<String>>)
 
 #[cfg(not(target_arch = "wasm32"))]
 fn open(s: &mut Session, p: &Value) -> Result<Value> {
-    let path = str_param(p, "path").ok_or_else(|| bad("file.open", "missing `path`"))?;
+    let path = str_param(p, "path").ok_or_else(|| bad("file.open", tr(Message::MissingPath)))?;
     adopt_loaded(s, read_presentation_file(path)?, None)
 }
 
@@ -317,19 +318,19 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
 /// with [`Session::stage_loaded`]. Without that staged file (a replayed journal, a stale token)
 /// it reads `path` like `file.open`, so the journal entry stays replayable.
 fn adopt(s: &mut Session, p: &Value) -> Result<Value> {
-    let path = str_param(p, "path").ok_or_else(|| bad("file.adopt", "missing `path`"))?;
+    let path = str_param(p, "path").ok_or_else(|| bad("file.adopt", tr(Message::MissingPath)))?;
     let staged = p.get("token").and_then(Value::as_u64).and_then(|t| s.take_loaded(t)).filter(|(f, _)| f.path == path);
     match staged {
         Some((f, used_fonts)) => adopt_loaded(s, f, used_fonts),
         #[cfg(not(target_arch = "wasm32"))]
         None => adopt_loaded(s, read_presentation_file(path)?, None),
         #[cfg(target_arch = "wasm32")]
-        None => Err(bad("file.adopt", format!("{path} was not loaded"))),
+        None => Err(bad("file.adopt", tr_format(Message::ValueWasNotLoaded, &[&path]))),
     }
 }
 #[cfg(target_arch = "wasm32")]
 fn open(_s: &mut Session, _p: &Value) -> Result<Value> {
-    Err(EngineError::Other("use file.openBytes in the browser".into()))
+    Err(EngineError::Other(tr(Message::UseFileOpenBytesInTheBrowser).into()))
 }
 
 /// Apply a parsed byte import through the command guard. Keep the original bytes in the
@@ -350,7 +351,7 @@ fn open_bytes(s: &mut Session, p: &Value) -> Result<Value> {
     let (doc, damaged, used_fonts) = match staged {
         Some((f, used_fonts)) => (f.doc, f.damaged, used_fonts),
         None => {
-            let data = str_param(p, "data").and_then(base64_decode).ok_or_else(|| bad("file.openBytes", "missing or invalid base64 `data`"))?;
+            let data = str_param(p, "data").and_then(base64_decode).ok_or_else(|| bad("file.openBytes", tr(Message::MissingOrInvalidBase64Data)))?;
             let (doc, damaged) = open_checked(name, &data)?;
             (doc, damaged, None)
         }
@@ -405,9 +406,9 @@ pub fn save_bytes(doc: &Presentation, format: &str) -> Result<Vec<u8>> {
         "rtf" => Ok(lantern_deck_format::rtf::slides_to_rtf(doc).into_bytes()),
         "pdf" => lantern_deck_pdf::export(doc, &Default::default()).map_err(|e| EngineError::Other(e.to_string())),
         "gif" => gif_bytes(doc, &Value::Null),
-        "png" | "jpeg" | "jpg" => Err(EngineError::Other("saving a presentation as a single image isn't supported; use file.export".into())),
+        "png" | "jpeg" | "jpg" => Err(EngineError::Other(tr(Message::SavingAPresentationAsASingleImageIsnt).into())),
         f if native_output_format(f) => lantern_deck_format::save(doc).map_err(|e| EngineError::Other(e.to_string())),
-        other => Err(EngineError::Other(format!("unknown format `{other}`"))),
+        other => Err(EngineError::Other(tr_format(Message::UnknownFormat, &[&other]))),
     }
 }
 
@@ -424,7 +425,7 @@ pub fn pdf_options(p: &Value, count: usize) -> Result<lantern_deck_pdf::PdfOptio
         "handouts" => {
             let per_page = opt_usize_param(p, "perPage", "file.export")?.unwrap_or(6);
             if ![1, 2, 3, 4, 6, 9].contains(&per_page) {
-                return Err(bad("file.export", format!("perPage {per_page} isn't one of 1, 2, 3, 4, 6, 9")));
+                return Err(bad("file.export", tr_format(Message::PerPageValueIsntOneOf, &[&per_page])));
             }
             lantern_deck_pdf::PageLayout::Handouts { per_page: per_page as u8 }
         }
@@ -442,12 +443,12 @@ pub fn pdf_options(p: &Value, count: usize) -> Result<lantern_deck_pdf::PdfOptio
     let landscape = match str_param(p, "orientation").unwrap_or("portrait") {
         "portrait" => false,
         "landscape" => true,
-        other => return Err(bad("file.export", format!("orientation “{other}” isn't portrait or landscape"))),
+        other => return Err(bad("file.export", tr_format(Message::OrientationValueIsntPortraitOrLandscape, &[&other]))),
     };
     let paper = str_param(p, "paper").unwrap_or("letter");
     o.paper = lantern_deck_pdf::paper_size(paper, landscape).ok_or_else(|| {
         let ids: Vec<&str> = lantern_deck_pdf::PAPERS.iter().map(|p| p.0).collect();
-        bad("file.export", format!("paper “{paper}” isn't one of {}", ids.join(", ")))
+        bad("file.export", tr_format(Message::PaperValueIsntOneOfValue, &[&paper, &ids.join(", ")]))
     })?;
     Ok(o)
 }
@@ -456,7 +457,7 @@ pub fn pdf_options(p: &Value, count: usize) -> Result<lantern_deck_pdf::PdfOptio
 /// `,` or `;`, ranges either way round) → 0-based indices in order, without repeats. Numbers past
 /// the last slide or a range that isn't numbers is an error, as in PowerPoint.
 pub fn parse_slide_range(text: &str, count: usize) -> Result<Vec<usize>> {
-    let invalid = || bad("file.export", format!("“{text}” isn't a valid slide range: use numbers and ranges such as 1-3, 5"));
+    let invalid = || bad("file.export", tr_format(Message::ValueIsntAValidSlideRangeUseNumbers, &[&text]));
     let mut out: Vec<usize> = vec![];
     let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
     for part in text.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
@@ -471,7 +472,7 @@ pub fn parse_slide_range(text: &str, count: usize) -> Result<Vec<usize>> {
         let (a, b) = (a.parse::<usize>().map_err(|_| invalid())?, b.parse::<usize>().map_err(|_| invalid())?);
         let (lo, hi) = (a.min(b), a.max(b));
         if lo == 0 || hi > count {
-            return Err(bad("file.export", format!("the presentation has {count} slides; “{part}” is outside them")));
+            return Err(bad("file.export", tr_format(Message::ThePresentationHasValueSlidesValueIsOutside, &[&count, &part])));
         }
         for i in lo - 1..hi {
             if seen.insert(i) {
@@ -599,14 +600,12 @@ fn write_native_file(path: &str, bytes: &[u8], migrate: bool, overwrite: bool) -
         crate::file_access::check_write(path).map_err(EngineError::Other)?;
         if std::path::Path::new(&new_path).exists() {
             if !overwrite {
-                return Err(EngineError::Other(format!(
-                    "{new_path} already exists. Save again to replace it, open it instead, or choose another destination with Save As."
-                )));
+                return Err(EngineError::Other(tr_format(Message::ValueAlreadyExistsSaveAgainToReplaceIt, &[&new_path])));
             }
             write_file(&new_path, bytes)?;
         } else {
             crate::io::write_file_new(&new_path, bytes)
-                .map_err(|e| EngineError::Other(format!("Couldn't save as {new_path}. Choose a destination with Save As. {e}")))?;
+                .map_err(|e| EngineError::Other(tr_format(Message::CouldntSaveAsValueChooseADestinationWith, &[&new_path, &e])))?;
         }
         return Ok(json!({"path": new_path, "bytes": bytes.len()}));
     }
@@ -646,7 +645,7 @@ pub fn save_format_for(path: &str, format: Option<&str>) -> Result<&'static str>
         other => {
             return Err(bad(
                 "file.save",
-                format!("Use Export to write .{other} files. Save supports .ldeck, .pptx, .potx, .ppsx and .odp."),
+                tr_format(Message::UseExportToWriteValueFilesSaveSupports, &[&other]),
             ));
         }
     };
@@ -658,11 +657,11 @@ pub fn save_format_for(path: &str, format: Option<&str>) -> Result<&'static str>
         Some("ppsx") => Some("ppsx"),
         Some("odp") => Some("odp"),
         Some(other) => {
-            return Err(bad("file.save", format!("unknown save format `{other}` (ldeck, pptx, potx, ppsx or odp). Use file.export for other formats.")));
+            return Err(bad("file.save", tr_format(Message::UnknownSaveFormatValueLdeckPptxPotxPpsx, &[&other])));
         }
     };
     match (from_path, from_format) {
-        (Some(a), Some(b)) if a != b => Err(bad("file.save", format!("the file name says {a} but the format says {b}"))),
+        (Some(a), Some(b)) if a != b => Err(bad("file.save", tr_format(Message::TheFileNameSaysValueButTheFormat, &[&a, &b]))),
         (Some(a), _) | (None, Some(a)) => Ok(a),
         (None, None) => Ok("ldeck"),
     }
@@ -673,10 +672,7 @@ pub use lantern_deck_odp::SAVE_LOSSES as ODP_SAVE_LOSSES;
 /// Check and encode a presentation save, including saves handled by a document host.
 pub fn confirmed_save_bytes(doc: &Presentation, format: &str, allow_lossy: bool) -> Result<Vec<u8>> {
     if format == "odp" && !allow_lossy {
-        return Err(bad("file.save", format!(
-            "ODP may simplify or omit the features below. Confirm with allowLossy: true.\n- {}",
-            ODP_SAVE_LOSSES.join("\n- ")
-        )));
+        return Err(bad("file.save", tr_format(Message::ODPMaySimplifyOrOmitTheFeaturesBelow, &[&ODP_SAVE_LOSSES.join("\n- ")])));
     }
     save_bytes(doc, format)
 }
@@ -745,7 +741,7 @@ fn render(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let i = opt_usize_param(p, "slide", "file.render")?.unwrap_or(st.selection.slide);
     if i >= st.doc.slides.len() {
-        return Err(bad("file.render", format!("no slide {i}")));
+        return Err(bad("file.render", tr_format(Message::NoSlideAtIndex, &[&i])));
     }
     let (png, w, h) = render_png_with(&st.doc, i, f64_or(p, "scale", 1.0), bool_or(p, "edit", false), bool_or(p, "transparentBackground", false));
     Ok(json!({"png": base64_encode(&png), "width": w, "height": h}))
@@ -756,13 +752,13 @@ fn color_at(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let i = opt_usize_param(p, "slide", "slide.colorAt")?.unwrap_or(st.selection.slide);
     if i >= st.doc.slides.len() {
-        return Err(bad("slide.colorAt", format!("no slide {i}")));
+        return Err(bad("slide.colorAt", tr_format(Message::NoSlideAtIndex, &[&i])));
     }
     let coord = |key: &str| {
         p.get(key)
             .and_then(Value::as_f64)
             .filter(|v| v.is_finite())
-            .ok_or_else(|| bad("slide.colorAt", format!("`{key}` (a number, in slide units) is required")))
+            .ok_or_else(|| bad("slide.colorAt", tr_format(Message::ValueANumberInSlideUnitsIsRequired, &[&key])))
     };
     let (x, y) = (coord("x")?, coord("y")?);
     let scale = f64_or(p, "scale", 2.0).clamp(0.01, 16.0);
@@ -770,7 +766,7 @@ fn color_at(s: &mut Session, p: &Value) -> Result<Value> {
     let (px, py) = (x * scale, y * scale);
     let inside = px >= 0.0 && py >= 0.0 && px < f64::from(img.width) && py < f64::from(img.height);
     let [r, g, b, a] =
-        img.straight_at(px as u32, py as u32).filter(|_| inside).ok_or_else(|| bad("slide.colorAt", "the point is outside the slide"))?;
+        img.straight_at(px as u32, py as u32).filter(|_| inside).ok_or_else(|| bad("slide.colorAt", tr(Message::ThePointIsOutsideTheSlide)))?;
     Ok(json!({"color": format!("{r:02X}{g:02X}{b:02X}"), "alpha": a, "x": x, "y": y}))
 }
 
@@ -794,12 +790,12 @@ fn export_snapshot_inner(
     p: &Value,
     control: Option<&mut lantern_deck_pdf::ExportControl<'_>>,
 ) -> Result<Value> {
-    let path = str_param(p, "path").ok_or_else(|| bad("file.export", "missing `path`"))?.to_string();
+    let path = str_param(p, "path").ok_or_else(|| bad("file.export", tr(Message::MissingPath)))?.to_string();
     let format = str_param(p, "format").or_else(|| movie_format_for_path(&path)).unwrap_or_else(|| format_for_path(&path));
     let scale = finite_scale(f64_or(p, "scale", 2.0));
     let transparent = bool_or(p, "transparentBackground", false);
     if transparent && format != "png" {
-        return Err(bad("file.export", format!("a transparent background is for PNG export, not {format}")));
+        return Err(bad("file.export", tr_format(Message::ATransparentBackgroundIsForPNGExportNot, &[&format])));
     }
     match format {
         "png" | "jpeg" | "jpg" => {
@@ -810,7 +806,7 @@ fn export_snapshot_inner(
             };
             // Every slide checked before any file is written, so a bad index leaves nothing behind.
             if let Some(i) = slides.iter().find(|i| **i >= doc.slides.len()) {
-                return Err(bad("file.export", format!("no slide {i}")));
+                return Err(bad("file.export", tr_format(Message::NoSlideAtIndex, &[&i])));
             }
             let scale = image_scale(doc, scale);
             let mut written = vec![];
@@ -831,7 +827,7 @@ fn export_snapshot_inner(
                 };
                 // Say which slides made it when one can't be written (disk full part-way).
                 write_file(&out, &bytes)
-                    .map_err(|e| if written.is_empty() { e } else { EngineError::Other(format!("{e} (slides 1–{k} were written)")) })?;
+                    .map_err(|e| if written.is_empty() { e } else { EngineError::Other(tr_format(Message::ValueSlidesValueWereWritten, &[&e, &k])) })?;
                 written.push(out);
             }
             Ok(json!({"files": written}))
@@ -884,7 +880,7 @@ fn export_snapshot_inner(
             write_file(&path, &bytes)?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
-        other => Err(bad("file.export", format!("unknown format `{other}`"))),
+        other => Err(bad("file.export", tr_format(Message::UnknownFormat, &[&other]))),
     }
 }
 
@@ -960,7 +956,7 @@ fn next_window(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn recovery_dir(s: &Session) -> Result<std::path::PathBuf> {
-    s.recovery_dir.clone().ok_or_else(|| EngineError::Other("no recovery folder is set".into()))
+    s.recovery_dir.clone().ok_or_else(|| EngineError::Other(tr(Message::NoRecoveryFolderIsSet).into()))
 }
 
 fn recovery_save(s: &mut Session, _p: &Value) -> Result<Value> {

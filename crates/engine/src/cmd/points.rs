@@ -7,6 +7,7 @@
 //! After each change the shape's box is fitted around the outline again, keeping it in place on
 //! the slide (rotation and flips included).
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_geom::{PathEl, Point, Xfrm};
 use lantern_deck_model::{CustomPath, Geom, Shape, ShapeId, ShapeKind};
 use serde_json::{Value, json};
@@ -18,7 +19,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.editPoints",
-            "Edit Points",
+            crate::i18n::Message::EditPoints.english(),
             ["Shape Format", "Insert Shapes", "Edit Shape"],
             None,
             "{on?: bool (default: toggle), id?} — enter or leave Edit Points for one selected shape; entering turns a preset into a freeform",
@@ -26,10 +27,10 @@ pub fn specs() -> Vec<CommandSpec> {
             edit_points
         ),
         cmd!(query "shape.points", "Points", [], None, "{id?} → {id, paths: [[[x, y] slide pt]], types: [[smooth|straight|corner]], segments: [[straight|curved|null]]} vertices of a freeform and the segment ending at each", has_selection, points),
-        cmd!("shape.movePoint", "Move Point", [], None, "{path?: 0, index, x, y: slide pt, id?}", has_selection, move_point),
+        cmd!("shape.movePoint", crate::i18n::undo_labels::Label::ShapeMovePoint.english(), [], None, "{path?: 0, index, x, y: slide pt, id?}", has_selection, move_point),
         cmd!(
             "shape.addPoint",
-            "Add Point",
+            crate::i18n::undo_labels::Label::ShapeAddPoint.english(),
             [],
             None,
             "{path?: 0, segment: index of the vertex ending it, t?: 0..1 (0.5), id?}",
@@ -38,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.pointType",
-            "Point Type",
+            crate::i18n::undo_labels::Label::ShapePointType.english(),
             [],
             None,
             "{path?: 0, index, type: smooth|straight|corner, id?} — smooth: handles in line and equal; straight: in line; corner: independent",
@@ -47,17 +48,17 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.moveHandle",
-            "Move Handle",
+            crate::i18n::undo_labels::Label::ShapeMoveHandle.english(),
             [],
             None,
             "{path?: 0, index, side: in|out, x, y: slide pt, type?: smooth|straight|corner (default: read from the handles), id?}",
             has_selection,
             move_handle
         ),
-        cmd!("shape.deletePoint", "Delete Point", [], None, "{path?: 0, index, id?}", has_selection, delete_point),
+        cmd!("shape.deletePoint", crate::i18n::undo_labels::Label::ShapeDeletePoint.english(), [], None, "{path?: 0, index, id?}", has_selection, delete_point),
         cmd!(
             "shape.deleteSegment",
-            "Delete Segment",
+            crate::i18n::undo_labels::Label::ShapeDeleteSegment.english(),
             [],
             None,
             "{path?: 0, segment: index of the vertex ending it, id?}: removes a segment of a closed outline, which opens there; it starts at the segment's end and ends at its start",
@@ -66,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.segmentType",
-            "Segment Type",
+            crate::i18n::undo_labels::Label::ShapeSegmentType.english(),
             [],
             None,
             "{path?: 0, segment: index of the vertex ending it, type: straight|curved, id?} — straight drops the segment's handles; curved gives it handles at its thirds",
@@ -75,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.openPath",
-            "Open Path",
+            crate::i18n::undo_labels::Label::ShapeOpenPath.english(),
             [],
             None,
             "{path?: 0, index, id?} — break a closed outline at a point, which becomes its two ends",
@@ -84,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "shape.closePath",
-            "Close Path",
+            crate::i18n::undo_labels::Label::ShapeClosePath.english(),
             [],
             None,
             "{path?: 0, index: any point of the open outline, id?} — join its ends with a straight segment (one point when they meet)",
@@ -482,18 +483,18 @@ fn target(s: &Session, p: &Value, cmd: &str) -> Result<ShapeId> {
         Some(i) => i,
         None => match st.selection.shapes.as_slice() {
             [one] => *one,
-            _ => return Err(bad(cmd, "select one shape")),
+            _ => return Err(bad(cmd, tr(Message::SelectOneShape))),
         },
     };
-    let sh = st.shape(id).ok_or_else(|| bad(cmd, "no such shape"))?;
+    let sh = st.shape(id).ok_or_else(|| bad(cmd, tr(Message::NoSuchShape)))?;
     if !st.shapes().iter().any(|t| t.id == id) {
-        return Err(bad(cmd, "a shape in a group can't have its points edited; ungroup it first"));
+        return Err(bad(cmd, tr(Message::AShapeInAGroupCantHaveIts)));
     }
     if !matches!(sh.kind, ShapeKind::Shape) || sh.is_line() || sh.xfrm.is_none() {
-        return Err(bad(cmd, "only a shape with an outline has points to edit"));
+        return Err(bad(cmd, tr(Message::OnlyAShapeWithAnOutlineHasPoints)));
     }
     if sh.locked {
-        return Err(bad(cmd, "the shape is locked"));
+        return Err(bad(cmd, tr(Message::TheShapeIsLocked)));
     }
     Ok(id)
 }
@@ -508,7 +509,7 @@ pub(crate) fn prepare(s: &mut Session, id: ShapeId) -> Result<()> {
         return Ok(());
     }
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.editPoints", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.editPoints", tr(Message::NoSlide)))?;
         if let Some(sh) = lantern_deck_model::find_shape_mut(list, id) {
             match &mut sh.geom {
                 Geom::Custom { paths } => normalize(paths, x.w, x.h),
@@ -555,9 +556,9 @@ fn points(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.doc()?;
     let id = match id_param(p, "id", "shape.points")? {
         Some(i) => i,
-        None => *st.selection.shapes.first().ok_or_else(|| bad("shape.points", "select a shape"))?,
+        None => *st.selection.shapes.first().ok_or_else(|| bad("shape.points", tr(Message::SelectAShape)))?,
     };
-    let sh = st.shape(id).ok_or_else(|| bad("shape.points", "no such shape"))?;
+    let sh = st.shape(id).ok_or_else(|| bad("shape.points", tr(Message::NoSuchShape)))?;
     let paths: Vec<Vec<[f64; 2]>> =
         slide_vertices(&st.doc, &st.selection, sh).into_iter().map(|v| v.into_iter().map(|q| [q.x, q.y]).collect()).collect();
     let (mut types, mut kinds): (Vec<Vec<&str>>, Vec<Vec<Option<&str>>>) = (vec![], vec![]);
@@ -583,11 +584,11 @@ pub(crate) fn edit_path(
 ) -> Result<Value> {
     prepare(s, id)?;
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad(cmd, "no slide"))?;
-        let sh = lantern_deck_model::find_shape_mut(list, id).ok_or_else(|| bad(cmd, "no such shape"))?;
-        let x = sh.xfrm.ok_or_else(|| bad(cmd, "the shape has no position"))?;
-        let Geom::Custom { paths } = &mut sh.geom else { return Err(bad(cmd, "not a freeform")) };
-        let cp = paths.get_mut(path).ok_or_else(|| bad(cmd, "no such path"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad(cmd, tr(Message::NoSlide)))?;
+        let sh = lantern_deck_model::find_shape_mut(list, id).ok_or_else(|| bad(cmd, tr(Message::NoSuchShape)))?;
+        let x = sh.xfrm.ok_or_else(|| bad(cmd, tr(Message::TheShapeHasNoPosition)))?;
+        let Geom::Custom { paths } = &mut sh.geom else { return Err(bad(cmd, tr(Message::NotAFreeform))) };
+        let cp = paths.get_mut(path).ok_or_else(|| bad(cmd, tr(Message::NoSuchPath)))?;
         let mut segs = parse(&cp.d);
         let vs = vertices(&segs);
         if f(&mut segs, &vs, &x)? {
@@ -600,7 +601,7 @@ pub(crate) fn edit_path(
 }
 
 fn index_param(p: &Value, key: &str, cmd: &str) -> Result<usize> {
-    p.get(key).and_then(Value::as_u64).map(|v| v as usize).ok_or_else(|| bad(cmd, format!("give `{key}`")))
+    p.get(key).and_then(Value::as_u64).map(|v| v as usize).ok_or_else(|| bad(cmd, tr_format(Message::GiveValue, &[&key])))
 }
 
 fn move_point(s: &mut Session, p: &Value) -> Result<Value> {
@@ -609,10 +610,10 @@ fn move_point(s: &mut Session, p: &Value) -> Result<Value> {
     let index = index_param(p, "index", "shape.movePoint")?;
     let to = match (f64_param(p, "x"), f64_param(p, "y")) {
         (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Point::new(x.clamp(-1e5, 1e5), y.clamp(-1e5, 1e5)),
-        _ => return Err(bad("shape.movePoint", "give `x` and `y` in slide points")),
+        _ => return Err(bad("shape.movePoint", tr(Message::GiveXAndYInSlidePoints))),
     };
     edit_path(s, id, path, "shape.movePoint", move |segs, vs, x| {
-        let si = *vs.get(index).ok_or_else(|| bad("shape.movePoint", "no such point"))?;
+        let si = *vs.get(index).ok_or_else(|| bad("shape.movePoint", tr(Message::NoSuchPoint)))?;
         let local = x.affine().inverse() * to;
         let Some(cur) = segs.get(si).and_then(Seg::end) else { return Ok(false) };
         move_vertex(segs, si, local - cur);
@@ -626,10 +627,10 @@ fn add_point(s: &mut Session, p: &Value) -> Result<Value> {
     let seg = index_param(p, "segment", "shape.addPoint")?;
     let t = f64_param(p, "t").filter(|t| t.is_finite()).unwrap_or(0.5).clamp(0.01, 0.99);
     let r = edit_path(s, id, path, "shape.addPoint", move |segs, vs, _| {
-        let si = *vs.get(seg).ok_or_else(|| bad("shape.addPoint", "no such segment"))?;
+        let si = *vs.get(seg).ok_or_else(|| bad("shape.addPoint", tr(Message::NoSuchSegment)))?;
         // The closing edge of a closed outline ends at the start: split it, not the start.
-        let si = ending_segment(segs, si).ok_or_else(|| bad("shape.addPoint", "the first point ends no segment"))?;
-        if split(segs, si, t) { Ok(true) } else { Err(bad("shape.addPoint", "no segment ends at that point")) }
+        let si = ending_segment(segs, si).ok_or_else(|| bad("shape.addPoint", tr(Message::TheFirstPointEndsNoSegment)))?;
+        if split(segs, si, t) { Ok(true) } else { Err(bad("shape.addPoint", tr(Message::NoSegmentEndsAtThatPoint))) }
     })?;
     forget_kinds(s, path);
     Ok(r)
@@ -640,8 +641,8 @@ fn delete_point(s: &mut Session, p: &Value) -> Result<Value> {
     let path = p.get("path").and_then(Value::as_u64).unwrap_or(0) as usize;
     let index = index_param(p, "index", "shape.deletePoint")?;
     let r = edit_path(s, id, path, "shape.deletePoint", move |segs, vs, _| {
-        let si = *vs.get(index).ok_or_else(|| bad("shape.deletePoint", "no such point"))?;
-        if remove_vertex(segs, si) { Ok(true) } else { Err(bad("shape.deletePoint", "an outline keeps at least two points")) }
+        let si = *vs.get(index).ok_or_else(|| bad("shape.deletePoint", tr(Message::NoSuchPoint)))?;
+        if remove_vertex(segs, si) { Ok(true) } else { Err(bad("shape.deletePoint", tr(Message::AnOutlineKeepsAtLeastTwoPoints))) }
     })?;
     forget_kinds(s, path);
     Ok(r)
@@ -892,12 +893,12 @@ fn point_type(s: &mut Session, p: &Value) -> Result<Value> {
     let index = index_param(p, "index", "shape.pointType")?;
     let kind = match str_param(p, "type") {
         Some(k @ ("smooth" | "straight" | "corner")) => k.to_string(),
-        _ => return Err(bad("shape.pointType", "`type` is smooth, straight or corner")),
+        _ => return Err(bad("shape.pointType", tr(Message::TypeIsSmoothStraightOrCorner))),
     };
     // A straight point's handles can be as long as each other; remember the choice for drags.
     s.tool.vertex_kind = Some((id, path, index, kind.clone()));
     edit_path(s, id, path, "shape.pointType", move |segs, vs, _| {
-        let si = *vs.get(index).ok_or_else(|| bad("shape.pointType", "no such point"))?;
+        let si = *vs.get(index).ok_or_else(|| bad("shape.pointType", tr(Message::NoSuchPoint)))?;
         set_type(segs, si, &kind);
         Ok(true)
     })
@@ -910,19 +911,19 @@ fn move_handle(s: &mut Session, p: &Value) -> Result<Value> {
     let out = match str_param(p, "side") {
         Some("out") => true,
         Some("in") => false,
-        _ => return Err(bad("shape.moveHandle", "`side` is in or out")),
+        _ => return Err(bad("shape.moveHandle", tr(Message::SideIsInOrOut))),
     };
     let to = match (f64_param(p, "x"), f64_param(p, "y")) {
         (Some(x), Some(y)) if x.is_finite() && y.is_finite() => Point::new(x.clamp(-1e5, 1e5), y.clamp(-1e5, 1e5)),
-        _ => return Err(bad("shape.moveHandle", "give `x` and `y` in slide points")),
+        _ => return Err(bad("shape.moveHandle", tr(Message::GiveXAndYInSlidePoints))),
     };
     let kind = str_param(p, "type").filter(|k| matches!(*k, "smooth" | "straight" | "corner")).map(str::to_string);
     edit_path(s, id, path, "shape.moveHandle", move |segs, vs, x| {
-        let si = *vs.get(index).ok_or_else(|| bad("shape.moveHandle", "no such point"))?;
+        let si = *vs.get(index).ok_or_else(|| bad("shape.moveHandle", tr(Message::NoSuchPoint)))?;
         if set_handle(segs, si, out, x.affine().inverse() * to, kind.as_deref()) {
             Ok(true)
         } else {
-            Err(bad("shape.moveHandle", "that side of the point has no handle"))
+            Err(bad("shape.moveHandle", tr(Message::ThatSideOfThePointHasNoHandle)))
         }
     })
 }
@@ -947,7 +948,7 @@ fn segment_type(s: &mut Session, p: &Value) -> Result<Value> {
     let curved = match str_param(p, "type") {
         Some("straight") => false,
         Some("curved") => true,
-        _ => return Err(bad("shape.segmentType", "`type` is straight or curved")),
+        _ => return Err(bad("shape.segmentType", tr(Message::TypeIsStraightOrCurved))),
     };
     // Already that type: nothing to change, so no undo step.
     let want = if curved { "curved" } else { "straight" };
@@ -955,8 +956,8 @@ fn segment_type(s: &mut Session, p: &Value) -> Result<Value> {
         return ok();
     }
     edit_path(s, id, path, "shape.segmentType", move |segs, vs, _| {
-        let si = *vs.get(seg).ok_or_else(|| bad("shape.segmentType", "no such segment"))?;
-        let j = ending_segment(segs, si).ok_or_else(|| bad("shape.segmentType", "the first point of an open outline ends no segment"))?;
+        let si = *vs.get(seg).ok_or_else(|| bad("shape.segmentType", tr(Message::NoSuchSegment)))?;
+        let j = ending_segment(segs, si).ok_or_else(|| bad("shape.segmentType", tr(Message::TheFirstPointOfAnOpenOutlineEnds)))?;
         set_segment(segs, j, curved);
         Ok(true)
     })
@@ -967,8 +968,8 @@ fn open_path(s: &mut Session, p: &Value) -> Result<Value> {
     let path = p.get("path").and_then(Value::as_u64).unwrap_or(0) as usize;
     let index = index_param(p, "index", "shape.openPath")?;
     let r = edit_path(s, id, path, "shape.openPath", move |segs, vs, _| {
-        let si = *vs.get(index).ok_or_else(|| bad("shape.openPath", "no such point"))?;
-        if open_at(segs, si) { Ok(true) } else { Err(bad("shape.openPath", "the outline is open already")) }
+        let si = *vs.get(index).ok_or_else(|| bad("shape.openPath", tr(Message::NoSuchPoint)))?;
+        if open_at(segs, si) { Ok(true) } else { Err(bad("shape.openPath", tr(Message::TheOutlineIsOpenAlready))) }
     })?;
     forget_kinds(s, path);
     Ok(r)
@@ -979,8 +980,8 @@ fn close_path(s: &mut Session, p: &Value) -> Result<Value> {
     let path = p.get("path").and_then(Value::as_u64).unwrap_or(0) as usize;
     let index = index_param(p, "index", "shape.closePath")?;
     let r = edit_path(s, id, path, "shape.closePath", move |segs, vs, _| {
-        let si = *vs.get(index).ok_or_else(|| bad("shape.closePath", "no such point"))?;
-        if close_at(segs, si) { Ok(true) } else { Err(bad("shape.closePath", "the outline is closed already")) }
+        let si = *vs.get(index).ok_or_else(|| bad("shape.closePath", tr(Message::NoSuchPoint)))?;
+        if close_at(segs, si) { Ok(true) } else { Err(bad("shape.closePath", tr(Message::TheOutlineIsClosedAlready))) }
     })?;
     forget_kinds(s, path);
     Ok(r)
@@ -991,11 +992,11 @@ fn delete_segment(s: &mut Session, p: &Value) -> Result<Value> {
     let path = p.get("path").and_then(Value::as_u64).unwrap_or(0) as usize;
     let seg = index_param(p, "segment", "shape.deleteSegment")?;
     let r = edit_path(s, id, path, "shape.deleteSegment", move |segs, vs, _| {
-        let si = *vs.get(seg).ok_or_else(|| bad("shape.deleteSegment", "no such segment"))?;
+        let si = *vs.get(seg).ok_or_else(|| bad("shape.deleteSegment", tr(Message::NoSuchSegment)))?;
         if ending_segment(segs, si).is_none() {
-            return Err(bad("shape.deleteSegment", "the first point of an open outline ends no segment"));
+            return Err(bad("shape.deleteSegment", tr(Message::TheFirstPointOfAnOpenOutlineEnds)));
         }
-        if delete_segment_at(segs, si) { Ok(true) } else { Err(bad("shape.deleteSegment", "only a segment of a closed outline can be deleted")) }
+        if delete_segment_at(segs, si) { Ok(true) } else { Err(bad("shape.deleteSegment", tr(Message::OnlyASegmentOfAClosedOutlineCan))) }
     })?;
     forget_kinds(s, path);
     Ok(r)

@@ -1,28 +1,29 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{ColorRef, Fill, Geom, Line, NO_ID_SPACE, Result, Session, Value, bad, bool_or, id_param, json, str_param, usize_param};
 
 pub(super) fn sites(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = id_param(p, "id", "shape.sites")?.ok_or_else(|| bad("shape.sites", "missing `id`"))?;
+    let id = id_param(p, "id", "shape.sites")?.ok_or_else(|| bad("shape.sites", tr(Message::MissingId)))?;
     let st = s.doc()?;
     // In slide space, as shape.connect uses them, for a shape inside a group too.
-    let v = crate::connect::sites_of(&st.doc, &st.selection, st.shapes(), id).ok_or_else(|| bad("shape.sites", "no such shape"))?;
+    let v = crate::connect::sites_of(&st.doc, &st.selection, st.shapes(), id).ok_or_else(|| bad("shape.sites", tr(Message::NoSuchShape)))?;
     Ok(json!(v.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()))
 }
 
 pub(super) fn connect(s: &mut Session, p: &Value) -> Result<Value> {
     let (Some(from), Some(to)) = (id_param(p, "from", "shape.connect")?, id_param(p, "to", "shape.connect")?) else {
-        return Err(bad("shape.connect", "missing `from` / `to`"));
+        return Err(bad("shape.connect", tr(Message::MissingFromTo)));
     };
     let st = s.doc()?;
     // Anywhere in the slide's tree: a shape inside a group takes a connector too (PowerPoint
     // glues to grouped shapes), its sites where the group draws them.
     let site_list = |id| {
         crate::connect::sites_of(&st.doc, &st.selection, st.shapes(), id)
-            .ok_or_else(|| bad("shape.connect", format!("no shape {} on the current slide", id.0)))
+            .ok_or_else(|| bad("shape.connect", tr_format(Message::NoShapeValueOnTheCurrentSlide, &[&id.0])))
     };
     let (a, b) = (site_list(from)?, site_list(to)?);
     if a.is_empty() || b.is_empty() {
-        return Err(bad("shape.connect", "both shapes need connection sites (lines and groups have none)"));
+        return Err(bad("shape.connect", tr(Message::BothShapesNeedConnectionSitesLinesAndGroups)));
     }
     let pick = |v: &[lantern_deck_geom::Point], key: &str| usize_param(p, key).filter(|i| *i < v.len());
     let (ia, ib) = match (pick(&a, "fromSite"), pick(&b, "toSite")) {
@@ -45,20 +46,20 @@ pub(super) fn connect(s: &mut Session, p: &Value) -> Result<Value> {
         // The ends are in slide space and rerouting follows the slide's own connectors, so a line
         // inside a group would be drawn in the group's space and never follow its shapes.
         Some(id) if !st.shapes().iter().any(|sh| sh.id == id) && st.shape(id).is_some_and(|sh| sh.is_line()) => {
-            return Err(bad("shape.connect", "`id` names a line inside a group; ungroup it first, or leave `id` out for a new connector"));
+            return Err(bad("shape.connect", tr(Message::IdNamesALineInsideAGroupUngroup)));
         }
         Some(id) => id,
         None => {
             let preset = str_param(p, "preset").unwrap_or("straightConnector1");
             let r = s.execute("shape.insert", &json!({"preset": preset, "rect": [p0.x, p0.y, 1.0, 1.0]}))?;
-            lantern_deck_model::ShapeId(r.get("id").and_then(Value::as_u64).ok_or_else(|| bad("shape.connect", "insert failed"))? as u32)
+            lantern_deck_model::ShapeId(r.get("id").and_then(Value::as_u64).ok_or_else(|| bad("shape.connect", tr(Message::InsertFailed)))? as u32)
         }
     };
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.connect", "no slide"))?;
-        let sh = lantern_deck_model::find_shape_mut(list, id).ok_or_else(|| bad("shape.connect", "no such line"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.connect", tr(Message::NoSlide)))?;
+        let sh = lantern_deck_model::find_shape_mut(list, id).ok_or_else(|| bad("shape.connect", tr(Message::NoSuchLine)))?;
         if !sh.is_line() {
-            return Err(bad("shape.connect", "`id` is not a line or connector"));
+            return Err(bad("shape.connect", tr(Message::IdIsNotALineOrConnector)));
         }
         sh.xfrm = Some(crate::tools::line_xfrm(p0, p1, 0.0));
         sh.kind = lantern_deck_model::ShapeKind::Connector { start: Some((from, ia as u32)), end: Some((to, ib as u32)) };
@@ -110,7 +111,7 @@ pub(super) fn freeform(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .unwrap_or_default();
     if pts.len() < 2 {
-        return Err(bad("shape.freeform", "need at least two points"));
+        return Err(bad("shape.freeform", tr(Message::NeedAtLeastTwoPoints)));
     }
     let closed = bool_or(p, "closed", false) && pts.len() > 2;
     let smooth = bool_or(p, "smooth", false);
@@ -123,10 +124,10 @@ pub(super) fn freeform(s: &mut Session, p: &Value) -> Result<Value> {
     let d = freeform_path(&local, closed, smooth);
     // Closed shapes take the default shape style, open paths the line style.
     let r = s.execute("shape.insert", &json!({"preset": if closed { "rect" } else { "line" }, "rect": [bb.x0, bb.y0, w, h]}))?;
-    let id = lantern_deck_model::ShapeId(r.get("id").and_then(Value::as_u64).ok_or_else(|| bad("shape.freeform", "insert failed"))? as u32);
+    let id = lantern_deck_model::ShapeId(r.get("id").and_then(Value::as_u64).ok_or_else(|| bad("shape.freeform", tr(Message::InsertFailed)))? as u32);
     s.edit(|doc, sel| {
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.freeform", "no slide"))?;
-        let sh = lantern_deck_model::find_shape_mut(list, id).ok_or_else(|| bad("shape.freeform", "insert failed"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("shape.freeform", tr(Message::NoSlide)))?;
+        let sh = lantern_deck_model::find_shape_mut(list, id).ok_or_else(|| bad("shape.freeform", tr(Message::InsertFailed)))?;
         sh.geom = Geom::Custom {
             paths: vec![lantern_deck_model::CustomPath {
                 w,
@@ -164,9 +165,9 @@ pub(super) fn ink_to_shape(s: &mut Session, _p: &Value) -> Result<Value> {
     }
     s.edit(|doc, sel| {
         let mut new = vec![];
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("draw.inkToShape", "no slide"))?;
-        let Some(pos) = list.iter().position(|sh| sh.id == ink_id) else { return Err(bad("draw.inkToShape", "ink gone")) };
-        let ShapeKind::Ink { strokes } = &mut list[pos].kind else { return Err(bad("draw.inkToShape", "not ink")) };
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("draw.inkToShape", tr(Message::NoSlide)))?;
+        let Some(pos) = list.iter().position(|sh| sh.id == ink_id) else { return Err(bad("draw.inkToShape", tr(Message::InkGone))) };
+        let ShapeKind::Ink { strokes } = &mut list[pos].kind else { return Err(bad("draw.inkToShape", tr(Message::NotInk))) };
         let all = std::mem::take(strokes);
         let mut kept = vec![];
         let mut made = vec![];
@@ -202,7 +203,7 @@ pub(super) fn ink_to_shape(s: &mut Session, _p: &Value) -> Result<Value> {
                 },
                 id.0
             );
-            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("draw.inkToShape", "no slide"))?;
+            let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("draw.inkToShape", tr(Message::NoSlide)))?;
             list.push(Shape {
                 id,
                 name,

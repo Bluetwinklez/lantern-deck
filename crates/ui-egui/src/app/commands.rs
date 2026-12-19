@@ -2,7 +2,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::updates_ui;
 use super::{SlideApp, UI_COMMANDS, Value, ViewMode, backstage, dialogs, doc_window, json, media, qat, theme};
-use crate::i18n::Message;
+use crate::i18n::{Message, tr};
 use crate::show::MonitorChoice;
 
 fn grid_options_touched(p: &Value) -> bool {
@@ -21,6 +21,7 @@ impl SlideApp {
     /// Run a command by id (UI commands here, everything else in the engine). Errors show in the
     /// status bar and are returned.
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        let _language = crate::i18n::LanguageScope::enter(self.language());
         if id == "file.close" && self.session.active().is_some_and(|d| d.is_dirty()) {
             self.close_presentation();
             return Ok(json!({"pending": true}));
@@ -318,7 +319,7 @@ impl SlideApp {
                     self.pick_and_insert("theme", "design.browseTheme");
                 } else {
                     // The browser's asynchronous picker would open the file as a new document.
-                    self.set_status("Browse for Themes needs the desktop app for now".to_string());
+                    self.set_status(tr(Message::BrowseForThemesNeedsTheDesktopAppFor).to_string());
                 }
             }
             "app.qat" => return qat::command(self, p),
@@ -336,7 +337,7 @@ impl SlideApp {
                     self.pick_and_insert("open", "review.compare");
                 } else {
                     // The browser's asynchronous picker would open the file as a new document.
-                    self.set_status("Compare needs the desktop app for now".to_string());
+                    self.set_status(tr(Message::CompareNeedsTheDesktopAppForNow).to_string());
                 }
             }
             "app.dialog" => {

@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! Slides: new, duplicate, delete, move, layout, reset, hide, notes, sections, navigation.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -15,18 +16,18 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "slide.new",
-            "New Slide",
+            crate::i18n::undo_labels::Label::SlideNew.english(),
             ["Home", "Slides"],
             Some("Cmd+Shift+N"),
             "{layout?: layout name or kind (title, titleAndContent, sectionHeader, twoContent, comparison, titleOnly, blank, contentWithCaption, pictureWithCaption), at?: index, title?: text, body?: text}",
             has_doc,
             new
         ),
-        cmd!("slide.duplicate", "Duplicate Slide", ["Insert"], None, "{index?}", has_slide, duplicate),
-        cmd!("slide.delete", "Delete Slide", ["Edit"], None, "{index?, ids?: [slide id]}", has_slide, delete),
+        cmd!("slide.duplicate", crate::i18n::undo_labels::Label::SlideDuplicate.english(), ["Insert"], None, "{index?}", has_slide, duplicate),
+        cmd!("slide.delete", crate::i18n::undo_labels::Label::SlideDelete.english(), ["Edit"], None, "{index?, ids?: [slide id]}", has_slide, delete),
         cmd!(
             "slide.move",
-            "Move Slide",
+            crate::i18n::undo_labels::Label::SlideMove.english(),
             [],
             None,
             "{from?: index, ids?: [slide id], to: index (counted without the moved slides)}",
@@ -40,35 +41,35 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "slide.last", "Last Slide", [], Some("End"), "{}", has_slide, last),
         cmd!(noundo "slide.selectRange", "Select Slide Range", [], None, "{to: index, from?: index (default the current slide), add?: bool (keep the slides already selected)}", has_slide, select_range),
         cmd!(noundo "slide.selectSlides", "Select Slides", [], None, "{ids?: [slide id], indices?: [index], add?: bool}", has_slide, select_slides),
-        cmd!("slide.hide", "Hide Slide", ["Slide Show", "Set Up"], None, "{index?, hidden?: bool}", has_slide, hide),
-        cmd!("slide.layout", "Layout", ["Home", "Slides"], None, "{layout: name or kind, index?}", has_slide, set_layout),
-        cmd!("slide.reset", "Reset", ["Home", "Slides"], None, "{index?}", has_slide, reset),
+        cmd!("slide.hide", crate::i18n::undo_labels::Label::SlideHide.english(), ["Slide Show", "Set Up"], None, "{index?, hidden?: bool}", has_slide, hide),
+        cmd!("slide.layout", crate::i18n::undo_labels::Label::SlideLayout.english(), ["Home", "Slides"], None, "{layout: name or kind, index?}", has_slide, set_layout),
+        cmd!("slide.reset", crate::i18n::undo_labels::Label::SlideReset.english(), ["Home", "Slides"], None, "{index?}", has_slide, reset),
         cmd!(
             "slide.notes",
-            "Notes",
+            crate::i18n::undo_labels::Label::SlideNotes.english(),
             ["View"],
             None,
             "{text | body: formatted notes (as in slide.inspect's notesBody), index?} (text as typed: untouched notes keep their formatting)",
             has_slide,
             notes
         ),
-        cmd!("slide.rename", "Rename Slide", [], None, "{name, index?}", has_slide, rename),
-        cmd!("section.add", "Add Section", ["Home", "Slides", "Section"], None, "{name?, at?: slide index}", has_slide, section_add),
-        cmd!("section.rename", "Rename Section", ["Home", "Slides", "Section"], None, "{index, name}", has_slide, section_rename),
+        cmd!("slide.rename", crate::i18n::undo_labels::Label::SlideRename.english(), [], None, "{name, index?}", has_slide, rename),
+        cmd!("section.add", crate::i18n::undo_labels::Label::SectionAdd.english(), ["Home", "Slides", "Section"], None, "{name?, at?: slide index}", has_slide, section_add),
+        cmd!("section.rename", crate::i18n::undo_labels::Label::SectionRename.english(), ["Home", "Slides", "Section"], None, "{index, name}", has_slide, section_rename),
         cmd!(
             "section.remove",
-            "Remove Section",
+            crate::i18n::undo_labels::Label::SectionRemove.english(),
             ["Home", "Slides", "Section"],
             None,
             "{index, slides?: bool (also delete its slides)}",
             has_slide,
             section_remove
         ),
-        cmd!("section.removeAll", "Remove All Sections", ["Home", "Slides", "Section"], None, "{}", has_slide, section_remove_all),
-        cmd!("section.move", "Move Section", [], None, "{index, to}", has_slide, section_move),
+        cmd!("section.removeAll", crate::i18n::undo_labels::Label::SectionRemoveAll.english(), ["Home", "Slides", "Section"], None, "{}", has_slide, section_remove_all),
+        cmd!("section.move", crate::i18n::undo_labels::Label::SectionMove.english(), [], None, "{index, to}", has_slide, section_move),
         cmd!(
             "slide.fromOutline",
-            "Slides from Outline…",
+            crate::i18n::undo_labels::Label::SlideFromOutline.english(),
             ["Insert", "Slides From"],
             None,
             "{text, markdown?: bool (headings are slides, list items bullets)}",
@@ -115,7 +116,7 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     s.edit(|doc, sel| {
         let master = current_master(doc, sel);
         let layout = match p.get("layout") {
-            Some(k) => find_layout(doc, k, master).ok_or_else(|| bad("slide.new", format!("no layout {k}")))?,
+            Some(k) => find_layout(doc, k, master).ok_or_else(|| bad("slide.new", tr_format(Message::NoLayoutValue, &[&k])))?,
             None => {
                 // PowerPoint picks Title and Content after a title slide, else the current layout.
                 let cur = doc.slides.get(sel.slide).map(|x| x.layout);
@@ -192,7 +193,7 @@ fn index_of(s: &Session, p: &Value) -> Result<usize> {
     let st = s.doc()?;
     let i = opt_usize_param(p, "index", "slide")?.unwrap_or(st.selection.slide);
     if i >= st.doc.slides.len() {
-        return Err(bad("slide", format!("no slide {i}")));
+        return Err(bad("slide", tr_format(Message::NoSlideAtIndex, &[&i])));
     }
     Ok(i)
 }
@@ -260,7 +261,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     if ids.is_empty() {
-        return Err(bad("slide.delete", "no such slide"));
+        return Err(bad("slide.delete", tr(Message::NoSuchSlide)));
     }
     s.edit(|doc, sel| {
         let first = ids.iter().filter_map(|id| doc.slide_index(*id)).min().unwrap_or(0);
@@ -288,12 +289,12 @@ fn move_slide(s: &mut Session, p: &Value) -> Result<Value> {
         None => opt_usize_param(p, "from", "slide.move")?.unwrap_or(s.doc()?.selection.slide),
         Some(_) => 0,
     };
-    let to = usize_param(p, "to").ok_or_else(|| bad("slide.move", "missing `to`"))?;
+    let to = usize_param(p, "to").ok_or_else(|| bad("slide.move", tr(Message::MissingTo)))?;
     s.edit(|doc, sel| {
         let moving: HashSet<SlideId> = match ids {
             Some(v) => slide_ids_param(v, doc, "slide.move")?,
             None => {
-                let id = doc.slides.get(from).map(|x| x.id).ok_or_else(|| bad("slide.move", format!("no slide {from}")))?;
+                let id = doc.slides.get(from).map(|x| x.id).ok_or_else(|| bad("slide.move", tr_format(Message::NoSlideAtIndex, &[&from])))?;
                 HashSet::from([id])
             }
         };
@@ -316,15 +317,15 @@ fn move_slide(s: &mut Session, p: &Value) -> Result<Value> {
 /// The slides an `ids` param names: a non-empty list of ids of slides in `doc` (repeats fold).
 /// The first id that is not a slide of `doc` is an error, so the set never outgrows the deck.
 fn slide_ids_param(v: &Value, doc: &Presentation, cmd: &str) -> Result<HashSet<SlideId>> {
-    let a = v.as_array().ok_or_else(|| bad(cmd, "`ids` must be a list of slide ids"))?;
+    let a = v.as_array().ok_or_else(|| bad(cmd, tr(Message::IdsMustBeAListOfSlideIds)))?;
     let known: HashSet<SlideId> = doc.slides.iter().map(|x| x.id).collect();
     let mut out = HashSet::new();
     for x in a {
         let id = x.as_u64().and_then(|n| u32::try_from(n).ok()).map(SlideId).filter(|id| known.contains(id));
-        out.insert(id.ok_or_else(|| bad(cmd, format!("no slide with id {x}")))?);
+        out.insert(id.ok_or_else(|| bad(cmd, tr_format(Message::NoSlideWithIdValue, &[&x])))?);
     }
     if out.is_empty() {
-        return Err(bad(cmd, "`ids` is empty"));
+        return Err(bad(cmd, tr(Message::IdsIsEmpty)));
     }
     Ok(out)
 }
@@ -368,12 +369,12 @@ fn go(s: &mut Session, p: &Value) -> Result<Value> {
         (None, Some(id)) => s
             .doc()?
             .doc
-            .slide_index(SlideId(u32::try_from(id).map_err(|_| bad("slide.go", "no such slide"))?))
-            .ok_or_else(|| bad("slide.go", "no such slide"))?,
-        _ => return Err(bad("slide.go", "missing `index`")),
+            .slide_index(SlideId(u32::try_from(id).map_err(|_| bad("slide.go", tr(Message::NoSuchSlide)))?))
+            .ok_or_else(|| bad("slide.go", tr(Message::NoSuchSlide)))?,
+        _ => return Err(bad("slide.go", tr(Message::MissingIndex))),
     };
     if i >= s.doc()?.doc.slides.len() {
-        return Err(bad("slide.go", format!("no slide {i}")));
+        return Err(bad("slide.go", tr_format(Message::NoSlideAtIndex, &[&i])));
     }
     go_to(s, i)
 }
@@ -433,7 +434,7 @@ fn select_slides(s: &mut Session, p: &Value) -> Result<Value> {
 /// slide, as in PowerPoint), else at the current slide.
 /// With `add` the slides already selected stay selected (Ctrl+Shift-click).
 fn select_range(s: &mut Session, p: &Value) -> Result<Value> {
-    let to = usize_param(p, "to").ok_or_else(|| bad("slide.selectRange", "missing `to`"))?;
+    let to = usize_param(p, "to").ok_or_else(|| bad("slide.selectRange", tr(Message::MissingTo)))?;
     let given = opt_usize_param(p, "from", "slide.selectRange")?;
     let add = bool_or(p, "add", false);
     let (from, count) = {
@@ -444,7 +445,7 @@ fn select_range(s: &mut Session, p: &Value) -> Result<Value> {
         (given.or(anchor).unwrap_or(sel.slide), st.doc.slides.len())
     };
     if to >= count || from >= count {
-        return Err(bad("slide.selectRange", "no such slide"));
+        return Err(bad("slide.selectRange", tr(Message::NoSuchSlide)));
     }
     let (a, b) = (from.min(to), from.max(to));
     s.select(|doc, sel| {
@@ -492,13 +493,13 @@ fn hide(s: &mut Session, p: &Value) -> Result<Value> {
 /// Re-map a slide's placeholders onto a new layout (content kept, matched by type/index).
 pub fn apply_layout(doc: &mut Presentation, index: usize, layout: LayoutId) -> Result<()> {
     let lay_shapes: Vec<lantern_deck_model::Shape> =
-        doc.layout(layout).map(|(_, l)| l.shapes.clone()).ok_or_else(|| bad("slide.layout", "no such layout"))?;
+        doc.layout(layout).map(|(_, l)| l.shapes.clone()).ok_or_else(|| bad("slide.layout", tr(Message::NoSuchLayout)))?;
     let mut fresh = vec![];
     for ls in lay_shapes.iter().filter(|x| x.ph.as_ref().is_some_and(|p| !p.kind.is_footer_kind())) {
         let id = lantern_deck_model::ShapeId(doc.alloc_id().ok_or_else(|| bad("slide.layout", NO_ID_SPACE))?);
         fresh.push((id, ls.clone()));
     }
-    let slide = doc.slides.get_mut(index).ok_or_else(|| bad("slide.layout", "no slide"))?;
+    let slide = doc.slides.get_mut(index).ok_or_else(|| bad("slide.layout", tr(Message::NoSlide)))?;
     let slide = Arc::make_mut(slide);
     let mut old: Vec<lantern_deck_model::Shape> = std::mem::take(&mut slide.shapes);
     let mut out = vec![];
@@ -537,7 +538,7 @@ pub fn apply_layout(doc: &mut Presentation, index: usize, layout: LayoutId) -> R
 }
 
 fn set_layout(s: &mut Session, p: &Value) -> Result<Value> {
-    let key = p.get("layout").cloned().ok_or_else(|| bad("slide.layout", "missing `layout`"))?;
+    let key = p.get("layout").cloned().ok_or_else(|| bad("slide.layout", tr(Message::MissingLayout)))?;
     let targets: Vec<usize> = match opt_usize_param(p, "index", "slide.layout")? {
         Some(i) => vec![i],
         None => {
@@ -548,7 +549,7 @@ fn set_layout(s: &mut Session, p: &Value) -> Result<Value> {
     };
     s.edit(|doc, sel| {
         let master = current_master(doc, sel);
-        let layout = find_layout(doc, &key, master).ok_or_else(|| bad("slide.layout", format!("no layout {key}")))?;
+        let layout = find_layout(doc, &key, master).ok_or_else(|| bad("slide.layout", tr_format(Message::NoLayoutValue, &[&key])))?;
         for i in &targets {
             apply_layout(doc, *i, layout)?;
         }
@@ -597,7 +598,7 @@ fn notes(s: &mut Session, p: &Value) -> Result<Value> {
     // Formatted notes as a whole (the notes editors), or text: then only what was retyped
     // changes, so bold, levels and bullets around it survive.
     let body = match p.get("body") {
-        Some(b) => Some(serde_json::from_value::<TextBody>(b.clone()).map_err(|e| bad("slide.notes", format!("invalid `body`: {e}")))?),
+        Some(b) => Some(serde_json::from_value::<TextBody>(b.clone()).map_err(|e| bad("slide.notes", tr_format(Message::InvalidBodyValue, &[&e])))?),
         None => None,
     };
     let text = str_param(p, "text").unwrap_or("").to_string();
@@ -643,9 +644,9 @@ fn section_add(s: &mut Session, p: &Value) -> Result<Value> {
             }
             doc.sections.push(Section { name, slides: ids.get(at..).map(<[_]>::to_vec).unwrap_or_default() });
         } else {
-            let Some(start) = ids.get(at).copied() else { return Err(bad("section.add", "no slide")) };
+            let Some(start) = ids.get(at).copied() else { return Err(bad("section.add", tr(Message::NoSlide))) };
             let si = doc.section_of(start).unwrap_or(0);
-            let sec = doc.sections.get_mut(si).ok_or_else(|| bad("section.add", "no section"))?;
+            let sec = doc.sections.get_mut(si).ok_or_else(|| bad("section.add", tr(Message::NoSection)))?;
             let k = sec.slides.iter().position(|x| *x == start).unwrap_or(sec.slides.len());
             let tail = sec.slides.split_off(k);
             doc.sections.insert(si + 1, Section { name, slides: tail });
@@ -656,10 +657,10 @@ fn section_add(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn section_rename(s: &mut Session, p: &Value) -> Result<Value> {
-    let i = usize_param(p, "index").ok_or_else(|| bad("section.rename", "missing `index`"))?;
+    let i = usize_param(p, "index").ok_or_else(|| bad("section.rename", tr(Message::MissingIndex)))?;
     let name = str_param(p, "name").unwrap_or("").to_string();
     s.edit(|doc, _| {
-        let sec = doc.sections.get_mut(i).ok_or_else(|| bad("section.rename", "no such section"))?;
+        let sec = doc.sections.get_mut(i).ok_or_else(|| bad("section.rename", tr(Message::NoSuchSection)))?;
         sec.name = name;
         Ok(())
     })?;
@@ -667,11 +668,11 @@ fn section_rename(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn section_remove(s: &mut Session, p: &Value) -> Result<Value> {
-    let i = usize_param(p, "index").ok_or_else(|| bad("section.remove", "missing `index`"))?;
+    let i = usize_param(p, "index").ok_or_else(|| bad("section.remove", tr(Message::MissingIndex)))?;
     let with_slides = bool_or(p, "slides", false);
     s.edit(|doc, sel| {
         if i >= doc.sections.len() {
-            return Err(bad("section.remove", "no such section"));
+            return Err(bad("section.remove", tr(Message::NoSuchSection)));
         }
         let sec = doc.sections.remove(i);
         if with_slides {
@@ -698,11 +699,11 @@ fn section_remove_all(s: &mut Session, _p: &Value) -> Result<Value> {
 }
 
 fn section_move(s: &mut Session, p: &Value) -> Result<Value> {
-    let i = usize_param(p, "index").ok_or_else(|| bad("section.move", "missing `index`"))?;
-    let to = usize_param(p, "to").ok_or_else(|| bad("section.move", "missing `to`"))?;
+    let i = usize_param(p, "index").ok_or_else(|| bad("section.move", tr(Message::MissingIndex)))?;
+    let to = usize_param(p, "to").ok_or_else(|| bad("section.move", tr(Message::MissingTo)))?;
     s.edit(|doc, _| {
         if i >= doc.sections.len() {
-            return Err(bad("section.move", "no such section"));
+            return Err(bad("section.move", tr(Message::NoSuchSection)));
         }
         let sec = doc.sections.remove(i);
         let to = to.min(doc.sections.len());

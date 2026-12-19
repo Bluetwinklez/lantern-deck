@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     ColorRef, ColorTransform, Dash, Effects, Fill, Geom, Glow, Gradient, GradientShape, GradientStop, Line, LineEnd, PictureFill, PictureMode,
     Reflection, Result, Rgba, SchemeSlot, Session, Shadow, ShapeStyle, Value, apply_fill, bad, bool_or, color_param, color_value, edit_geometry,
@@ -7,7 +8,7 @@ use super::{
 
 pub(super) fn adjust(s: &mut Session, p: &Value) -> Result<Value> {
     let i = opt_usize_param(p, "index", "shape.adjust")?.unwrap_or(0).min(16);
-    let v = f64_param(p, "value").ok_or_else(|| bad("shape.adjust", "missing `value`"))?;
+    let v = f64_param(p, "value").ok_or_else(|| bad("shape.adjust", tr(Message::MissingValue3)))?;
     edit_geometry(s, p, "shape.adjust", |sh| {
         if let Geom::Preset { name, adj } = &mut sh.geom {
             let defaults = lantern_deck_geom::preset::adjust_defaults(name);
@@ -28,10 +29,10 @@ pub(super) fn adjust(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn smooth_corners(s: &mut Session, p: &Value) -> Result<Value> {
     const CMD: &str = "shape.smoothCorners";
     let smoothing =
-        f64_param(p, "smoothing").filter(|v| v.is_finite()).ok_or_else(|| bad(CMD, "missing `smoothing` (0–100)"))?.clamp(0.0, 100.0) / 100.0;
+        f64_param(p, "smoothing").filter(|v| v.is_finite()).ok_or_else(|| bad(CMD, tr(Message::MissingSmoothing)))?.clamp(0.0, 100.0) / 100.0;
     let radius = f64_param(p, "radius").filter(|v| v.is_finite()).map(|v| v.max(0.0));
     edit_geometry(s, p, CMD, |sh| {
-        let Some(x) = sh.xfrm else { return Err(bad(CMD, "the shape has no size of its own")) };
+        let Some(x) = sh.xfrm else { return Err(bad(CMD, tr(Message::TheShapeHasNoSizeOfItsOwn))) };
         let ss = x.w.min(x.h).max(0.0);
         let own = match &sh.geom {
             Geom::Preset { name, adj } if name == "roundRect" => Some(ss * adj.first().copied().unwrap_or(16667.0).clamp(0.0, 50000.0) / 100000.0),
@@ -50,7 +51,7 @@ pub(super) fn smooth_corners(s: &mut Session, p: &Value) -> Result<Value> {
         let r = match (radius, own) {
             (Some(r), _) if own.is_some() || custom => r,
             (None, Some(r)) => r,
-            _ => return Err(bad(CMD, "only rectangles, rounded rectangles and shapes already smoothed with this `radius` can be smoothed")),
+            _ => return Err(bad(CMD, tr(Message::OnlyRectanglesRoundedRectanglesAndShapesAlreadySmoothed))),
         };
         sh.geom = Geom::Custom {
             paths: vec![lantern_deck_model::CustomPath {
@@ -65,8 +66,8 @@ pub(super) fn smooth_corners(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn change(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = str_param(p, "preset").ok_or_else(|| bad("shape.change", "missing `preset`"))?;
-    let info = lantern_deck_geom::preset::info(name).ok_or_else(|| bad("shape.change", format!("unknown preset `{name}`")))?;
+    let name = str_param(p, "preset").ok_or_else(|| bad("shape.change", tr(Message::MissingPreset)))?;
+    let info = lantern_deck_geom::preset::info(name).ok_or_else(|| bad("shape.change", tr_format(Message::UnknownPresetValue, &[&name])))?;
     edit_geometry(s, p, "shape.change", |sh| {
         sh.geom = Geom::preset(info.name);
         Ok(())
@@ -144,7 +145,7 @@ pub(super) fn fill(s: &mut Session, p: &Value) -> Result<Value> {
     if new_fill.is_none() && transparency.is_none() && pic_props.is_none() {
         return Err(bad(
             "shape.fill",
-            "give `color`, `none`, `background`, `gradient`, `pattern`, `picture`, `pictureProps`, `transparency` or `reset`",
+            tr(Message::GiveColorNoneBackgroundGradientPatternPicturePictureProps),
         ));
     }
     // Transparency on an inherited (style) fill needs the effective colour.
@@ -159,7 +160,7 @@ pub(super) fn fill(s: &mut Session, p: &Value) -> Result<Value> {
             }
         }
         if !any {
-            return Err(bad("shape.fill", "slide background fill applies to shapes and text boxes"));
+            return Err(bad("shape.fill", tr(Message::SlideBackgroundFillAppliesToShapesAndText)));
         }
     }
     edit_group_appearance(s, p, "shape.fill", |sh| {
@@ -428,7 +429,7 @@ pub(super) fn effects(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(v) = &shadow_props {
             let slot = if e.inner_shadow.is_some() { &mut e.inner_shadow } else { &mut e.outer_shadow };
-            let mut x = slot.take().or_else(|| shadow_preset(&json!("outer")).flatten()).ok_or_else(|| bad("shape.effects", "no shadow preset"))?;
+            let mut x = slot.take().or_else(|| shadow_preset(&json!("outer")).flatten()).ok_or_else(|| bad("shape.effects", tr(Message::NoShadowPreset)))?;
             if let Some(c) = v.get("color").and_then(color_value) {
                 let a = x.color.alpha();
                 x.color = with_alpha(c, a);

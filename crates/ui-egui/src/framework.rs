@@ -91,6 +91,7 @@ impl SlideApp {
     /// presentations the window stays open while the quit dialog asks; its answer closes the window again with
     /// `quit_confirmed` set.
     pub fn close_path(&mut self, ctx: &egui::Context) {
+        let _language = crate::i18n::LanguageScope::enter(self.language());
         #[cfg(not(target_arch = "wasm32"))]
         self.resume_recovery_close(ctx);
         self.resume_write_close(ctx);

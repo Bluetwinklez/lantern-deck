@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr_format};
 use super::{SlideApp, json, media, monotonic_secs, theme};
 
 impl SlideApp {
@@ -43,7 +44,7 @@ impl SlideApp {
             if self.session.documents().iter().any(|d| d.is_dirty())
                 && let Err(e) = self.session.execute("file.recovery.save", &json!({}))
             {
-                self.set_status(format!("Couldn't save AutoRecover information: {e}"));
+                self.set_status(tr_format(Message::CouldntSaveAutoRecoverInformation, &[&e]));
             }
         }
         if self.session.documents().iter().any(|d| d.is_dirty()) {

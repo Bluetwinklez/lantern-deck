@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::Message;
 use super::hit::{EditZone, contains_rect, edit_zone, edited_box, hit_shape, in_table_cell, is_text_first, shape_in_front};
 use super::{
     Arc, DRAW_TABLE, Drag, HistoryEntry, Hit, Mods, Point, PointerEvent, PointerKind, Rect, Result, Session, ShapeId, ShapeKind, TABLE_ERASER,
@@ -172,12 +173,12 @@ impl Session {
         self.paint_text_selection().map(|a| a.unwrap_or(r))
     }
 
-    pub(crate) fn begin(&mut self, label: &str) {
+    pub(crate) fn begin(&mut self, label: Message) {
         let vertex_kind = self.tool.vertex_kind.clone();
         if let Some(st) = self.active_mut()
             && st.interaction.is_none()
         {
-            st.interaction = Some(crate::Interaction { label: label.into(), doc: st.doc.clone(), selection: st.selection.clone(), vertex_kind });
+            st.interaction = Some(crate::Interaction { label: label.english().into(), doc: st.doc.clone(), selection: st.selection.clone(), vertex_kind });
         }
     }
 
@@ -198,7 +199,7 @@ impl Session {
         }
         self.tool.drag = None;
         if let Some(st) = self.active_mut()
-            && st.interaction.as_ref().is_some_and(|i| i.label == "Edit Points")
+            && st.interaction.as_ref().is_some_and(|i| i.label == Message::EditPoints.english())
             && let Some(i) = st.interaction.take()
         {
             // A modifier held during the drag may have set a point type; the drag is undone, so is that.
@@ -214,8 +215,8 @@ impl Session {
     }
 
     /// End the interaction only when it is the one `label` started. A twist must not commit a drag.
-    pub(crate) fn commit_named(&mut self, label: &str) {
-        let ours = self.active().and_then(|st| st.interaction.as_ref()).is_some_and(|i| i.label == label);
+    pub(crate) fn commit_named(&mut self, label: Message) {
+        let ours = self.active().and_then(|st| st.interaction.as_ref()).is_some_and(|i| i.label == label.english());
         if ours {
             self.commit();
         }
@@ -281,12 +282,12 @@ impl Session {
                     return self.execute("shape.deletePoint", &json!({"id": id, "path": path, "index": index}));
                 }
                 self.tool.edit_vertex = Some((path, index));
-                self.begin("Edit Points");
+                self.begin(Message::EditPoints);
                 self.tool.drag = Some(Drag::Vertex { id, path, index });
                 return Ok(json!({"vertex": [path, index]}));
             }
             if let Some(Hit::Handle { id, path, index, out }) = hit {
-                self.begin("Edit Points");
+                self.begin(Message::EditPoints);
                 self.tool.drag = Some(Drag::Handle { id, path, index, out });
                 return Ok(json!({"handle": [path, index]}));
             }
@@ -312,12 +313,12 @@ impl Session {
                 let origs: Vec<(ShapeId, Xfrm)> =
                     ids.iter().filter_map(|i| st.shape(*i).filter(|s| !s.locked).map(|s| (*i, xfrm_of(&st.doc, &st.selection, s)))).collect();
                 let ids: Vec<ShapeId> = origs.iter().map(|(id, _)| *id).collect();
-                self.begin("Size");
+                self.begin(Message::Size);
                 self.tool.drag = Some(Drag::Resize { id, orig, ids, handle, origs, start: p });
             }
             Some(Hit::LineEnd { id, end }) => {
                 let orig = st.shape(id).map(|s| xfrm_of(&st.doc, &st.selection, s)).unwrap_or_default();
-                self.begin("Size");
+                self.begin(Message::Size);
                 self.tool.drag = Some(Drag::LineEnd { id, end, orig });
             }
             Some(Hit::Rotate { id }) => {
@@ -325,14 +326,14 @@ impl Session {
                 let origs: Vec<(ShapeId, Xfrm)> = ids.iter().filter_map(|i| st.shape(*i).map(|s| (*i, xfrm_of(&st.doc, &st.selection, s)))).collect();
                 let center = st.shape(id).map(|s| xfrm_of(&st.doc, &st.selection, s).center()).unwrap_or(p);
                 let start = (p.y - center.y).atan2(p.x - center.x);
-                self.begin("Rotate");
+                self.begin(Message::Rotate);
                 self.tool.drag = Some(Drag::Rotate { ids, center, start, origs });
             }
             // Only reached outside Edit Points (handled above).
             Some(Hit::Vertex { .. } | Hit::Handle { .. }) => {}
             Some(Hit::Adjust { id, index }) => {
                 let orig = st.shape(id).map(|s| xfrm_of(&st.doc, &st.selection, s)).unwrap_or_default();
-                self.begin("Adjust Shape");
+                self.begin(Message::AdjustShape);
                 self.tool.drag = Some(Drag::Adjust { id, index, orig });
             }
             Some(Hit::Frame { id }) => {
@@ -354,7 +355,7 @@ impl Session {
                     bp.warp.map(|n| (n, bp.warp_adj))
                 });
                 if let Some((name, base)) = found {
-                    self.begin("Adjust Decorative Text");
+                    self.begin(Message::AdjustDecorativeText);
                     self.tool.drag = Some(Drag::Warp { id, index, name, base, orig });
                 }
             }
@@ -564,7 +565,7 @@ impl Session {
             Some(Drag::Ink { points }) => {
                 self.tool.ink_preview.clear();
                 if points.len() > 1 {
-                    self.begin("Ink");
+                    self.begin(Message::Ink);
                     out = self.add_ink(points)?;
                 }
             }

@@ -2,6 +2,7 @@
 //! Design tab and masters: themes, colours, fonts, backgrounds, slide size, header & footer,
 //! Slide Master view.
 
+use crate::i18n::{Message, tr, tr_format};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -34,10 +35,10 @@ use slide_setup::{header_footer, scale_shapes, slide_size};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        cmd!("design.theme", "Themes", ["Design", "Themes"], None, "{name} (see design.themes)", has_doc, theme),
+        cmd!("design.theme", crate::i18n::undo_labels::Label::DesignTheme.english(), ["Design", "Themes"], None, "{name} (see design.themes)", has_doc, theme),
         cmd!(
             "design.browseTheme",
-            "Browse for Themes…",
+            crate::i18n::undo_labels::Label::DesignBrowseTheme.english(),
             ["Design", "Themes"],
             None,
             "{path} | {name, data: base64} — apply a .pptx or .potx's slide master and layouts (slides move to the matching layouts), or a .thmx's theme",
@@ -47,30 +48,30 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "design.themes", "Theme Gallery", [], None, "{} → themes, colour schemes, font schemes and effect schemes", always, themes),
         cmd!(
             "design.colors",
-            "Colors",
+            crate::i18n::undo_labels::Label::DesignColors.english(),
             ["Design", "Variants"],
             None,
             "{} opens Create New Theme Colors | {name} | {colors: {dk1|lt1|dk2|lt2|accent1..6|hlink|folHlink: #RRGGBB}}",
             has_doc,
             colors
         ),
-        cmd!("design.variant", "Variants", ["Design", "Variants"], None, "{index: 0..3} (see design.variants)", has_doc, variant),
+        cmd!("design.variant", crate::i18n::undo_labels::Label::DesignVariant.english(), ["Design", "Variants"], None, "{index: 0..3} (see design.variants)", has_doc, variant),
         cmd!(query "design.variants", "Variant Gallery", [], None, "{} → the current theme's four colour variants and which is applied", has_doc, variants),
-        cmd!("design.fonts", "Fonts", ["Design", "Variants"], None, "{} opens Create New Theme Fonts | {name} | {major, minor}", has_doc, fonts),
-        cmd!("design.effects", "Effects", ["Design", "Variants"], None, "{name} (see design.themes)", has_doc, effects),
+        cmd!("design.fonts", crate::i18n::undo_labels::Label::DesignFonts.english(), ["Design", "Variants"], None, "{} opens Create New Theme Fonts | {name} | {major, minor}", has_doc, fonts),
+        cmd!("design.effects", crate::i18n::undo_labels::Label::DesignEffects.english(), ["Design", "Variants"], None, "{name} (see design.themes)", has_doc, effects),
         cmd!(
             "design.background",
-            "Format Background",
+            crate::i18n::undo_labels::Label::DesignBackground.english(),
             ["Design", "Customize"],
             None,
             "{color? | gradient? | picture?: base64 | pattern? | style?: 1..12 | reset?, all?: bool, index?, transparency?: 0..1, pictureProps?: {tile?, offsetX?, offsetY?: pt, scaleX?, scaleY?: 0.01..10, align?, mirror?, stretch?: [l,t,r,b], rotateWithShape?}, copy?: bool}",
             has_slide,
             background
         ),
-        cmd!("design.hideBackgroundGraphics", "Hide Background Graphics", ["Format Background"], None, "{hide?: bool}", has_slide, hide_bg_graphics),
+        cmd!("design.hideBackgroundGraphics", crate::i18n::undo_labels::Label::DesignHideBackgroundGraphics.english(), ["Format Background"], None, "{hide?: bool}", has_slide, hide_bg_graphics),
         cmd!(
             "design.slideSize",
-            "Slide Size",
+            crate::i18n::undo_labels::Label::DesignSlideSize.english(),
             ["Design", "Customize"],
             None,
             "{preset: widescreen|standard|…, orientation?: portrait|landscape, scale?: maximize|ensureFit|none} | {w: pt, h: pt, orientation?: portrait|landscape, scale?: maximize|ensureFit|none}",
@@ -79,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "design.headerFooter",
-            "Header and Footer…",
+            crate::i18n::undo_labels::Label::DesignHeaderFooter.english(),
             ["Insert", "Text"],
             None,
             "{date?: bool, dateText?: fixed text, slideNumber?: bool, footer?: bool, footerText?, hideOnTitle?: bool, all?: bool (default true)}",
@@ -89,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "view.slideMaster", "Slide Master", ["View", "Master Views"], None, "{master?: index, layout?: index}", has_doc, master_view),
         cmd!(
             "view.handoutMaster",
-            "Handout Master",
+            crate::i18n::undo_labels::Label::ViewHandoutMaster.english(),
             ["View", "Master Views"],
             None,
             "{} (creates the handout master with header, date, footer and page number if the deck has none)",
@@ -98,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "handout.placeholders",
-            "Handout Placeholders",
+            crate::i18n::undo_labels::Label::HandoutPlaceholders.english(),
             ["Handout Master", "Placeholders"],
             None,
             "{header?: bool, date?: bool, footer?: bool, pageNumber?: bool} (show or hide each)",
@@ -107,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "view.notesMaster",
-            "Notes Master",
+            crate::i18n::undo_labels::Label::ViewNotesMaster.english(),
             ["View", "Master Views"],
             None,
             "{} (creates the notes master with header, date, slide image, notes body, footer and page number if the deck has none)",
@@ -116,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "notes.placeholders",
-            "Notes Placeholders",
+            crate::i18n::undo_labels::Label::NotesPlaceholders.english(),
             ["Notes Master", "Placeholders"],
             None,
             "{header?, date?, slideImage?, body?, footer?, pageNumber?: bool} (show or hide each)",
@@ -124,22 +125,22 @@ pub fn specs() -> Vec<CommandSpec> {
             notes_placeholders
         ),
         cmd!(noundo "view.closeMaster", "Close Master View", ["Slide Master", "Close"], None, "{}", has_doc, close_master),
-        cmd!("master.insertLayout", "Insert Layout", ["Slide Master", "Edit Master"], None, "{name?}", has_doc, insert_layout),
-        cmd!("master.renameLayout", "Rename Layout", ["Slide Master", "Edit Master"], None, "{name, master?, layout?}", has_doc, rename_layout),
-        cmd!("master.deleteLayout", "Delete Layout", ["Slide Master", "Edit Master"], None, "{master?, layout?}", has_doc, delete_layout),
+        cmd!("master.insertLayout", crate::i18n::undo_labels::Label::MasterInsertLayout.english(), ["Slide Master", "Edit Master"], None, "{name?}", has_doc, insert_layout),
+        cmd!("master.renameLayout", crate::i18n::undo_labels::Label::MasterRenameLayout.english(), ["Slide Master", "Edit Master"], None, "{name, master?, layout?}", has_doc, rename_layout),
+        cmd!("master.deleteLayout", crate::i18n::undo_labels::Label::MasterDeleteLayout.english(), ["Slide Master", "Edit Master"], None, "{master?, layout?}", has_doc, delete_layout),
         cmd!(
             "master.insertPlaceholder",
-            "Insert Placeholder",
+            crate::i18n::undo_labels::Label::MasterInsertPlaceholder.english(),
             ["Slide Master", "Master Layout"],
             None,
             "{kind: content|text|picture|chart|table|media, rect?: [x,y,w,h]}",
             has_doc,
             insert_placeholder
         ),
-        cmd!("master.preserve", "Preserve", ["Slide Master", "Edit Master"], None, "{preserve?: bool}", has_doc, preserve),
+        cmd!("master.preserve", crate::i18n::undo_labels::Label::MasterPreserve.english(), ["Slide Master", "Edit Master"], None, "{preserve?: bool}", has_doc, preserve),
         cmd!(
             "master.placeholders",
-            "Layout Placeholders",
+            crate::i18n::undo_labels::Label::MasterPlaceholders.english(),
             ["Slide Master", "Edit Master"],
             None,
             "{title?: bool, footers?: bool}",
@@ -150,12 +151,12 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn theme(s: &mut Session, p: &Value) -> Result<Value> {
-    let name = str_param(p, "name").ok_or_else(|| bad("design.theme", "missing `name`"))?;
+    let name = str_param(p, "name").ok_or_else(|| bad("design.theme", tr(Message::MissingName)))?;
     let t =
-        builtin_themes().into_iter().find(|t| t.name.eq_ignore_ascii_case(name)).ok_or_else(|| bad("design.theme", format!("no theme `{name}`")))?;
+        builtin_themes().into_iter().find(|t| t.name.eq_ignore_ascii_case(name)).ok_or_else(|| bad("design.theme", tr_format(Message::NoThemeValue, &[&name])))?;
     s.edit(|doc, sel| {
         let mi = master_index(doc, sel);
-        let m = doc.masters.get_mut(mi).ok_or_else(|| bad("design.theme", "no master"))?;
+        let m = doc.masters.get_mut(mi).ok_or_else(|| bad("design.theme", tr(Message::NoMaster)))?;
         let m = Arc::make_mut(m);
         m.theme = t.clone();
         m.name = t.name.clone();
@@ -167,18 +168,18 @@ fn theme(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn browse_theme(s: &mut Session, p: &Value) -> Result<Value> {
     let bytes = if let Some(data) = str_param(p, "data") {
-        super::base64_decode(data).ok_or_else(|| bad("design.browseTheme", "invalid base64 `data`"))?
+        super::base64_decode(data).ok_or_else(|| bad("design.browseTheme", tr(Message::InvalidBase64Data)))?
     } else {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let path = str_param(p, "path").ok_or_else(|| bad("design.browseTheme", "give `path` or `data`"))?;
+            let path = str_param(p, "path").ok_or_else(|| bad("design.browseTheme", tr(Message::GivePathOrData)))?;
             crate::io::read_file(path).map_err(crate::EngineError::Other)?
         }
         #[cfg(target_arch = "wasm32")]
-        return Err(bad("design.browseTheme", "give `data`"));
+        return Err(bad("design.browseTheme", tr(Message::GiveData)));
     };
     if !lantern_deck_pptx::sniff(&bytes) {
-        return Err(bad("design.browseTheme", "not a theme or PowerPoint file"));
+        return Err(bad("design.browseTheme", tr(Message::NotAThemeOrOpenXmlPresentation)));
     }
     // A presentation or template brings its slide master and layouts, as in PowerPoint; a .thmx
     // (its main part is a theme, not a presentation) brings the theme alone.
@@ -198,7 +199,7 @@ fn browse_theme(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let theme = if map.is_empty() { theme.clone() } else { remap_media_ids(&theme, &map)? };
         let mi = master_index(doc, sel);
-        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.browseTheme", "no master"))?);
+        let m = Arc::make_mut(doc.masters.get_mut(mi).ok_or_else(|| bad("design.browseTheme", tr(Message::NoMaster)))?);
         m.theme = theme;
         m.color_map = vec![];
         Ok(())
@@ -211,11 +212,11 @@ fn browse_theme(s: &mut Session, p: &Value) -> Result<Value> {
 /// slide size. Each slide on it moves to the new layout with the same name, else the same kind,
 /// keeping its content as Layout does.
 fn apply_master(s: &mut Session, src: &Presentation) -> Result<Value> {
-    let from = src.masters.first().ok_or_else(|| bad("design.browseTheme", "no master"))?;
+    let from = src.masters.first().ok_or_else(|| bad("design.browseTheme", tr(Message::NoMaster)))?;
     let theme = from.theme.name.clone();
     s.edit(|doc, sel| {
         let mi = master_index(doc, sel);
-        let old = doc.masters.get(mi).cloned().ok_or_else(|| bad("design.browseTheme", "no master"))?;
+        let old = doc.masters.get(mi).cloned().ok_or_else(|| bad("design.browseTheme", tr(Message::NoMaster)))?;
         let (mut media, mut layouts) = Default::default();
         let mut m = super::reuse::import_master("design.browseTheme", doc, src, from, &mut media, &mut layouts)?;
         let (sx, sy) = (doc.slide_size.width / src.slide_size.width.max(1.0), doc.slide_size.height / src.slide_size.height.max(1.0));

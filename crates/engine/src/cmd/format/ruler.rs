@@ -1,3 +1,4 @@
+use crate::i18n::{Message, tr, tr_format};
 use super::paragraph::{clamp_pt, finite_key, tab_align, tabs_params};
 use super::{Result, Session, TabStop, TextDir, Value, bad, bool_or, current_para, format_para, json, ok, resolve};
 
@@ -6,7 +7,7 @@ use super::{Result, Session, TabStop, TextDir, Value, bad, bool_or, current_para
 pub(super) fn ruler(s: &mut Session, _p: &Value) -> Result<Value> {
     let props = current_para(s);
     let st = s.doc()?;
-    let t = st.selection.text.clone().ok_or_else(|| bad("format.ruler", "not editing text"))?;
+    let t = st.selection.text.clone().ok_or_else(|| bad("format.ruler", tr(Message::NotEditingText)))?;
     let (x, y, w, rotated) = match (t.notes, st.shape(t.shape)) {
         (false, Some(sh)) => {
             let ctx = crate::cmd::text::ctx_for(&st.doc, &st.selection);
@@ -53,19 +54,19 @@ pub(super) fn tabs(s: &mut Session, p: &Value) -> Result<Value> {
         None => None,
         Some(Value::Array(items)) => {
             if items.len() > 64 {
-                return Err(bad(CMD, "`set` has more than 64 tab stops"));
+                return Err(bad(CMD, tr(Message::SetHasMoreThanTabStops)));
             }
             let mut out: Vec<TabStop> = Vec::new();
             for (i, item) in items.iter().enumerate() {
                 let Some(obj) = item.as_object() else {
-                    return Err(bad(CMD, format!("tab stop {i} must be an object")));
+                    return Err(bad(CMD, tr_format(Message::TabStopValueMustBeAnObject, &[&i])));
                 };
                 let Some(pos) = obj.get("pos").and_then(Value::as_f64).filter(|n| n.is_finite()).map(clamp_pt) else {
                     continue;
                 };
                 let align = match obj.get("align").and_then(Value::as_str) {
                     None => "l",
-                    Some(a) => tab_align(a).ok_or_else(|| bad(CMD, format!("tab stop {i} align must be l, ctr, r or dec")))?,
+                    Some(a) => tab_align(a).ok_or_else(|| bad(CMD, tr_format(Message::TabStopValueAlignMustBeLCtr, &[&i])))?,
                 };
                 if let Some(prev) = out.iter_mut().find(|t| (t.pos - pos).abs() < 0.05) {
                     *prev = TabStop { pos, align: align.to_string() };
@@ -75,7 +76,7 @@ pub(super) fn tabs(s: &mut Session, p: &Value) -> Result<Value> {
             }
             Some(out)
         }
-        Some(_) => return Err(bad(CMD, "`set` must be an array")),
+        Some(_) => return Err(bad(CMD, tr(Message::SetMustBeAnArray))),
     };
     let clear = bool_or(p, "clear", false);
     let default_tab = finite_key(p, CMD, "defaultTab")?.map(|v| v.clamp(1.0, 1584.0));

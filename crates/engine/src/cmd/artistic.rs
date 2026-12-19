@@ -5,6 +5,7 @@
 //! the original is kept (`PictureFill::artistic`) so the effect can be changed or removed, and
 //! both are saved (`a14:imgLayer`). The effects approximate PowerPoint's look.
 
+use crate::i18n::{Message, tr};
 use lantern_deck_model::style::Artistic;
 use lantern_deck_model::{MediaId, ShapeId, ShapeKind};
 use image::{GrayImage, Rgba, RgbaImage};
@@ -27,7 +28,7 @@ pub const EFFECTS: &[(&str, &str)] = &[
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         "picture.artisticEffect",
-        "Artistic Effects",
+        crate::i18n::undo_labels::Label::PictureArtisticEffect.english(),
         ["Picture Format", "Adjust"],
         None,
         "{effect: none|artisticBlur|artisticPencilGrayscale|artisticLineDrawing|artisticFilmGrain|artisticCutout|artisticGlowEdges|artisticPhotocopy, ids?}",
@@ -130,13 +131,13 @@ pub fn apply(effect: &str, img: &RgbaImage) -> Option<RgbaImage> {
 
 /// Decodes `data`, applies `effect` and encodes a PNG.
 fn process(effect: &str, data: &[u8]) -> Result<Vec<u8>> {
-    let img = image::load_from_memory(data).map_err(|_| bad("picture.artisticEffect", "this picture's format can't be processed"))?;
+    let img = image::load_from_memory(data).map_err(|_| bad("picture.artisticEffect", tr(Message::ThisPicturesFormatCantBeProcessed)))?;
     let img = if img.width().max(img.height()) > MAX_SIDE { img.thumbnail(MAX_SIDE, MAX_SIDE) } else { img };
-    let out = apply(effect, &img.to_rgba8()).ok_or_else(|| bad("picture.artisticEffect", "unknown effect"))?;
+    let out = apply(effect, &img.to_rgba8()).ok_or_else(|| bad("picture.artisticEffect", tr(Message::UnknownEffect)))?;
     let mut png = Vec::new();
     image::DynamicImage::ImageRgba8(out)
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|_| bad("picture.artisticEffect", "the processed picture couldn't be stored"))?;
+        .map_err(|_| bad("picture.artisticEffect", tr(Message::TheProcessedPictureCouldntBeStored)))?;
     Ok(png)
 }
 
@@ -144,7 +145,7 @@ fn artistic_effect(s: &mut Session, p: &Value) -> Result<Value> {
     let effect = match str_param(p, "effect") {
         Some("none") => None,
         Some(e) if EFFECTS.iter().any(|(n, _)| *n == e) => Some(e.to_string()),
-        _ => return Err(bad("picture.artisticEffect", "`effect` is none or one of artisticBlur, artisticPencilGrayscale, …")),
+        _ => return Err(bad("picture.artisticEffect", tr(Message::EffectIsNoneOrOneOfArtisticBlurArtisticPencilGrayscale))),
     };
     let ids = targets(s, p)?;
     let st = s.doc()?;
@@ -157,7 +158,7 @@ fn artistic_effect(s: &mut Session, p: &Value) -> Result<Value> {
         work.push((id, original, item));
     }
     if work.is_empty() {
-        return Err(bad("picture.artisticEffect", "select a picture"));
+        return Err(bad("picture.artisticEffect", tr(Message::SelectAPicture)));
     }
     let mut results: Vec<(ShapeId, MediaId, Option<(String, Vec<u8>)>)> = Vec::new();
     for (id, original, item) in work {
@@ -166,7 +167,7 @@ fn artistic_effect(s: &mut Session, p: &Value) -> Result<Value> {
             (Some(e), Some((data, name))) => {
                 Some((format!("{}-{}.png", name.rsplit_once('.').map_or(name.as_str(), |x| x.0), e), process(e, &data)?))
             }
-            (Some(_), None) => return Err(bad("picture.artisticEffect", "the picture's data is missing")),
+            (Some(_), None) => return Err(bad("picture.artisticEffect", tr(Message::ThePicturesDataIsMissing))),
         };
         results.push((id, original, processed));
     }
@@ -180,7 +181,7 @@ fn artistic_effect(s: &mut Session, p: &Value) -> Result<Value> {
             };
             set.push((*id, *original, m));
         }
-        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("picture.artisticEffect", "no slide"))?;
+        let list = crate::shapes_mut(doc, sel).ok_or_else(|| bad("picture.artisticEffect", tr(Message::NoSlide)))?;
         for (id, original, m) in set {
             if let Some(sh) = lantern_deck_model::find_shape_mut(list, id)
                 && let ShapeKind::Picture { fill } = &mut sh.kind

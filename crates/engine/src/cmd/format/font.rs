@@ -1,4 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use crate::i18n::{Message, tr, tr_format};
 use super::{
     Arc, Caps, ColorRef, ColorTransform, Fill, Result, RunProps, SchemeSlot, Session, Shape, ShapeId, ShapeKind, Strike, Value, bad, bool_or,
     bool_param, color_param, current_run, ed, edit_shapes, f64_param, format_run, format_run_levels, json, ok, on_param, resolve, str_param,
@@ -55,17 +56,17 @@ pub(super) fn subscript(s: &mut Session, p: &Value) -> Result<Value> {
 fn typeface_param(p: &Value, key: &str) -> Result<Option<String>> {
     let v = match p.get(key) {
         None | Some(Value::Null) => return Ok(None),
-        Some(v) => v.as_str().ok_or_else(|| bad("format.font", format!("`{key}` is not a typeface name: {v}")))?,
+        Some(v) => v.as_str().ok_or_else(|| bad("format.font", tr_format(Message::ValueIsNotATypefaceNameValue, &[&key, &v])))?,
     };
     let t = v.trim();
     if t.is_empty() || t.chars().count() > 200 {
-        return Err(bad("format.font", format!("`{key}` must be 1-200 characters")));
+        return Err(bad("format.font", tr_format(Message::ValueMustBeCharacters, &[&key])));
     }
     Ok(Some(t.to_string()))
 }
 
 pub(super) fn font(s: &mut Session, p: &Value) -> Result<Value> {
-    let f = typeface_param(p, "family")?.ok_or_else(|| bad("format.font", "missing `family`"))?;
+    let f = typeface_param(p, "family")?.ok_or_else(|| bad("format.font", tr(Message::MissingFamily)))?;
     // A run carries a typeface per script (ECMA-376 §21.1.2.3): `a:latin`, `a:ea` and `a:cs`.
     // Setting only the Latin one leaves a CJK run drawing -- and saving -- in whatever `a:ea`
     // named before, so the two are settable (#786). Left out, they keep their value, which is
@@ -84,7 +85,7 @@ pub(super) fn font(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn size(s: &mut Session, p: &Value) -> Result<Value> {
-    let v = f64_param(p, "size").ok_or_else(|| bad("format.size", "missing `size`"))?.clamp(1.0, 4000.0);
+    let v = f64_param(p, "size").ok_or_else(|| bad("format.size", tr(Message::MissingSize)))?.clamp(1.0, 4000.0);
     format_run(s, &move |r| r.size = Some(v))
 }
 
@@ -134,7 +135,7 @@ pub(super) fn shrink(s: &mut Session, _p: &Value) -> Result<Value> {
 }
 
 pub(super) fn color(s: &mut Session, p: &Value) -> Result<Value> {
-    let c = color_param(p, "color").ok_or_else(|| bad("format.color", "missing or invalid `color`"))?;
+    let c = color_param(p, "color").ok_or_else(|| bad("format.color", tr(Message::MissingOrInvalidColor)))?;
     // A selected chart has no runs: Font Color colours its text (title, axes, legend, labels),
     // which used to answer and change nothing.
     let st = s.doc()?;
@@ -172,9 +173,9 @@ fn with_transparency(c: &mut ColorRef, transparency: f64) {
 /// fill takes the colour it shows now (from the placeholder, master or theme) so only its
 /// opacity changes.
 pub(super) fn text_transparency(s: &mut Session, p: &Value) -> Result<Value> {
-    let v = f64_param(p, "value").ok_or_else(|| bad("format.textTransparency", "missing `value` (0–1)"))?;
+    let v = f64_param(p, "value").ok_or_else(|| bad("format.textTransparency", tr(Message::MissingValue)))?;
     if !v.is_finite() {
-        return Err(bad("format.textTransparency", "`value` must be a number from 0 to 1"));
+        return Err(bad("format.textTransparency", tr(Message::ValueMustBeANumberFromTo)));
     }
     let v = v.clamp(0.0, 1.0);
     let shown = match current_run(s).fill {
@@ -201,10 +202,10 @@ fn language_edit(id: &str, p: &Value) -> Result<impl Fn(&mut RunProps) + Send + 
     let lang = str_param(p, "lang").map(str::to_string);
     let no_proof = bool_param(p, "noProof");
     if lang.is_none() && no_proof.is_none() {
-        return Err(bad(id, "give `lang` or `noProof`"));
+        return Err(bad(id, tr(Message::GiveLangOrNoProof)));
     }
     if lang.as_deref().is_some_and(|l| l.is_empty() || l.len() > 35 || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) {
-        return Err(bad(id, "`lang` is a language tag such as en-US"));
+        return Err(bad(id, tr(Message::LangIsALanguageTagSuchAsEn)));
     }
     Ok(move |r: &mut RunProps| {
         if let Some(l) = &lang {
@@ -276,7 +277,7 @@ pub(super) fn language_all(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn highlight(s: &mut Session, p: &Value) -> Result<Value> {
     let c = color_param(p, "color");
     if c.is_none() && p.get("color").is_some_and(|v| !v.is_null()) {
-        return Err(bad("format.highlight", "`color` is not a valid colour"));
+        return Err(bad("format.highlight", tr(Message::ColorIsNotAValidColour)));
     }
     format_run(s, &move |r| r.highlight = c.clone())
 }
@@ -361,7 +362,7 @@ fn font_bool(p: &Value, key: &str) -> Result<Option<bool>> {
     match p.get(key) {
         None => Ok(None),
         Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad("format.fontDialog", format!("`{key}` must be a bool"))),
+        Some(_) => Err(bad("format.fontDialog", tr_format(Message::ValueMustBeABool, &[&key]))),
     }
 }
 
@@ -369,7 +370,7 @@ fn font_str<'a>(p: &'a Value, key: &str) -> Result<Option<&'a str>> {
     match p.get(key) {
         None => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
-        Some(_) => Err(bad("format.fontDialog", format!("`{key}` must be a string"))),
+        Some(_) => Err(bad("format.fontDialog", tr_format(Message::ValueMustBeAString, &[&key]))),
     }
 }
 
@@ -379,7 +380,7 @@ fn font_edits(p: &Value) -> Result<FontEdits> {
         Some(s) => {
             let t = s.trim();
             if t.is_empty() || t.chars().count() > 200 {
-                return Err(bad("format.fontDialog", "`family` must be 1–200 characters"));
+                return Err(bad("format.fontDialog", tr(Message::FamilyMustBeCharacters)));
             }
             Some(t.to_string())
         }
@@ -387,7 +388,7 @@ fn font_edits(p: &Value) -> Result<FontEdits> {
     let size = match p.get("size") {
         None => None,
         Some(v) => {
-            let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad("format.fontDialog", "`size` must be a finite number"))?;
+            let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad("format.fontDialog", tr(Message::SizeMustBeAFiniteNumber)))?;
             Some(n.clamp(1.0, 4000.0))
         }
     };
@@ -395,19 +396,19 @@ fn font_edits(p: &Value) -> Result<FontEdits> {
         None => None,
         Some(s) => {
             if !matches!(s, "none" | "sng" | "dbl" | "heavy" | "dotted" | "dash" | "wavy") {
-                return Err(bad("format.fontDialog", "`underline` must be none, sng, dbl, heavy, dotted, dash or wavy"));
+                return Err(bad("format.fontDialog", tr(Message::UnderlineMustBeNoneSngDblHeavyDotted)));
             }
             Some(s.to_string())
         }
     };
     let color =
-        if p.get("color").is_some() { Some(color_param(p, "color").ok_or_else(|| bad("format.fontDialog", "invalid `color`"))?) } else { None };
+        if p.get("color").is_some() { Some(color_param(p, "color").ok_or_else(|| bad("format.fontDialog", tr(Message::InvalidColor)))?) } else { None };
     let strike = match font_str(p, "strike")? {
         None => None,
         Some("none") => Some(Strike::None),
         Some("sng" | "single") => Some(Strike::Single),
         Some("dbl" | "double") => Some(Strike::Double),
-        Some(_) => return Err(bad("format.fontDialog", "`strike` must be none, sng or dbl")),
+        Some(_) => return Err(bad("format.fontDialog", tr(Message::StrikeMustBeNoneSngOrDbl))),
     };
     let baseline = match p.get("baseline") {
         None => None,
@@ -415,25 +416,25 @@ fn font_edits(p: &Value) -> Result<FontEdits> {
             "none" => Some(0.0),
             "super" | "superscript" => Some(0.3),
             "sub" | "subscript" => Some(-0.25),
-            _ => return Err(bad("format.fontDialog", "`baseline` must be none, super, sub or a fraction")),
+            _ => return Err(bad("format.fontDialog", tr(Message::BaselineMustBeNoneSuperSubOrA))),
         },
         Some(Value::Number(n)) => {
-            let f = n.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad("format.fontDialog", "`baseline` must be finite"))?;
+            let f = n.as_f64().filter(|v| v.is_finite()).ok_or_else(|| bad("format.fontDialog", tr(Message::BaselineMustBeFinite)))?;
             Some(f.clamp(-1.0, 1.0))
         }
-        Some(_) => return Err(bad("format.fontDialog", "`baseline` must be none, super, sub or a fraction")),
+        Some(_) => return Err(bad("format.fontDialog", tr(Message::BaselineMustBeNoneSuperSubOrA))),
     };
     let caps = match font_str(p, "caps")? {
         None => None,
         Some("none") => Some(Caps::None),
         Some("small") => Some(Caps::Small),
         Some("all") => Some(Caps::All),
-        Some(_) => return Err(bad("format.fontDialog", "`caps` must be none, small or all")),
+        Some(_) => return Err(bad("format.fontDialog", tr(Message::CapsMustBeNoneSmallOrAll))),
     };
     let spacing = match p.get("spacing") {
         None => None,
         Some(v) => {
-            let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad("format.fontDialog", "`spacing` must be a finite number"))?;
+            let n = v.as_f64().filter(|n| n.is_finite()).ok_or_else(|| bad("format.fontDialog", tr(Message::SpacingMustBeAFiniteNumber)))?;
             Some(n.clamp(-100.0, 400.0))
         }
     };

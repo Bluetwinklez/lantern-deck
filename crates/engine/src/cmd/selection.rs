@@ -3,6 +3,7 @@
 //! ordinary commands: `shape.visible` (eye), `shape.lock` (padlock), `shape.rename`,
 //! `arrange.bringForward` / `arrange.sendBackward` (arrows) and `arrange.reorder` (drag and drop).
 
+use crate::i18n::{Message, tr};
 use lantern_deck_model::{Shape, ShapeId};
 use serde_json::{Value, json};
 
@@ -13,15 +14,15 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "selection.select",
-            "Select",
+            crate::i18n::undo_labels::Label::SelectionSelect.english(),
             ["Selection Pane"],
             None,
             "{ids | id, toggle?: bool (Ctrl+click), add?: bool} → {selected}: objects in groups too; a hidden object picked from the list is shown",
             has_slide,
             select
         ),
-        cmd!("selection.showAll", "Show All", ["Selection Pane"], None, "{} shows every object on the slide, inside groups too", has_slide, show_all),
-        cmd!("selection.hideAll", "Hide All", ["Selection Pane"], None, "{} hides every top-level object on the slide", has_slide, hide_all),
+        cmd!("selection.showAll", crate::i18n::undo_labels::Label::SelectionShowAll.english(), ["Selection Pane"], None, "{} shows every object on the slide, inside groups too", has_slide, show_all),
+        cmd!("selection.hideAll", crate::i18n::undo_labels::Label::SelectionHideAll.english(), ["Selection Pane"], None, "{} hides every top-level object on the slide", has_slide, hide_all),
     ]
 }
 
@@ -38,7 +39,7 @@ fn select(s: &mut Session, p: &Value) -> Result<Value> {
     let in_group = |id: &ShapeId| lantern_deck_model::parent_of(st.shapes(), *id).map(|p| p.is_some());
     let mut valid: Vec<ShapeId> = ids.iter().copied().filter(|i| in_group(i).is_some()).collect();
     if valid.is_empty() {
-        return Err(bad("selection.select", "no such shape"));
+        return Err(bad("selection.select", tr(Message::NoSuchShape)));
     }
     let kind = valid.first().and_then(in_group);
     valid.retain(|i| in_group(i) == kind);
@@ -71,7 +72,7 @@ fn select(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
     } else {
         s.edit(|doc, sel| {
-            let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("selection.select", "no slide"))?;
+            let shapes = crate::shapes_mut(doc, sel).ok_or_else(|| bad("selection.select", tr(Message::NoSlide)))?;
             for id in &reveal {
                 if let Some(sh) = lantern_deck_model::find_shape_mut(shapes, *id) {
                     sh.hidden = false;
@@ -106,7 +107,7 @@ fn show_all(s: &mut Session, _p: &Value) -> Result<Value> {
                 }
             }
         }
-        rec(crate::shapes_mut(doc, sel).ok_or_else(|| bad("selection.showAll", "no slide"))?, 0);
+        rec(crate::shapes_mut(doc, sel).ok_or_else(|| bad("selection.showAll", tr(Message::NoSlide)))?, 0);
         Ok(())
     })?;
     ok()
@@ -117,7 +118,7 @@ fn hide_all(s: &mut Session, _p: &Value) -> Result<Value> {
         return ok();
     }
     s.edit(|doc, sel| {
-        for sh in crate::shapes_mut(doc, sel).ok_or_else(|| bad("selection.hideAll", "no slide"))? {
+        for sh in crate::shapes_mut(doc, sel).ok_or_else(|| bad("selection.hideAll", tr(Message::NoSlide)))? {
             sh.hidden = true;
         }
         Ok(())

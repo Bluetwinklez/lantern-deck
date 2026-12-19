@@ -3,6 +3,7 @@
 //! requests the UI host carries out with its player ([`crate::UiRequest::Media`]); the host reports
 //! back through [`Session::media_status`], which `media.info` returns with the probe.
 
+use crate::i18n::{Message, tr};
 use lantern_deck_model::{MediaClip, ShapeId, ShapeKind};
 use serde_json::{Value, json};
 
@@ -27,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "media.posterFrame",
-            "Poster Frame",
+            crate::i18n::undo_labels::Label::MediaPosterFrame.english(),
             ["Video Format", "Adjust"],
             None,
             "{id?, ms?: frame time (default: current position)}",
@@ -48,13 +49,13 @@ fn target(s: &Session, p: &Value, cmd: &str) -> Result<(ShapeId, MediaClip)> {
         return Ok(found);
     }
     if !ids.is_empty() && (p.get("id").is_some() || p.get("ids").is_some()) {
-        return Err(bad(cmd, "not a media shape"));
+        return Err(bad(cmd, tr(Message::NotAMediaShape)));
     }
     let all: Vec<(ShapeId, MediaClip)> = st.shapes().iter().filter_map(|sh| media_of(sh.id)).collect();
     match all.len() {
-        1 => Ok(all.into_iter().next().ok_or_else(|| bad(cmd, "no media"))?),
-        0 => Err(bad(cmd, "no audio or video on this slide")),
-        _ => Err(bad(cmd, "select an audio or video, or pass `id`")),
+        1 => Ok(all.into_iter().next().ok_or_else(|| bad(cmd, tr(Message::NoMedia)))?),
+        0 => Err(bad(cmd, tr(Message::NoAudioOrVideoOnThisSlide))),
+        _ => Err(bad(cmd, tr(Message::SelectAnAudioOrVideoOrPassId))),
     }
 }
 
@@ -81,7 +82,7 @@ fn stop(s: &mut Session, p: &Value) -> Result<Value> {
     request(s, p, "media.stop", "stop", None)
 }
 fn seek(s: &mut Session, p: &Value) -> Result<Value> {
-    let ms = ms_param(p, "ms").ok_or_else(|| bad("media.seek", "missing `ms`"))?;
+    let ms = ms_param(p, "ms").ok_or_else(|| bad("media.seek", tr(Message::MissingMs)))?;
     request(s, p, "media.seek", "seek", Some(ms))
 }
 
@@ -98,7 +99,7 @@ pub(crate) fn probe_json(info: &lantern_deck_media::MediaInfo) -> Value {
 fn info(s: &mut Session, p: &Value) -> Result<Value> {
     let (id, m) = target(s, p, "media.info")?;
     let st = s.doc()?;
-    let item = st.doc.media(m.media).ok_or_else(|| EngineError::Other("the media data is missing".into()))?;
+    let item = st.doc.media(m.media).ok_or_else(|| EngineError::Other(tr(Message::TheMediaDataIsMissing).into()))?;
     let probe = lantern_deck_media::probe(&item.data).map(|i| probe_json(&i)).unwrap_or_else(|e| json!({"error": e.to_string()}));
     Ok(json!({
         "id": id,
@@ -134,11 +135,11 @@ pub(crate) fn poster_png(bytes: &lantern_deck_media::Bytes, ms: u64) -> Option<V
 fn poster_frame(s: &mut Session, p: &Value) -> Result<Value> {
     let (id, m) = target(s, p, "media.posterFrame")?;
     if !m.video {
-        return Err(bad("media.posterFrame", "only videos have poster frames"));
+        return Err(bad("media.posterFrame", tr(Message::OnlyVideosHavePosterFrames)));
     }
     let ms = ms_param(p, "ms").or_else(|| s.media_status.get(&id).map(|st: &MediaStatus| st.position_ms)).unwrap_or(0);
-    let data = s.doc()?.doc.media(m.media).map(|i| i.data.clone()).ok_or_else(|| EngineError::Other("the media data is missing".into()))?;
-    let png = poster_png(&data, ms).ok_or_else(|| EngineError::Other("no frame could be decoded there".into()))?;
+    let data = s.doc()?.doc.media(m.media).map(|i| i.data.clone()).ok_or_else(|| EngineError::Other(tr(Message::TheMediaDataIsMissing).into()))?;
+    let png = poster_png(&data, ms).ok_or_else(|| EngineError::Other(tr(Message::NoFrameCouldBeDecodedThere).into()))?;
     let name = format!("poster{id}.png");
     let poster = s.edit(|doc, _| doc.add_media(&name, "image/png", png).ok_or_else(|| bad("media.posterFrame", NO_ID_SPACE)))?;
     edit_shapes(s, &json!({"id": id}), "media.posterFrame", |sh| {
@@ -162,11 +163,11 @@ fn gif_play(s: &mut Session, p: &Value) -> Result<Value> {
     let ids = targets(s, p)?;
     let id = match ids.iter().copied().find(|id| is_gif(*id)) {
         Some(id) => id,
-        None if !ids.is_empty() && (p.get("id").is_some() || p.get("ids").is_some()) => return Err(bad(cmd, "not an animated GIF")),
+        None if !ids.is_empty() && (p.get("id").is_some() || p.get("ids").is_some()) => return Err(bad(cmd, tr(Message::NotAnAnimatedGIF))),
         None => match st.shapes().iter().map(|sh| sh.id).filter(|id| is_gif(*id)).collect::<Vec<_>>().as_slice() {
             [id] => *id,
-            [] => return Err(bad(cmd, "no animated GIF on this slide")),
-            _ => return Err(bad(cmd, "select an animated GIF, or pass `id`")),
+            [] => return Err(bad(cmd, tr(Message::NoAnimatedGIFOnThisSlide))),
+            _ => return Err(bad(cmd, tr(Message::SelectAnAnimatedGIFOrPassId))),
         },
     };
     let play = bool_param(p, "play").unwrap_or_else(|| s.gif_paused.contains(&id));

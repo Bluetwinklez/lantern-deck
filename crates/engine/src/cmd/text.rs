@@ -1,6 +1,7 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 //! In-place text editing: entering/leaving text, typing, deleting, caret movement and selection.
 
+use crate::i18n::{Message, tr};
 use std::sync::Arc;
 
 use lantern_deck_geom::{Affine, Point, Rect};
@@ -44,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(query "font.used", "Fonts in Presentation", [], None, "{} → [family] (theme fonts resolved)", has_doc, fonts_used),
         cmd!(
             "font.replace",
-            "Replace Fonts",
+            crate::i18n::undo_labels::Label::FontReplace.english(),
             ["Home", "Editing", "Replace"],
             None,
             "{from, to} — every explicit use of family `from`, theme fonts included → {replaced}",
@@ -62,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             autocorrect_options
         ),
-        cmd!("text.insert", "Type Text", [], None, "{text} (\\n = new paragraph, \\u000b = line break)", has_text, insert),
+        cmd!("text.insert", crate::i18n::Message::TypeText.english(), [], None, "{text} (\\n = new paragraph, \\u000b = line break)", has_text, insert),
         // The input method's composition: shown in place, an undo step only once committed.
         CommandSpec {
             id: "text.compose",
@@ -86,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "text.delete",
-            "Delete Text",
+            crate::i18n::Message::DeleteText.english(),
             [],
             Some("Backspace"),
             "{dir?: backward|forward|wordBackward|wordForward} — the word directions are Ctrl+Backspace/Delete: they work from the start of a selection without deleting it",
@@ -124,7 +125,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(noundo "text.selectParagraph", "Select Paragraph", [], None, "{at?: [p, c]}", has_text, select_para),
         cmd!(
             "text.set",
-            "Set Text",
+            crate::i18n::undo_labels::Label::TextSet.english(),
             [],
             None,
             "{id?, text, cell?: [r, c]} — replaces the whole text, keeping the first run's formatting",
@@ -168,7 +169,7 @@ pub(crate) fn edit_text<T>(s: &mut Session, f: impl FnOnce(&mut TextBody, &mut T
     // Materialise an inherited placeholder box before editing (so autofit can change it).
     let r = s.edit(|doc, sel| {
         let mut t = t0.clone();
-        let body = body_mut(doc, sel, &t).ok_or_else(|| bad("text", "the text being edited is gone"))?;
+        let body = body_mut(doc, sel, &t).ok_or_else(|| bad("text", tr(Message::TheTextBeingEditedIsGone)))?;
         let r = f(body, &mut t);
         // The saved shrink-on-overflow scale was for the old text: fit the new text afresh. A
         // body whose file carried no `fontScale` keeps none (100 %) here; `fit_shrink_scale`

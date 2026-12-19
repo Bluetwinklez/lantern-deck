@@ -4,6 +4,7 @@
 //! resizes the slide's own shapes and crops pictures to their new box; it changes only that
 //! slide. Everything is computed here, offline.
 
+use crate::i18n::{Message, tr, tr_format};
 use lantern_deck_geom::Xfrm;
 use lantern_deck_model::resolve::{self, Ctx};
 use lantern_deck_model::{Fill, Presentation, Rgba, Shape, ShapeKind};
@@ -15,7 +16,7 @@ use crate::{Result, Selection, Session};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(query "design.ideas", "Design Ideas", [], None, "{slide?} → [{id, label}] ideas for the slide", has_slide, ideas_cmd),
-        cmd!("design.applyIdea", "Apply Design Idea", ["Home", "Designer"], None, "{id, slide?}", has_slide, apply_cmd),
+        cmd!("design.applyIdea", crate::i18n::undo_labels::Label::DesignApplyIdea.english(), ["Home", "Designer"], None, "{id, slide?}", has_slide, apply_cmd),
     ]
 }
 
@@ -140,11 +141,11 @@ fn is_band(f: &Fill) -> bool {
 /// Apply idea `id` to slide `index` of `doc` (`sel` resolves inherited placeholder boxes).
 pub fn apply_idea(doc: &mut Presentation, sel: &Selection, index: usize, id: &str) -> Result<()> {
     if !ideas_for(doc, index).iter().any(|i| i.0 == id) {
-        return Err(bad("design.applyIdea", format!("no idea `{id}` for this slide (see design.ideas)")));
+        return Err(bad("design.applyIdea", tr_format(Message::NoIdeaValueForThisSlideSeeDesign, &[&id])));
     }
     let (sw, sh) = (doc.slide_size.width.max(1.0), doc.slide_size.height.max(1.0));
     let sel = Selection { slide: index, ..sel.clone() };
-    let shapes = doc.slides.get(index).map(|s| s.shapes.clone()).ok_or_else(|| bad("design.applyIdea", "no slide"))?;
+    let shapes = doc.slides.get(index).map(|s| s.shapes.clone()).ok_or_else(|| bad("design.applyIdea", tr(Message::NoSlide)))?;
     let r = roles(&shapes);
     let boxes: Vec<Xfrm> = shapes.iter().map(|s| xfrm_of(doc, &sel, s)).collect();
     let m = sw.min(sh) * 0.06;
@@ -211,9 +212,9 @@ pub fn apply_idea(doc: &mut Presentation, sel: &Selection, index: usize, id: &st
                 place.push((t, Xfrm::new(m, sh * 0.72, sw - 2.0 * m, sh * 0.2)));
             }
         }
-        _ => return Err(bad("design.applyIdea", format!("no idea `{id}`"))),
+        _ => return Err(bad("design.applyIdea", tr_format(Message::NoIdeaValue, &[&id]))),
     }
-    let slide = doc.slides.get_mut(index).ok_or_else(|| bad("design.applyIdea", "no slide"))?;
+    let slide = doc.slides.get_mut(index).ok_or_else(|| bad("design.applyIdea", tr(Message::NoSlide)))?;
     let slide = std::sync::Arc::make_mut(slide);
     for (i, x) in place {
         let (Some(s), Some(old)) = (slide.shapes.get_mut(i), boxes.get(i)) else { continue };
@@ -251,7 +252,7 @@ fn ideas_cmd(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn apply_cmd(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = str_param(p, "id").ok_or_else(|| bad("design.applyIdea", "missing `id`"))?.to_string();
+    let id = str_param(p, "id").ok_or_else(|| bad("design.applyIdea", tr(Message::MissingId)))?.to_string();
     let slide = opt_usize_param(p, "slide", "design.applyIdea")?;
     s.edit(|doc, sel| {
         let i = slide.unwrap_or(sel.slide);

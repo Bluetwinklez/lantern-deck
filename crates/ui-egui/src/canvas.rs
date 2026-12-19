@@ -17,6 +17,7 @@ use crate::i18n::{Message, tr};
 use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
+mod accessibility;
 mod context_menu;
 mod guides;
 mod ime;
@@ -341,6 +342,9 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         ruler_markers(app, ui, &painter, avail, xf, &t);
     }
     pointer(app, ui, &resp, xf);
+    if let Some(st) = app.session.active() {
+        accessibility::report(&resp, st, xf, slide_rect, ui.clip_rect());
+    }
     if !app.anim_preview_active() {
         overlays(app, ui, &painter, xf, &t);
         ime_output(app, ui, xf);

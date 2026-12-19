@@ -203,6 +203,7 @@ impl SlideApp {
     /// delivered exactly once in the next real UI pass. `ViewportInfo::visible()` is not a phase
     /// signal: a hidden root still gets a full pass for a screenshot or `RequestPaintWhileHidden`.
     pub fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let _language = crate::i18n::LanguageScope::enter(self.language());
         #[cfg(not(target_arch = "wasm32"))]
         {
             let dropped = std::mem::take(&mut raw.dropped_files);
