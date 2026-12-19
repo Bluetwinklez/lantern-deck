@@ -68,6 +68,7 @@ mod about_credits_tests {
 
     use super::{CREDITS_SIZE, credits_block};
     use crate::dialogs::Dialog;
+    use crate::i18n::{Message, tr};
     use crate::{Services, SlideApp};
 
     fn tab_of(h: &Harness<'_, SlideApp>) -> String {

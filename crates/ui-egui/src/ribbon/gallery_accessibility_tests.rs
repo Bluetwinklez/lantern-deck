@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use egui::accesskit::Role;
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{Harness, kittest::{NodeT, Queryable}};
 use lantern_deck_engine::Session;
 use lantern_deck_model::{
     anim::{ANIMATIONS, AnimClass},
