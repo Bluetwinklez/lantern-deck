@@ -1,6 +1,6 @@
 # Where Lantern Deck falls short of PowerPoint
 
-> **Last reviewed:** 2026-10-30 · **Last updated:** 2026-11-09 · **Change:** minor (legacy `.ppt` import landed; its entry lists what it leaves out; previous: trivial (workflow-breaking regression fixed: Ctrl+C/X/V use the system clipboard again; #1414 to re-test on Windows; previous: trivial, run alternate language and reflection transforms survive saves; reused slide contents scale to the destination, picker thumbnails remain a gap; previous: trivial (locked No Fill and no-outline click-through regression coverage added; No Fill hit-testing follows resolved fill instead of the presence of a style (#1621); scores unchanged))) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
+> **Last reviewed:** 2026-10-30 · **Last updated:** 2026-12-19 · **Change:** minor (refreshed ODP, video and GIF export, equations, and unsaved-changes prompts) · **Target:** Microsoft PowerPoint for Mac 16.113 (Microsoft 365)
 
 Every known shortfall, one entry each, ranked by how much it stops someone who presents with
 PowerPoint from switching. This is the work list: pick from the top. Numbers are summarized in
@@ -18,7 +18,7 @@ revision history.
 | # | Gap | Category | Beta | Hours | Doc |
 |---|---|---|:-:|---|---|
 | 1 | PPTX corpus is only decks we author (no PowerPoint reference renders) | File format | B | 20–35 | [file-format-parity.md](file-format-parity.md) |
-| 2 | Data loss and crashes on common paths (#60, #40, #59) | Stability | B | 6–12 | this file |
+| 2 | Startup crashes on some Windows GPUs (#40, #59) | Stability | B | 4–8 | this file |
 | 3 | PPTX round trip drops media playback options (#74) | File format | B | 2–4 | [file-format-parity.md](file-format-parity.md) |
 | 4 | SVG pictures don't render (EMF/WMF do) | File format | B | 4–8 | [file-format-parity.md](file-format-parity.md) |
 | 5 | No localization: English only | Localization | B (infra + 5 languages) | 55–90 | [localization-parity.md](localization-parity.md) |
@@ -35,10 +35,9 @@ revision history.
 
 ## Stability
 
-### Close discards an edited presentation without asking (#60)
-- **Evidence:** issue #60 is open; quitting prompts, `file.close` doesn't. PR #75 was closed without merging.
-- **Impact:** silent data loss on a common path. The worst kind of bug for a presentation app.
-- **Estimate:** 0.5–1 h (a new prompt and its tests, since #75 was not merged). **Beta blocker.**
+Closing a presentation (#60) or quitting the desktop app with unsaved changes offers Save, Don't
+Save, and Cancel. The engine's `file.close` closes directly. The automation command `app.quit`
+quits directly and accepts `save: true` to save first.
 
 ### Startup crashes on some Windows GPUs (#40, #59)
 - **Evidence:** #59 (Intel UHD, access violation in `igvk64.dll` during Vulkan enumeration), #40
@@ -130,10 +129,12 @@ Detail in [file-format-parity.md](file-format-parity.md).
   such. PICT pictures are missing, and embossed text comes in plain.
 - **Estimate:** 10–18 h (transitions and build effects, interactive info, tables, a corpus).
 
-### No OpenDocument `.odp`
-- **Evidence:** PowerPoint opens and saves `.odp`.
-- **Impact:** LibreOffice users and public-sector exchange.
-- **Estimate:** 12–20 h (read and write the common subset).
+### OpenDocument `.odp` round trips can lose content
+- **Evidence:** `crates/odp` opens and writes presentations with text, images, tables, embedded
+  charts, masters and layouts, and basic fills and strokes. Some animation and transition settings
+  and section data use Lantern extensions. Saving as `.odp` requires acknowledging possible losses.
+- **Impact:** Media, equations, connectors, ink, 3-D models, and advanced formatting can be lost.
+  Other apps may omit sections or play some effects differently.
 
 ### PDF export rasterizes slide artwork
 - **Evidence:** `crates/pdf` places each slide as an image under a selectable text layer, links and
@@ -146,13 +147,12 @@ Detail in [file-format-parity.md](file-format-parity.md).
 - **Impact:** handouts and speaker notes are printed in many workplaces.
 - **Estimate:** 5–8 h (print through the PDF path and each OS's print dialog). **Beta blocker.**
 
-### No video export; the animated GIF has no transitions or builds
-- **Evidence:** checklist row "Export video (MP4) / animated GIF" is partial: `file.export` writes
-  an animated GIF with one frame per slide (#171), but there is no MP4/MOV export, and the GIF
-  doesn't animate transitions or build animations.
-- **Impact:** sharing a talk as a video is a common request.
-- **Estimate:** 10–16 h (render the timeline frame by frame, which the GIF can then reuse for
-  transitions and builds; an H.264 encoder is the hard part, Lantern Film has one to copy).
+### Video export is desktop-only, and on-slide builds are omitted
+- **Evidence:** `file.export` writes MP4 or MOV on desktop and animated GIF on desktop and web.
+  Both can use saved slide timings and animate slide transitions. Video can include autoplay audio.
+- **Impact:** Browser users can export a GIF. On-slide build animations are omitted from both
+  formats. Video export is capped at 20 minutes and 3840 pixels per side, with a total pixel budget
+  that can require shorter or smaller exports.
 
 ### Embedded MicroType Express font subsets aren't drawn
 - **Evidence:** `p:embeddedFontLst` is read and written. A raw TrueType/OpenType face, or one inside an Embedded OpenType wrapper, is loaded and used to draw. A MicroType Express subset (`application/x-fontdata` with neither form) is kept and written back, and the text still uses a stand-in.
@@ -283,9 +283,10 @@ and starts at that effect. The pane has an advanced timeline with draggable bars
   cells.
 - **Estimate:** 2–4 h.
 
-### Equations
-- **Evidence:** checklist row missing; PR #55 (OMML editor, +10.5k lines) is open.
-- **Estimate:** 3–6 h to review, land and round-trip.
+### Equation editing
+- **Evidence:** Insert › Equation takes LaTeX input with templates and a preview. Equations are stored
+  as OMML and round-trip through PPTX. The dialog inserts new equations at the caret or in a text
+  box. Editing an existing equation through that dialog is still missing.
 
 ### Smaller missing rows
 Zoom: live thumbnails, the zoom-in animation and the native `p166:sldZm` element (3–5 h;
@@ -305,8 +306,8 @@ Detail in [ui-parity.md](ui-parity.md).
   blocker.**
 - **Format Shape pane thinner than PowerPoint's** (Fill/Line/Effects/Size/Text Box pages, picture
   and texture options, 3-D). 6–10 h. **Beta blocker.**
-- **File tab depth** (#76 landed the Backstage): no online templates, cloud places, printer
-  choice, video/GIF/CD exports or document protection. 4–8 h for the parts that need no cloud.
+- **File tab depth** (#76 landed the Backstage): online templates, cloud places, printer choice,
+  CD export and document protection are still missing. 4–8 h for the parts that need no cloud.
 - **Window chrome** (#71 macOS controls misaligned, #26 GNOME title bar, #41 system light/dark).
   2–4 h.
 - **Icon consistency across Lantern apps** (#73, #56). 2–4 h.
@@ -374,6 +375,8 @@ Detail in [localization-parity.md](localization-parity.md).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-19 | minor | Documented the Close and quit prompts, ODP round-trip losses, desktop video and GIF export limits, and equation insertion and editing. |
+| 2026-11-09 | minor | Legacy `.ppt` import landed. Its entry lists what it leaves out. |
 | 2026-11-02 | trivial | Run alternate-language metadata now survives native and PPTX saves; UI and proofing gaps remain; scores unchanged |
 | 2026-11-02 | trivial | PPTX reflection geometry is retained through native and PPTX resaves; no rendering parity claim |
 | 2026-11-02 | trivial | Reused slide geometry and content scale to the destination; picker thumbnails remain the reuse gap |
