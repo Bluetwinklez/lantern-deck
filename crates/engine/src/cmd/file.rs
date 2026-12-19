@@ -1105,6 +1105,7 @@ mod tests {
 
     use super::{export_snapshot_cancellable, parse_slide_range, read_presentation_file, write_file};
     use crate::Session;
+    use crate::i18n::{Message, tr};
 
     #[test]
     fn broad_and_repeated_slide_ranges_expand_once() {
