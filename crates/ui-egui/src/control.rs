@@ -97,8 +97,10 @@ pub(crate) fn response(r: Result<Value, String>) -> Value {
 }
 
 pub fn all_commands(app: &SlideApp) -> Value {
+    let _language = crate::i18n::LanguageScope::enter(app.language());
     let mut v: Vec<Value> = app.session.commands().into_iter().map(|c| serde_json::to_value(c).unwrap_or_default()).collect();
     for (id, label, sc, params) in crate::UI_COMMANDS {
+        let label = crate::i18n::command_label(id, label);
         v.push(json!({"id": id, "label": label, "shortcut": sc, "params": params, "enabled": true, "ui": true}));
     }
     Value::Array(v)

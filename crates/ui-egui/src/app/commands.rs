@@ -2,7 +2,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use super::updates_ui;
 use super::{SlideApp, UI_COMMANDS, Value, ViewMode, backstage, dialogs, doc_window, json, media, qat, theme};
-use crate::i18n::{Message, tr};
+use crate::i18n::Message;
 use crate::show::MonitorChoice;
 
 fn grid_options_touched(p: &Value) -> bool {
@@ -218,13 +218,13 @@ impl SlideApp {
                     Some(v) => {
                         let index = v.as_u64().and_then(|n| usize::try_from(n).ok());
                         let display = self.show_displays().into_iter().find(|d| Some(d.index) == index);
-                        MonitorChoice::Display(display.ok_or_else(|| tr(Message::InvalidDisplay).to_owned())?.index)
+                        MonitorChoice::Display(display.ok_or_else(|| self.language().translate(Message::InvalidDisplay).to_owned())?.index)
                     }
                 };
             }
             "show.swapDisplays" => {
                 if !self.show.as_mut().is_some_and(crate::show::Show::swap_displays) {
-                    return Err(tr(Message::SwapUnavailable).into());
+                    return Err(self.language().translate(Message::SwapUnavailable).into());
                 }
             }
             "show.end" => {

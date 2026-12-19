@@ -1,5 +1,9 @@
 #[derive(Clone, Copy)]
 pub(crate) enum Message {
+    InterfaceLanguage,
+    LanguageEnglish,
+    LanguageUkrainian,
+    LanguageSystem,
     ShowMonitor,
     Automatic,
     Primary,
@@ -50,6 +54,10 @@ pub(crate) enum Message {
 
 pub(crate) const fn get(message: Message) -> &'static str {
     match message {
+        Message::InterfaceLanguage => "Interface language",
+        Message::LanguageEnglish => "English",
+        Message::LanguageUkrainian => "Українська",
+        Message::LanguageSystem => "System language",
         Message::ShowMonitor => "Slide Show Monitor",
         Message::Automatic => "Automatic",
         Message::Primary => "Primary",

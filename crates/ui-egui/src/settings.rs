@@ -125,13 +125,31 @@ mod tests {
     }
 
     #[test]
+    fn older_ui_settings_and_unknown_languages_follow_the_system() {
+        let d = dir("interface-language");
+        for json in [r#"{"zoom": 1.5}"#, r#"{"zoom": 1.5, "interfaceLanguage": "fr"}"#] {
+            std::fs::write(d.join(UI_FILE), json).unwrap();
+            let ui = load(&d).0.unwrap();
+            assert_eq!(ui.zoom, Some(1.5));
+            assert_eq!(ui.interface_language, crate::LanguagePreference::System);
+        }
+    }
+
+    #[test]
     fn saving_round_trips_and_leaves_no_temporary_file() {
         let d = dir("save");
-        let ui = UiState { zoom: Some(1.5), recent: vec!["/a.pptx".into()], ..Default::default() };
+        let ui = UiState {
+            zoom: Some(1.5),
+            recent: vec!["/a.pptx".into()],
+            interface_language: crate::LanguagePreference::Ukrainian,
+            ..Default::default()
+        };
         let prefs = Prefs { author: "Ann".into(), units: lantern_deck_geom::Unit::Centimeters, ..Default::default() };
         save(&d.join("nested"), &ui, &prefs);
         let (u, p) = load(&d.join("nested"));
-        assert_eq!(u.unwrap().zoom, Some(1.5));
+        let u = u.unwrap();
+        assert_eq!(u.zoom, Some(1.5));
+        assert_eq!(u.interface_language, crate::LanguagePreference::Ukrainian);
         let p = p.unwrap();
         assert_eq!((p.author.as_str(), p.units), ("Ann", lantern_deck_geom::Unit::Centimeters));
         let names: Vec<String> =

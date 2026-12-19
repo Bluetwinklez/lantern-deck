@@ -50,6 +50,7 @@ impl SlideApp {
             session,
             services,
             ui: UiState::default(),
+            system_language: Default::default(),
             textures: textures::Textures::default(),
             idea_thumbs: Default::default(),
             control_rx: None,
@@ -278,6 +279,15 @@ impl SlideApp {
         }
     }
 
+    /// Set the host's preferred locale tags in order, for the System language preference.
+    pub fn set_system_languages(&mut self, tags: impl IntoIterator<Item = impl AsRef<str>>) {
+        self.system_language = crate::i18n::Language::detect(tags);
+    }
+
+    pub(crate) fn language(&self) -> crate::i18n::Language {
+        self.ui.interface_language.resolve(self.system_language)
+    }
+
     /// Lay out the whole window.
     ///
     /// Every return route, including fonts/layout discards, show mode, modal/Backstage and the
@@ -289,7 +299,12 @@ impl SlideApp {
             log::debug!("ignoring SlideApp::ui for render-only viewport {:?}", ctx.viewport_id());
             return;
         }
+        let preference = self.ui.interface_language;
+        let _language = crate::i18n::LanguageScope::enter(self.language());
         self.ui_inner(ui);
+        if self.ui.interface_language != preference {
+            ctx.request_repaint();
+        }
         // The last writer (all panels, dialogs, the custom producer and deferred child windows)
         // has run. Observe the actual custom descriptor for this pass, then reconcile the reset
         // lifetime against the actual committed output. This also runs for discarded passes.

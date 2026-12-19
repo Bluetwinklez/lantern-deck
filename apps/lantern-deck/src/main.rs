@@ -35,6 +35,7 @@ mod nightly_session;
 mod pasteboard;
 mod process_identity;
 mod profile_root;
+mod system_language;
 
 use lantern_deck_engine::Session;
 use lantern_deck_ui_egui::{Services, SlideApp};
@@ -443,6 +444,7 @@ fn main() -> eframe::Result {
                 app.services.show_displays = Some(Box::new(move || show_displays(&window)));
             }
             load_prefs(&mut app);
+            app.set_system_languages(system_language::preferred_languages());
             if !nightly {
                 // Nightly is managed by Lantern: no self-update prompt or stable feed.
                 app.enable_update_checks();

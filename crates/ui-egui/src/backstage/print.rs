@@ -1,6 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::files::{place_row, square_button};
-use super::info::SAVE_TYPES;
+use super::info::save_types;
 use super::{
     Align2, Backstage, Color32, CornerRadius, ExportTask, Icon, PrintScope, Rect, RichText, Sense, SlideApp, Stroke, StrokeKind, Tokens, Ui, Value,
     bullets, dim, heading, icon_button, json, pos2, theme, vec2,
@@ -356,7 +356,7 @@ pub(super) fn export(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                 ExportTask::FileType => {
                     ui.label(RichText::new("Change File Type").font(theme::font(16.0)).color(t.text));
                     ui.add_space(8.0);
-                    for (id, label, detail) in SAVE_TYPES.iter().filter(|s| s.0 != "pdf") {
+                    for (id, label, detail) in save_types().iter().filter(|s| s.0 != "pdf") {
                         let selected = bs.file_type == *id;
                         let (rect, resp) = ui.allocate_exact_size(vec2(520.0, 46.0), Sense::click());
                         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, *label));

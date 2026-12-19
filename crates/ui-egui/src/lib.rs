@@ -70,6 +70,7 @@ pub use clock::{monotonic_secs, now_ms};
 pub use dialogs::credits;
 #[cfg(not(target_arch = "wasm32"))]
 use dialogs::updates_ui;
+pub use i18n::LanguagePreference;
 pub use ime_hooks::install_ime_pass_hooks;
 pub use panels as panes;
 pub use panels::animtimeline;
@@ -132,8 +133,8 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         "{on?: bool} → {on, window} (presenter view, with notes, a clock and the next slide, appears in its own separate window beside the show window when the show starts; window is false in the browser build, which draws it inside the page)",
     ),
     ("show.keepCursor", "Keep Mouse Cursor Visible", None, "{on?: bool}"),
-    ("show.monitor", i18n::tr(i18n::Message::ShowMonitor), None, "{target?: automatic|primary|display index}"),
-    ("show.swapDisplays", i18n::tr(i18n::Message::SwapDisplays), None, "{}"),
+    ("show.monitor", i18n::english(i18n::Message::ShowMonitor), None, "{target?: automatic|primary|display index}"),
+    ("show.swapDisplays", i18n::english(i18n::Message::SwapDisplays), None, "{}"),
     ("show.end", "End Show", None, "{}"),
     ("animation.preview", "Preview Animations", None, "{on?: bool, from?: effect index}"),
     ("app.home", "Home", None, "{on?}"),
@@ -233,6 +234,7 @@ pub struct SlideApp {
     pub session: Session,
     pub services: Services,
     pub ui: UiState,
+    system_language: i18n::Language,
     pub textures: textures::Textures,
     pub(crate) idea_thumbs: panels::IdeaThumbs,
     pub control_rx: Option<Receiver<ControlRequest>>,

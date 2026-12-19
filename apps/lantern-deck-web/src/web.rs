@@ -2,8 +2,8 @@
 //! The browser shell: web `Services`, drag-and-drop, and the eframe web runner.
 
 use lantern_deck_engine::Session;
-use lantern_deck_ui_egui::{Inbox, InboxEvent, InboxFile, Services, SlideApp};
-use wasm_bindgen::JsCast as _;
+use lantern_deck_ui_egui::{Inbox, InboxEvent, InboxFile, LanguagePreference, Services, SlideApp};
+use wasm_bindgen::{JsCast as _, JsValue};
 
 const PRESENTATION_EXTS: &[&str] = &["lantern-deck", "pptx", "potx", "ppsx", "ppt", "pot", "pps", "txt", "md"];
 const PICTURE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg"];
@@ -11,6 +11,7 @@ const AUDIO_EXTS: &[&str] = &["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus",
 const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mov", "webm"];
 const CANVAS_ID: &str = "lantern_deck_canvas";
 const LOADING_ID: &str = "lantern_deck_loading";
+const LANGUAGE_KEY: &str = "lantern-deck.interface-language";
 
 /// Start the browser shell: install logging, locate the canvas, launch the eframe runner,
 /// build the sample or blank deck, and replace the loading element when launch finishes.
@@ -63,6 +64,8 @@ pub fn start() {
                         bridge.connect(&mut services, cc.egui_ctx.clone());
                     }
                     let mut app = SlideApp::new(Session::new(), services);
+                    app.set_system_languages(browser_languages());
+                    app.ui.interface_language = load_language().unwrap_or_default();
                     // In host mode the parent sends the presentation to edit; no sample meanwhile.
                     if app_bridge.is_some() {
                         if let Err(e) = app.start_for_host() {
@@ -106,6 +109,40 @@ pub fn start() {
 
 fn query() -> String {
     web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default()
+}
+
+fn property(object: &JsValue, name: &str) -> Option<JsValue> {
+    js_sys::Reflect::get(object, &JsValue::from_str(name)).ok()
+}
+
+fn browser_languages() -> Vec<String> {
+    let Some(window) = web_sys::window() else { return Vec::new() };
+    let Some(navigator) = property(window.as_ref(), "navigator") else { return Vec::new() };
+    let mut tags: Vec<_> = property(&navigator, "languages")
+        .and_then(|value| value.dyn_into::<js_sys::Array>().ok())
+        .into_iter()
+        .flat_map(|languages| languages.to_vec())
+        .filter_map(|value| value.as_string())
+        .collect();
+    tags.extend(property(&navigator, "language").and_then(|value| value.as_string()));
+    tags
+}
+
+fn load_language() -> Option<LanguagePreference> {
+    let window = web_sys::window()?;
+    let storage = property(window.as_ref(), "localStorage")?;
+    let get = property(&storage, "getItem")?.dyn_into::<js_sys::Function>().ok()?;
+    let saved = get.call1(&storage, &JsValue::from_str(LANGUAGE_KEY)).ok()?.as_string()?;
+    serde_json::from_str(&saved).ok()
+}
+
+fn save_language(language: LanguagePreference) -> Option<()> {
+    let window = web_sys::window()?;
+    let storage = property(window.as_ref(), "localStorage")?;
+    let set = property(&storage, "setItem")?.dyn_into::<js_sys::Function>().ok()?;
+    let value = serde_json::to_string(&language).ok()?;
+    set.call2(&storage, &JsValue::from_str(LANGUAGE_KEY), &JsValue::from_str(&value)).ok()?;
+    Some(())
 }
 
 fn query_param(key: &str) -> Option<String> {
@@ -175,7 +212,11 @@ impl eframe::App for WebShell {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let before = self.app.ui.interface_language;
         self.app.ui(ui);
+        if self.app.ui.interface_language != before {
+            let _ = save_language(self.app.ui.interface_language);
+        }
     }
 }
 

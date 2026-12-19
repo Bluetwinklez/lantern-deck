@@ -1,13 +1,13 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::files::task;
 use super::{Backstage, Icon, Outcome, Page, RichText, Sense, SlideApp, Tokens, Ui, Value, dim, heading, json, theme, vec2};
-use crate::i18n::{Message, tr};
+use crate::i18n::{Message, english, tr};
 
 /// Save As and Change File Type: (id for [`SlideApp::export_as`], label, detail).
 pub const SAVE_TYPES: [(&str, &str, &str); 10] = [
     ("pptx", "Open XML Presentation (*.pptx)", "Opens in other apps that support PPTX"),
     ("ldeck", "Lantern Deck Presentation (*.ldeck)", "Lantern Deck's own format: everything is kept"),
-    ("odp", tr(Message::ExportOdp), tr(Message::OdpSaveDetail)),
+    ("odp", english(Message::ExportOdp), english(Message::OdpSaveDetail)),
     ("pdf", "PDF (*.pdf)", "A fixed copy that keeps its layout on any device"),
     ("outline", "Outline (*.txt)", "The slide titles and bullet text as plain text"),
     ("rtf", "Outline/RTF (*.rtf)", "The slide titles and bullet text for word processors"),
@@ -16,6 +16,13 @@ pub const SAVE_TYPES: [(&str, &str, &str); 10] = [
     ("pngAll", "PNG Pictures, all slides (*.png)", "Every slide as its own picture"),
     ("jpegAll", "JPEG Pictures, all slides (*.jpg)", "Every slide as its own compressed picture"),
 ];
+
+pub(super) fn save_types() -> [(&'static str, &'static str, &'static str); 10] {
+    SAVE_TYPES.map(|(id, label, detail)| match id {
+        "odp" => (id, tr(Message::ExportOdp), tr(Message::OdpSaveDetail)),
+        _ => (id, label, detail),
+    })
+}
 
 /// Info page properties: (`file.properties` key, label, hint).
 pub(super) const PROPERTIES: [(&str, &str, &str); 7] = [
@@ -157,7 +164,8 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: 
     ui.label(RichText::new(&title).font(theme::font(15.0)).color(t.text));
     dim(ui, path.as_deref().unwrap_or("Not saved yet"));
     ui.add_space(14.0);
-    let current = SAVE_TYPES.iter().find(|s| s.0 == bs.file_type).map_or(SAVE_TYPES[0].1, |s| s.1);
+    let types = save_types();
+    let current = types.iter().find(|s| s.0 == bs.file_type).map_or(types[0].1, |s| s.1);
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("backstage_save_type")
             .width(340.0)
@@ -165,7 +173,7 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: 
             .height(f32::INFINITY)
             .selected_text(current)
             .show_ui(ui, |ui| {
-                for (id, label, _) in SAVE_TYPES {
+                for (id, label, _) in types {
                     if ui.selectable_label(bs.file_type == id, label).clicked() {
                         bs.file_type = id;
                     }
@@ -204,7 +212,7 @@ pub(super) fn save_as(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage, out: 
         }
     });
     ui.add_space(8.0);
-    if let Some((_, _, detail)) = SAVE_TYPES.iter().find(|s| s.0 == bs.file_type) {
+    if let Some((_, _, detail)) = types.iter().find(|s| s.0 == bs.file_type) {
         dim(ui, detail);
     }
 }
