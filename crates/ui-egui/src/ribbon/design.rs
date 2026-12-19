@@ -64,6 +64,7 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
             for cs in lantern_deck_model::theme::builtin_color_schemes() {
                 ui.horizontal(|ui| {
                     let (rect, resp) = ui.allocate_exact_size(vec2(220.0, 20.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), &cs.name));
                     let p = ui.painter();
                     for (k, c) in cs.colors.iter().take(10).skip(2).enumerate() {
                         p.rect_filled(
@@ -128,7 +129,9 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                     };
                     let (rect, resp) = ui.allocate_exact_size(vec2(48.0, 28.0), Sense::click());
                     ui.painter().rect(rect, CornerRadius::same(2), shade, Stroke::new(1.0, Tokens::get(ui.ctx()).border), egui::StrokeKind::Inside);
-                    if resp.on_hover_text(tr_format(Message::Style, &[&i])).clicked() {
+                    let label = tr_format(Message::Style, &[&i]);
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), &label));
+                    if resp.on_hover_text(label).clicked() {
                         run(app, "design.background", json!({"style": i, "all": true}));
                         ui.close();
                     }

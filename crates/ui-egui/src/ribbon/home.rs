@@ -59,6 +59,11 @@ pub(super) fn layout_menu(app: &mut SlideApp, ui: &mut Ui, cmd: &str) {
         for (k, layout) in master.layouts.iter().enumerate() {
             let resp = ui.vertical(|ui| {
                 let (rect, resp) = ui.allocate_exact_size(vec2(96.0, 54.0), Sense::click());
+                resp.widget_info(|| {
+                    let name = layout.name.trim();
+                    let label = if name.is_empty() { tr_format(Message::LayoutNumber, &[&(k + 1)]) } else { name.to_owned() };
+                    egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), label)
+                });
                 if ui.clip_rect().intersects(rect) {
                     let li = master.layouts[..k].iter().position(|l| l.id == layout.id).unwrap_or(k);
                     let tex = app.textures.layout_thumb(ui.ctx(), &doc, revision, 0, Some(li), (192, 108));

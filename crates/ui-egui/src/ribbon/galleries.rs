@@ -142,6 +142,7 @@ pub fn shapes_gallery(ui: &mut Ui) -> Option<&'static str> {
                         ui.painter().rect_filled(r, CornerRadius::same(3), t.hover);
                     }
                     paint_preset(ui.painter(), r.shrink(4.0), p.name, Color32::TRANSPARENT, t.text);
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), p.label));
                     if resp.on_hover_text(p.label).clicked() {
                         out = Some(p.name);
                     }
@@ -153,6 +154,7 @@ pub fn shapes_gallery(ui: &mut Ui) -> Option<&'static str> {
                             ui.painter().rect_filled(r, CornerRadius::same(3), t.hover);
                         }
                         paint_freeform_icon(ui.painter(), r.shrink(5.0), name, t.text);
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), label));
                         if resp.on_hover_text(label).clicked() {
                             out = Some(name);
                         }
@@ -356,6 +358,8 @@ pub(super) fn quick_styles(app: &mut SlideApp, ui: &mut Ui) {
             for (k, slot) in slots.iter().enumerate() {
                 let c = theme::to_color32(sc.get(*slot));
                 let (rect, resp) = ui.allocate_exact_size(vec2(40.0, 26.0), Sense::click());
+                let index = row * slots.len() + k;
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), tr_format(Message::Style, &[&(index + 1)])));
                 let p = ui.painter();
                 let (fill, stroke, text) = match row {
                     0 => (Color32::WHITE, c, Color32::BLACK),
@@ -369,7 +373,7 @@ pub(super) fn quick_styles(app: &mut SlideApp, ui: &mut Ui) {
                     p.rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.5, Tokens::get(ui.ctx()).accent), egui::StrokeKind::Inside);
                 }
                 if resp.clicked() {
-                    run(app, "shape.quickStyle", json!({"index": row * 7 + k}));
+                    run(app, "shape.quickStyle", json!({"index": index}));
                     ui.close();
                 }
             }

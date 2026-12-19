@@ -453,6 +453,9 @@ mod tests {
 
 #[cfg(test)]
 mod effects_tests;
+
+#[cfg(test)]
+mod gallery_accessibility_tests;
 pub mod qat;
 
 #[cfg(test)]

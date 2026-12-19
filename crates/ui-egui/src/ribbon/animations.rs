@@ -61,6 +61,7 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
             run(app, "animation.set", json!({"effect": a.0, "class": a.2.xml()}));
         }
         let more = widgets::drop_button(ui, "", vec2(14.0, 52.0), has_sel);
+        more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has_sel, tr(Message::MoreAnimations)));
         egui::Popup::menu(&more).width(420.0).show(|ui| {
             for (cls, label) in
                 [(AnimClass::Entrance, tr(Message::Entrance)), (AnimClass::Emphasis, tr(Message::Emphasis)), (AnimClass::Exit, tr(Message::Exit)), (AnimClass::Path, tr(Message::MotionPaths))]
@@ -69,6 +70,7 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
                 ui.horizontal_wrapped(|ui| {
                     for a in lantern_deck_model::anim::ANIMATIONS.iter().filter(|a| a.2 == cls) {
                         let (r, resp) = ui.allocate_exact_size(vec2(56.0, 54.0), Sense::click());
+                        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), a.1));
                         if resp.hovered() {
                             ui.painter().rect_filled(r, CornerRadius::same(4), Tokens::get(ui.ctx()).hover);
                         }

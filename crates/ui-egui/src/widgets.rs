@@ -498,7 +498,7 @@ pub fn gallery(
     tile: Vec2,
     selected: Option<usize>,
     mut paint_tile: impl FnMut(&egui::Painter, Rect, usize),
-    mut tip: impl FnMut(usize) -> String,
+    mut label: impl FnMut(usize) -> String,
 ) -> Option<usize> {
     let t = Tokens::get(ui.ctx());
     let mut clicked = None;
@@ -513,7 +513,9 @@ pub fn gallery(
         if sel {
             painter.rect_stroke(rect.expand(1.0), CornerRadius::same(4), Stroke::new(1.5, t.accent), egui::StrokeKind::Inside);
         }
-        if resp.on_hover_text(tip(i)).clicked() {
+        let label = label(i);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, resp.enabled(), &label));
+        if resp.on_hover_text(label).clicked() {
             clicked = Some(i);
         }
     }
