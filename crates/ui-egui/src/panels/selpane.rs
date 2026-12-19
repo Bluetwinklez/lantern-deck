@@ -209,6 +209,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             let edit_id = ui.scope_id().with(("rename", row.id));
             let out =
                 ui.put(name_rect, egui::TextEdit::singleline(&mut buf).id(edit_id).hint_text(tr(Message::Name)).font(theme::font(12.5)).margin(vec2(2.0, 1.0)));
+            ui.ctx().accesskit_node_builder(out.id, |node| node.set_label(tr(Message::Name)));
             if !app.selpane.rename_started {
                 out.request_focus();
                 if let Some(mut s) = egui::TextEdit::load_state(ui.ctx(), edit_id) {

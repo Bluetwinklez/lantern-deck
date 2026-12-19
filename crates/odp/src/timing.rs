@@ -129,24 +129,27 @@ pub(crate) fn write_animations(slide: SlideId, animations: &[Animation], targets
         return;
     }
     out.push_str("<anim:par presentation:node-type=\"timing-root\"><anim:seq presentation:node-type=\"main-sequence\">");
-    let mut previous_was_triggered = false;
+    let mut previous_trigger = None;
     let mut previous_main = None;
     for (index, a) in animations.enumerate() {
         let trigger = a.trigger.filter(|id| targets.contains(id));
-        // A group's shape-click trigger applies to all its children. Resume the main
-        // sequence in a separate group after a shape-triggered effect.
-        let new_group = index == 0 || a.start == AnimStart::OnClick || trigger.is_some() || previous_was_triggered;
+        // A group's shape-click trigger applies to all its children. A change of
+        // trigger starts a new group, including when returning to the main sequence.
+        let new_group = index == 0 || a.start == AnimStart::OnClick || trigger != previous_trigger;
         let event = if a.start == AnimStart::WithPrevious { "begin" } else { "end" };
         if new_group {
             if index > 0 {
                 out.push_str("</anim:par>");
             }
-            if let Some(trigger) = trigger {
-                let _ = write!(out, "<anim:par smil:begin=\"Shape{}.click\">", trigger.0);
-            } else if a.start != AnimStart::OnClick && let Some(previous) = previous_main {
-                let _ = write!(out, "<anim:par smil:begin=\"Effect{}_{previous}.{event}\">", slide.0);
-            } else {
-                out.push_str("<anim:par smil:begin=\"next\">");
+            match (trigger, a.start, previous_main) {
+                (Some(trigger), _, _) => {
+                    let _ = write!(out, "<anim:par smil:begin=\"Shape{}.click\">", trigger.0);
+                }
+                (None, AnimStart::OnClick, _) => out.push_str("<anim:par smil:begin=\"next\">"),
+                (None, _, Some(previous)) => {
+                    let _ = write!(out, "<anim:par smil:begin=\"Effect{}_{previous}.{event}\">", slide.0);
+                }
+                (None, _, None) => out.push_str("<anim:par smil:begin=\"0ms\">"),
             }
         }
         let node = match a.start {
@@ -166,7 +169,7 @@ pub(crate) fn write_animations(slide: SlideId, animations: &[Animation], targets
         if !new_group {
             let _ = write!(out, " smil:begin=\"Effect{}_{}.{event}\"", slide.0, index - 1);
         }
-        previous_was_triggered = trigger.is_some();
+        previous_trigger = trigger;
         if trigger.is_none() {
             previous_main = Some(index);
         }
@@ -264,4 +267,37 @@ pub(crate) fn read_animations(page: &XmlElem, ids: &HashMap<&str, ShapeId>) -> V
             ..Default::default()
         })
     }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shape_click_group_keeps_its_follow_up_and_main_starts_automatically() -> Result<(), crate::OdpError> {
+        let shape = ShapeId(1);
+        let trigger = ShapeId(2);
+        let animations = [
+            Animation { shape, trigger: Some(trigger), ..Default::default() },
+            Animation { shape, trigger: Some(trigger), start: AnimStart::AfterPrevious, ..Default::default() },
+            Animation { shape, start: AnimStart::WithPrevious, ..Default::default() },
+        ];
+        let mut xml = String::from("<draw:page>");
+        write_animations(SlideId(3), &animations, &HashSet::from([shape, trigger]), &mut xml);
+        xml.push_str("</draw:page>");
+        let page = crate::xml::parse_xml(xml.as_bytes())?;
+        let sequence = page.child("anim:par").and_then(|root| root.child("anim:seq"))
+            .ok_or_else(|| crate::OdpError::Invalid("missing timing sequence".into()))?;
+        let groups: Vec<_> = sequence.elems().collect();
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].attr("smil:begin"), Some("Shape2.click"));
+        assert_eq!(groups[0].elems().nth(1).and_then(|el| el.attr("smil:begin")), Some("Effect3_0.end"));
+        assert_eq!(groups[1].attr("smil:begin"), Some("0ms"));
+        let reopened = read_animations(&page, &HashMap::from([("Shape1", shape), ("Shape2", trigger)]));
+        assert_eq!(
+            reopened.iter().map(|a| (a.trigger, a.start)).collect::<Vec<_>>(),
+            [(Some(trigger), AnimStart::OnClick), (Some(trigger), AnimStart::AfterPrevious), (None, AnimStart::WithPrevious)]
+        );
+        Ok(())
+    }
 }

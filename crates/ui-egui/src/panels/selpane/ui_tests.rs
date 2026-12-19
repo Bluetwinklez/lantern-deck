@@ -202,6 +202,7 @@ fn bring_forward_and_send_backward_buttons() {
 #[test]
 fn double_click_renames_in_place() {
     let (mut h, _) = harness();
+    let id = shape(&h, "B").id;
     let b = row(&h, "B").center();
     h.hover_at(b);
     h.run_steps(1);
@@ -213,12 +214,13 @@ fn double_click_renames_in_place() {
     }
     h.run_steps(2);
     assert!(h.state().selpane.renaming.is_some(), "double-click starts renaming");
+    assert!(h.get_by_role_and_label(Role::TextInput, "Name").is_focused());
     // The whole name is selected: typing replaces it.
     h.event(egui::Event::Text("Bravo".into()));
     h.run_steps(1);
     h.key_press(egui::Key::Enter);
     h.run_steps(3);
-    assert_eq!(shape(&h, "Bravo").id, shape(&h, "Bravo").id);
+    assert_eq!(shape(&h, "Bravo").id, id);
     assert!(h.state().selpane.renaming.is_none());
     // Escape cancels.
     h.get_by_role_and_label(Role::Button, "Bravo").click();
@@ -230,8 +232,10 @@ fn double_click_renames_in_place() {
     h.run_steps(1);
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
+    assert!(h.state().selpane.renaming.is_none());
     assert!(h.query_by_role_and_label(Role::Button, "Bravo").is_some());
-    assert!(h.query_by_role_and_label(Role::Button, "Nope").is_none());
+    assert!(h.query_by_label("Nope").is_none());
+    assert_eq!(shape(&h, "Bravo").id, id);
 }
 
 #[test]
