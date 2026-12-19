@@ -808,12 +808,12 @@ fn print_previews_pages_and_prints_a_pdf() {
         })
         .expect("Print emits an egui OpenUrl command");
     assert!(url.contains("lantern-deck-print-"), "print preview uses its private directory: {url}");
-    let path = url.strip_prefix("file://").expect("print preview URL is a file URL");
-    #[cfg(windows)]
-    let path = path.strip_prefix('/').unwrap_or(path);
-    let printed = std::path::Path::new(path);
+    let preview_dir = url.rsplit('/').nth(1).unwrap();
+    assert!(preview_dir.starts_with("lantern-deck-print-"));
+    let printed = std::env::temp_dir().join(preview_dir).read_dir().unwrap().next().unwrap().unwrap().path();
+    assert_eq!(crate::app::files::file_url(&printed).as_deref(), Some(url));
     assert!(printed.is_file(), "the PDF at the emitted URL was written: {url}");
-    assert!(std::fs::read(printed).unwrap().starts_with(b"%PDF"));
+    assert!(std::fs::read(&printed).unwrap().starts_with(b"%PDF"));
     let _ = std::fs::remove_dir_all(printed.parent().unwrap());
     let _ = std::fs::remove_dir_all(&dir);
 }

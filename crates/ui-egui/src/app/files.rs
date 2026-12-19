@@ -1,9 +1,56 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
+use std::fmt::Write as _;
+use std::path::{Component, Path, Prefix};
+
 use crate::i18n::{Message, tr, tr_format};
 use super::{
     FilePlace, FilePurpose, FileTarget, InboxEvent, LocatedPlace, PendingFile, RECENT_MAX, SlideApp, Target, UiRequest, Value, ViewMode, dialogs,
     json, media,
 };
+
+/// Make a file URL while preserving the path's separators, drive or UNC authority.
+pub(crate) fn file_url(path: &Path) -> Option<String> {
+    let path = std::path::absolute(path).ok()?;
+    // Browsers normalize ".." lexically, which can change the target past a symlink.
+    let path = if path.components().any(|part| part == Component::ParentDir) { path.canonicalize().ok()? } else { path };
+    let mut url = String::from("file://");
+    for part in path.components() {
+        match part {
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => {
+                    url.push('/');
+                    url.push(char::from(drive));
+                    url.push(':');
+                }
+                Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+                    encode_url_segment(&mut url, server.as_encoded_bytes());
+                    url.push('/');
+                    encode_url_segment(&mut url, share.as_encoded_bytes());
+                }
+                _ => return None,
+            },
+            Component::RootDir => url.push('/'),
+            Component::Normal(segment) => {
+                if !url.ends_with('/') {
+                    url.push('/');
+                }
+                encode_url_segment(&mut url, segment.as_encoded_bytes());
+            }
+            Component::CurDir | Component::ParentDir => return None,
+        }
+    }
+    Some(url)
+}
+
+fn encode_url_segment(url: &mut String, bytes: &[u8]) {
+    for &byte in bytes {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            url.push(char::from(byte));
+        } else {
+            let _ = write!(url, "%{byte:02X}");
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct PrintPreviews(Vec<std::path::PathBuf>);
@@ -315,24 +362,38 @@ impl SlideApp {
                 return false;
             }
         };
-        let path = preview_path.to_string_lossy().to_string();
         if let Some(o) = params.as_object_mut() {
-            o.insert("path".into(), json!(path));
+            o.insert("path".into(), json!(preview_path.to_string_lossy()));
             o.insert("format".into(), json!("pdf"));
         }
         if self.background_enabled() {
             return self.begin_file_write("file.export", params, super::background::AfterSave::Stay, Some(preview_path)).is_ok();
         }
         match self.run("file.export", params) {
-            Ok(_) => {
-                self.open_url(&format!("file:///{}", path.replace('\\', "/").trim_start_matches('/')));
-                self.set_status(tr(Message::OpenedThePresentationAsAPDFToPrint));
-                true
-            }
+            Ok(_) => self.open_print_preview(&preview_path),
             Err(_) => {
                 self.print_previews.discard(&preview_path);
                 false
             }
+        }
+    }
+
+    pub(crate) fn open_file_path(&mut self, path: &Path) -> bool {
+        let Some(url) = file_url(path) else {
+            log::warn!("Could not convert a local path to a file URL");
+            return false;
+        };
+        self.open_url(&url);
+        true
+    }
+
+    pub(super) fn open_print_preview(&mut self, path: &Path) -> bool {
+        if self.open_file_path(path) {
+            self.set_status(tr(Message::OpenedThePresentationAsAPDFToPrint));
+            true
+        } else {
+            self.print_previews.discard(path);
+            false
         }
     }
 
@@ -1117,8 +1178,25 @@ pub(crate) fn web_image_files(
 
 #[cfg(test)]
 mod print_preview_tests {
-    use super::PrintPreviews;
+    use super::{PrintPreviews, file_url};
+    use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn file_url_encodes_hash_and_percent() {
+        #[cfg(windows)]
+        let (path, expected) = (r"C:\Decks\Plan #50%.pdf", "file:///C:/Decks/Plan%20%2350%25.pdf");
+        #[cfg(not(windows))]
+        let (path, expected) = ("/Decks/Plan #50%.pdf", "file:///Decks/Plan%20%2350%25.pdf");
+        assert_eq!(file_url(Path::new(path)).as_deref(), Some(expected));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn file_url_preserves_unc_authority() {
+        let path = Path::new(r"\\server\Deck Share\Plan #50%.pdf");
+        assert_eq!(file_url(path).as_deref(), Some("file://server/Deck%20Share/Plan%20%2350%25.pdf"));
+    }
 
     #[test]
     fn same_title_gets_distinct_private_paths_and_drop_cleans_them() {

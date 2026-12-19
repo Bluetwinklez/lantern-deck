@@ -4,7 +4,7 @@
 #
 # Usage: packaging/web/package.sh [--skip-build]
 #
-# Needs: trunk (brew install trunk / cargo install trunk --locked) and the wasm32-unknown-unknown
+# Needs: Python 3, trunk (brew install trunk / cargo install trunk --locked) and the wasm32-unknown-unknown
 # target. The zip holds a self-contained static site in lantern-deck-web-<version>/ that works
 # from any URL path and inside an <iframe>. Hosting notes: packaging/web/README.md.
 set -euo pipefail
@@ -30,8 +30,9 @@ WORK="$CARGO_TARGET_DIR/web-package"
 rm -rf "$WORK"
 mkdir -p "$WORK/$NAME"
 cp -R "$SITE/." "$WORK/$NAME/"
-# Sample server configs (MIME type, caching, compression); harmless where unused.
+# Sample server configs with the CSP hashes for this build's inline scripts.
 cp "$HERE/_headers" "$HERE/.htaccess" "$WORK/$NAME/"
+python3 "$HERE/inline-script-hashes.py" "$WORK/$NAME"
 cp "$HERE/README.md" "$WORK/$NAME/HOSTING.md"
 copy_docs "$WORK/$NAME"
 rm -f "$DIST/$NAME.zip"

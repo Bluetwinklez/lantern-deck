@@ -29,6 +29,11 @@ hash, so they can be cached forever. Only `index.html` needs revalidation.
   the server send `Content-Encoding: br`.
 - **Caching:** `Cache-Control: public, max-age=31536000, immutable` on the hashed `.wasm` and
   `.js` files, and `no-cache` on `index.html`.
+- **Security headers:** Serve the policy from the packaged `_headers` or `.htaccess`. Packaging
+  fills in the CSP hashes for Trunk's inline loader. The policy allows same-origin assets and
+  requests, WebAssembly compilation, inline styles and local media URLs. Serve it with
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
+  `X-Frame-Options: SAMEORIGIN`. Apache needs `mod_headers` enabled for these headers.
 - **HTTPS:** WebGPU (and the clipboard) only work in a secure context, which means `https://`
   or `http://localhost`. Over plain HTTP elsewhere, the app falls back to WebGL2.
 - **No special isolation headers:** Lantern Deck doesn't use `SharedArrayBuffer`, so it doesn't
@@ -64,15 +69,15 @@ Local test: `python3 -m http.server 8765` inside the folder, then open http://lo
 
 - The app fills the iframe and follows its size, so size the iframe and not the app.
 - Keyboard shortcuts go to the iframe after the user clicks into it, as with any embedded app.
-- **Cross-origin embeds** work. The web build keeps no preferences between visits; it starts
-  with the sample deck (or `?blank`) every time. Opening and saving through the page
+- **Cross-origin embeds** require adding the embedding origin to CSP `frame-ancestors` and
+  removing `X-Frame-Options: SAMEORIGIN`. The web build keeps no preferences between visits; it
+  starts with the sample deck (or `?blank`) every time. Opening and saving through the page
   (`?host=parent`, below) needs the same origin.
 - **Sandboxed iframes** need at least
   `sandbox="allow-scripts allow-same-origin allow-downloads allow-popups"`. Without `allow-downloads`, Save and Export (browser
   downloads) are blocked. With `?host=parent`, `allow-scripts allow-same-origin` is enough for
   opening and saving (without `allow-same-origin` the frame's origin is `null` and there is no
   bridge), and `allow-downloads` isn't needed.
-- Don't send `X-Frame-Options: DENY` or a `frame-ancestors` CSP that excludes the embedding page.
 
 ## Opening and saving through the page (`?host=parent`)
 

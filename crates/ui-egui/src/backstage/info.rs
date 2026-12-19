@@ -68,10 +68,11 @@ pub(super) fn info(app: &mut SlideApp, ui: &mut Ui, bs: &mut Backstage) {
                 app.set_status(tr(Message::CopiedThePath));
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(dir) = std::path::Path::new(p).parent().and_then(std::path::Path::to_str)
+            if let Some(dir) = std::path::Path::new(p).parent()
                 && ui.button(tr(Message::OpenFileLocation)).clicked()
             {
-                app.open_url(&format!("file:///{}", dir.replace('\\', "/").trim_start_matches('/')));
+                let dir = if dir.as_os_str().is_empty() { std::path::Path::new(".") } else { dir };
+                app.open_file_path(dir);
             }
         });
     }

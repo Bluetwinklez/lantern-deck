@@ -403,9 +403,8 @@ impl SlideApp {
                 return;
             }
             file::finish_snapshot_export(&mut self.session, job.params);
-            if job.preview.is_some() {
-                self.open_url(&format!("file:///{}", job.path.replace('\\', "/").trim_start_matches('/')));
-                self.set_status(tr(Message::OpenedThePresentationAsAPDFToPrint));
+            if let Some(preview) = job.preview {
+                self.open_print_preview(&preview);
             } else {
                 self.set_status(tr_format(Message::Exported, &[&path]));
             }
