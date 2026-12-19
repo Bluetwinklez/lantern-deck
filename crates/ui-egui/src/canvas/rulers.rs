@@ -1,5 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Align2, Color32, CornerRadius, Point, Pos2, Rect, Sense, SlideApp, Stroke, Tokens, Ui, Xf, json, pos2, theme, vec2};
+use crate::i18n::{Message, tr, tr_format};
 
 /// The ruler's numbered step in points and the ticks per step: quarter inches, or half
 /// centimetres. Any other unit (only a hand-edited `prefs.json` gives one) keeps inches, since a
@@ -90,7 +91,7 @@ pub(super) fn ruler_markers(app: &mut SlideApp, ui: &mut Ui, p: &egui::Painter, 
     p.rect_stroke(area, CornerRadius::ZERO, Stroke::new(1.0, t.text_faint.gamma_multiply(0.5)), egui::StrokeKind::Inside);
 
     let resp = ui.interact(top, ui.scope_id().with("ruler_markers"), Sense::click_and_drag());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, "Text ruler"));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, tr(Message::TextRuler)));
     let id = ui.scope_id().with("ruler_drag");
     let mut drag: Option<RulerDrag> = ui.data(|d| d.get_temp::<RulerDrag>(id));
     let pointer = resp.interact_pointer_pos().or(resp.hover_pos());
@@ -161,14 +162,15 @@ pub(super) fn ruler_markers(app: &mut SlideApp, ui: &mut Ui, p: &egui::Painter, 
     let mut kind: usize = ui.data(|d| d.get_temp(kind_id)).unwrap_or(0);
     let corner = Rect::from_min_size(avail.min, vec2(16.0, 16.0));
     let cr = ui.interact(corner, ui.scope_id().with("ruler_tab_selector"), Sense::click());
-    const KINDS: [(&str, &str); 4] = [("l", "Left Tab"), ("ctr", "Center Tab"), ("r", "Right Tab"), ("dec", "Decimal Tab")];
+    const KINDS: [(&str, Message); 4] = [("l", Message::LeftTab), ("ctr", Message::CenterTab), ("r", Message::RightTab), ("dec", Message::DecimalTab)];
     if cr.clicked() {
         kind = (kind + 1) % KINDS.len();
         ui.data_mut(|d| d.insert_temp(kind_id, kind));
     }
-    let (kind_align, kind_label) = KINDS[kind % KINDS.len()];
+    let (kind_align, kind_message) = KINDS[kind % KINDS.len()];
+    let kind_label = tr(kind_message);
     cr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, kind_label));
-    let cr = cr.on_hover_text(format!("{kind_label} (click to change)"));
+    let cr = cr.on_hover_text(tr_format(Message::ClickToChangeTabStop, &[&kind_label]));
     p.rect_stroke(
         corner.shrink(2.0),
         CornerRadius::same(2),

@@ -11,6 +11,7 @@ use lantern_deck_model::SlideId;
 use egui::{Align2, Color32, CornerRadius, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use serde_json::json;
 
+use crate::i18n::{Message, tr, tr_format};
 use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
@@ -183,25 +184,25 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
                 t.text_dim,
             );
             resp.context_menu(|ui| {
-                if ui.button("Rename Section…").clicked() {
+                if ui.button(tr(Message::RenameSectionMenu)).clicked() {
                     let mut d = crate::dialogs::Dialog::new("renameSection");
                     d.params = json!({"index": si, "name": sec.name});
                     app.dialog = Some(d);
                     ui.close();
                 }
-                if ui.button("Remove Section").clicked() {
+                if ui.button(tr(Message::RemoveSection)).clicked() {
                     let _ = app.run("section.remove", json!({"index": si}));
                     ui.close();
                 }
-                if ui.button("Remove Section & Slides").clicked() {
+                if ui.button(tr(Message::RemoveSectionSlides)).clicked() {
                     let _ = app.run("section.remove", json!({"index": si, "slides": true}));
                     ui.close();
                 }
-                if ui.button("Move Section Up").clicked() {
+                if ui.button(tr(Message::MoveSectionUp)).clicked() {
                     let _ = app.run("section.move", json!({"index": si, "to": si.saturating_sub(1)}));
                     ui.close();
                 }
-                if ui.button("Move Section Down").clicked() {
+                if ui.button(tr(Message::MoveSectionDown)).clicked() {
                     let _ = app.run("section.move", json!({"index": si, "to": si + 1}));
                     ui.close();
                 }
@@ -209,7 +210,7 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
         }
         let (row, _) = ui.allocate_exact_size(vec2(width, row_height), Sense::hover());
         let resp = ui.interact(row, egui::Id::unique(("thumbnail-slide", i)), Sense::click_and_drag());
-        let label = format!("Slide {}", i + 1);
+        let label = tr_format(Message::SlideNumberLabel, &[&(i + 1)]);
         resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
         let img = crate::textures::device_pixel_rect(Rect::from_min_size(pos2(row.min.x + 30.0, row.min.y + 6.0), vec2(tw, th)), ppp);
         rects.push((i, row));
@@ -319,7 +320,7 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
     // Click on empty space below: new slide prompt.
     let (r, resp) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click());
     if resp.hovered() {
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, "+ New Slide", theme::font(12.0), t.text_faint);
+        ui.painter().text(r.center(), Align2::CENTER_CENTER, tr(Message::NewSlideWithIcon), theme::font(12.0), t.text_faint);
     }
     if resp.clicked() {
         let _ = app.run("slide.new", json!({}));
@@ -331,9 +332,9 @@ pub fn slide_menu(app: &mut SlideApp, ui: &mut Ui, i: usize) {
         let _ = app.run("slide.go", json!({"index": i}));
     }
     for (l, id, p) in [
-        ("Cut", "edit.cut", json!({"scope": "slides"})),
-        ("Copy", "edit.copy", json!({"scope": "slides"})),
-        ("Paste", "edit.paste", json!({"scope": "slides"})),
+        (tr(Message::Cut), "edit.cut", json!({"scope": "slides"})),
+        (tr(Message::Copy), "edit.copy", json!({"scope": "slides"})),
+        (tr(Message::Paste), "edit.paste", json!({"scope": "slides"})),
     ] {
         if ui.button(l).clicked() {
             let _ = app.run(id, p);
@@ -341,24 +342,24 @@ pub fn slide_menu(app: &mut SlideApp, ui: &mut Ui, i: usize) {
         }
     }
     ui.separator();
-    if ui.button("New Slide").clicked() {
+    if ui.button(tr(Message::NewSlide)).clicked() {
         let _ = app.run("slide.new", json!({}));
         ui.close();
     }
-    if ui.button("Duplicate Slide").clicked() {
+    if ui.button(tr(Message::DuplicateSlide)).clicked() {
         let _ = app.run("slide.duplicate", json!({}));
         ui.close();
     }
-    if ui.button("Delete Slide").clicked() {
+    if ui.button(tr(Message::DeleteSlide)).clicked() {
         let _ = app.run("slide.delete", json!({}));
         ui.close();
     }
     ui.separator();
-    if ui.button("Add Section").clicked() {
+    if ui.button(tr(Message::AddSection)).clicked() {
         let _ = app.run("section.add", json!({"at": i}));
         ui.close();
     }
-    ui.menu_button("Layout", |ui| {
+    ui.menu_button(tr(Message::Layout), |ui| {
         let layouts: Vec<(String, u32)> = app
             .session
             .active()
@@ -371,16 +372,16 @@ pub fn slide_menu(app: &mut SlideApp, ui: &mut Ui, i: usize) {
             }
         }
     });
-    if ui.button("Reset Slide").clicked() {
+    if ui.button(tr(Message::ResetSlide)).clicked() {
         let _ = app.run("slide.reset", json!({}));
         ui.close();
     }
-    if ui.button("Format Background…").clicked() {
+    if ui.button(tr(Message::FormatBackgroundMenu)).clicked() {
         let _ = app.run("view.pane", json!({"pane": "background"}));
         ui.close();
     }
     let hidden = app.session.active().and_then(|d| d.doc.slides.get(i).map(|s| s.hidden)).unwrap_or(false);
-    if ui.button(if hidden { "Show Slide" } else { "Hide Slide" }).clicked() {
+    if ui.button(if hidden { tr(Message::ShowSlide) } else { tr(Message::HideSlide) }).clicked() {
         let _ = app.run("slide.hide", json!({"index": i}));
         ui.close();
     }
@@ -423,7 +424,7 @@ fn master_list(app: &mut SlideApp, ui: &mut Ui) {
                 );
                 let name = match li {
                     Some(l) => m.layouts.get(l).map(|x| x.name.clone()).unwrap_or_default(),
-                    None => format!("{} Slide Master", m.name),
+                    None => tr_format(Message::NamedSlideMaster, &[&m.name]),
                 };
                 let resp = resp.on_hover_text(name);
                 if resp.clicked() {

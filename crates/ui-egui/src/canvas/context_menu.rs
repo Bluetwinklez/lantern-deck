@@ -1,5 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Hit, SlideApp, json};
+use crate::i18n::{Message, tr};
 
 pub(super) fn context_menu(app: &mut SlideApp, resp: &egui::Response) {
     // Right-clicking a vertex in Edit Points picks it for the point menu.
@@ -21,7 +22,7 @@ pub(super) fn context_menu(app: &mut SlideApp, resp: &egui::Response) {
             spelling_menu(app, ui, &w);
         }
         let has_sel = app.session.active().is_some_and(|d| !d.selection.shapes.is_empty());
-        for (l, id) in [("Cut", "edit.cut"), ("Copy", "edit.copy"), ("Paste", "edit.paste")] {
+        for (l, id) in [(tr(Message::Cut), "edit.cut"), (tr(Message::Copy), "edit.copy"), (tr(Message::Paste), "edit.paste")] {
             if ui.add_enabled(crate::ribbon::enabled(app, id), egui::Button::new(l)).clicked() {
                 let _ = app.run(id, json!({}));
                 ui.close();
@@ -43,29 +44,29 @@ pub(super) fn context_menu(app: &mut SlideApp, resp: &egui::Response) {
 fn edit_points_menu(app: &mut SlideApp, ui: &mut egui::Ui, sh: &lantern_deck_model::Shape) {
     if let Some((path, index)) = app.session.tool.edit_segment {
         let cur = lantern_deck_engine::cmd::points::segment_kind_of(sh, path, index);
-        for (l, k) in [("Straight Segment", "straight"), ("Curved Segment", "curved")] {
+        for (l, k) in [(tr(Message::StraightSegment), "straight"), (tr(Message::CurvedSegment), "curved")] {
             if ui.radio(cur == Some(k), l).clicked() {
                 let _ = app.run("shape.segmentType", json!({"path": path, "segment": index, "type": k}));
                 ui.close();
             }
         }
         // Each of these renumbers the points, so the picked segment is dropped.
-        if ui.button("Add Point").clicked() {
+        if ui.button(tr(Message::AddPoint)).clicked() {
             let t = app.session.tool.edit_segment_t.unwrap_or(0.5);
             let _ = app.run("shape.addPoint", json!({"path": path, "segment": index, "t": t}));
             app.session.tool.edit_segment = None;
             ui.close();
         }
         let closed = lantern_deck_engine::cmd::points::closed_at(sh, path, index);
-        if ui.add_enabled(closed == Some(true), egui::Button::new("Delete Segment")).clicked() {
+        if ui.add_enabled(closed == Some(true), egui::Button::new(tr(Message::DeleteSegment))).clicked() {
             let _ = app.run("shape.deleteSegment", json!({"path": path, "segment": index}));
             app.session.tool.edit_segment = None;
             ui.close();
         }
         // Open Path opens the outline at the segment's start point.
         let (label, id, at) = match closed {
-            Some(false) => ("Close Path", "shape.closePath", index),
-            _ => ("Open Path", "shape.openPath", lantern_deck_engine::cmd::points::segment_start_of(sh, path, index).unwrap_or(index)),
+            Some(false) => (tr(Message::ClosePath), "shape.closePath", index),
+            _ => (tr(Message::OpenPath), "shape.openPath", lantern_deck_engine::cmd::points::segment_start_of(sh, path, index).unwrap_or(index)),
         };
         if ui.button(label).clicked() {
             let _ = app.run(id, json!({"path": path, "index": at}));
@@ -75,20 +76,20 @@ fn edit_points_menu(app: &mut SlideApp, ui: &mut egui::Ui, sh: &lantern_deck_mod
         ui.separator();
     } else if let Some((path, index)) = app.session.tool.edit_vertex {
         let cur = lantern_deck_engine::cmd::points::kind_of(sh, path, index);
-        for (l, k) in [("Smooth Point", "smooth"), ("Straight Point", "straight"), ("Corner Point", "corner")] {
+        for (l, k) in [(tr(Message::SmoothPoint), "smooth"), (tr(Message::StraightPoint), "straight"), (tr(Message::CornerPoint), "corner")] {
             if ui.radio(cur == Some(k), l).clicked() {
                 let _ = app.run("shape.pointType", json!({"path": path, "index": index, "type": k}));
                 ui.close();
             }
         }
-        if ui.button("Delete Point").clicked() {
+        if ui.button(tr(Message::DeletePoint)).clicked() {
             let _ = app.run("shape.deletePoint", json!({"path": path, "index": index}));
             app.session.tool.edit_vertex = None;
             ui.close();
         }
         let (label, id) = match lantern_deck_engine::cmd::points::closed_at(sh, path, index) {
-            Some(false) => ("Close Path", "shape.closePath"),
-            _ => ("Open Path", "shape.openPath"),
+            Some(false) => (tr(Message::ClosePath), "shape.closePath"),
+            _ => (tr(Message::OpenPath), "shape.openPath"),
         };
         if ui.button(label).clicked() {
             let _ = app.run(id, json!({"path": path, "index": index}));
@@ -98,7 +99,7 @@ fn edit_points_menu(app: &mut SlideApp, ui: &mut egui::Ui, sh: &lantern_deck_mod
         }
         ui.separator();
     }
-    if ui.button("Exit Edit Points").clicked() {
+    if ui.button(tr(Message::ExitEditPoints)).clicked() {
         let _ = app.run("shape.editPoints", json!({"on": false}));
         ui.close();
     }
@@ -106,7 +107,7 @@ fn edit_points_menu(app: &mut SlideApp, ui: &mut egui::Ui, sh: &lantern_deck_mod
 
 fn spelling_menu(app: &mut SlideApp, ui: &mut egui::Ui, w: &crate::squiggles::MenuWord) {
     if let Some(from) = w.delete_from {
-        if ui.button(egui::RichText::new("Delete Repeated Word").strong()).clicked() {
+        if ui.button(egui::RichText::new(tr(Message::DeleteRepeatedWord)).strong()).clicked() {
             let cut: String = format!("{}{}", " ".repeat(w.start - from), w.word);
             // The gap is spaces; take it from the text so tabs or no-break spaces match.
             let gap = app
@@ -143,7 +144,7 @@ fn spelling_menu(app: &mut SlideApp, ui: &mut egui::Ui, w: &crate::squiggles::Me
             ui.close();
         }
     } else if w.suggestions.is_empty() {
-        ui.label(egui::RichText::new("(no spelling suggestions)").weak());
+        ui.label(egui::RichText::new(tr(Message::NoSpellingSuggestions)).weak());
     }
     for to in &w.suggestions {
         if ui.button(egui::RichText::new(to).strong()).clicked() {
@@ -159,12 +160,12 @@ fn spelling_menu(app: &mut SlideApp, ui: &mut egui::Ui, w: &crate::squiggles::Me
             ui.close();
         }
     }
-    if ui.button("Ignore All").clicked() {
+    if ui.button(tr(Message::IgnoreAll)).clicked() {
         app.squiggles.ignore(&w.word);
         app.squiggles.menu_word = None;
         ui.close();
     }
-    if ui.button("Add to Dictionary").clicked() {
+    if ui.button(tr(Message::AddToDictionary)).clicked() {
         if let Err(e) = app.session.execute("review.addToDictionary", &json!({"word": w.word})) {
             app.set_status(e.to_string());
         }
@@ -175,94 +176,94 @@ fn spelling_menu(app: &mut SlideApp, ui: &mut egui::Ui, w: &crate::squiggles::Me
 }
 
 fn text_items(app: &mut SlideApp, ui: &mut egui::Ui) {
-    if ui.button("Paragraph…").clicked() {
+    if ui.button(tr(Message::ParagraphMenu)).clicked() {
         app.dialog = Some(crate::dialogs::Dialog::new("paragraph"));
         ui.close();
     }
-    for (l, id) in [("Bullets", "format.bullets"), ("Numbering", "format.numbering")] {
+    for (l, id) in [(tr(Message::Bullets), "format.bullets"), (tr(Message::Numbering), "format.numbering")] {
         if ui.add_enabled(crate::ribbon::enabled(app, id), egui::Button::new(l)).clicked() {
             let _ = app.run(id, json!({}));
             ui.close();
         }
     }
-    if ui.button("Link…").clicked() {
+    if ui.button(tr(Message::LinkMenu)).clicked() {
         app.dialog = Some(crate::dialogs::Dialog::new("hyperlink"));
         ui.close();
     }
     ui.separator();
-    if ui.button("Format Shape…").clicked() {
+    if ui.button(tr(Message::FormatShape)).clicked() {
         let _ = app.run("view.pane", json!({"pane": "format"}));
         ui.close();
     }
 }
 
 fn shape_items(app: &mut SlideApp, ui: &mut egui::Ui) {
-    if ui.button("Edit Text").clicked() {
+    if ui.button(tr(Message::EditText)).clicked() {
         let _ = app.run("text.edit", json!({}));
         ui.close();
     }
     if crate::ribbon::enabled(app, "shape.editPoints")
         && app.session.active().is_some_and(|d| d.selection.shapes.len() == 1 && d.selected_shapes().iter().all(|s| !s.is_line()))
-        && ui.button("Edit Points").clicked()
+        && ui.button(tr(Message::EditPoints)).clicked()
     {
         let _ = app.run("shape.editPoints", json!({"on": true}));
         ui.close();
     }
-    if ui.button("Font…").clicked() {
+    if ui.button(tr(Message::FontMenu)).clicked() {
         let _ = app.run("format.fontDialog", json!({}));
         ui.close();
     }
-    if ui.button("Paragraph…").clicked() {
+    if ui.button(tr(Message::ParagraphMenu)).clicked() {
         let _ = app.run("format.paragraphDialog", json!({}));
         ui.close();
     }
-    ui.menu_button("Bring to Front", |ui| {
-        crate::ribbon::menu_item(app, ui, crate::icons::Icon::BringToFront, "Bring to Front", "arrange.bringToFront", json!({}));
-        crate::ribbon::menu_item(app, ui, crate::icons::Icon::BringForward, "Bring Forward", "arrange.bringForward", json!({}));
+    ui.menu_button(tr(Message::BringToFront), |ui| {
+        crate::ribbon::menu_item(app, ui, crate::icons::Icon::BringToFront, tr(Message::BringToFront), "arrange.bringToFront", json!({}));
+        crate::ribbon::menu_item(app, ui, crate::icons::Icon::BringForward, tr(Message::BringForward), "arrange.bringForward", json!({}));
     });
-    ui.menu_button("Send to Back", |ui| {
-        crate::ribbon::menu_item(app, ui, crate::icons::Icon::SendToBack, "Send to Back", "arrange.sendToBack", json!({}));
-        crate::ribbon::menu_item(app, ui, crate::icons::Icon::SendBackward, "Send Backward", "arrange.sendBackward", json!({}));
+    ui.menu_button(tr(Message::SendToBack), |ui| {
+        crate::ribbon::menu_item(app, ui, crate::icons::Icon::SendToBack, tr(Message::SendToBack), "arrange.sendToBack", json!({}));
+        crate::ribbon::menu_item(app, ui, crate::icons::Icon::SendBackward, tr(Message::SendBackward), "arrange.sendBackward", json!({}));
     });
-    ui.menu_button("Group", |ui| {
-        crate::ribbon::menu_item(app, ui, crate::icons::Icon::Group, "Group", "arrange.group", json!({}));
-        crate::ribbon::menu_item(app, ui, crate::icons::Icon::Ungroup, "Ungroup", "arrange.ungroup", json!({}));
+    ui.menu_button(tr(Message::Group), |ui| {
+        crate::ribbon::menu_item(app, ui, crate::icons::Icon::Group, tr(Message::Group), "arrange.group", json!({}));
+        crate::ribbon::menu_item(app, ui, crate::icons::Icon::Ungroup, tr(Message::Ungroup), "arrange.ungroup", json!({}));
     });
     let locked = app.session.active().is_some_and(|d| d.selected_shapes().iter().all(|s| s.locked));
-    if ui.button(if locked { "Unlock" } else { "Lock" }).clicked() {
+    if ui.button(if locked { tr(Message::Unlock) } else { tr(Message::Lock) }).clicked() {
         let _ = app.run("shape.lock", json!({"locked": !locked}));
         ui.close();
     }
     let picture =
         app.session.active().is_some_and(|d| d.selected_shapes().iter().any(|s| matches!(s.kind, lantern_deck_model::ShapeKind::Picture { .. })));
-    if picture && ui.button("Change Picture…").clicked() {
+    if picture && ui.button(tr(Message::ChangePictureMenu)).clicked() {
         let _ = app.run("app.changePictureDialog", json!({}));
         ui.close();
     }
-    if ui.button("Link…").clicked() {
+    if ui.button(tr(Message::LinkMenu)).clicked() {
         app.dialog = Some(crate::dialogs::Dialog::new("hyperlink"));
         ui.close();
     }
-    if ui.button("Edit Alt Text…").clicked() {
+    if ui.button(tr(Message::EditAltText)).clicked() {
         app.dialog = Some(crate::dialogs::Dialog::new("altText"));
         ui.close();
     }
-    if ui.button("Set as Default Shape").clicked() {
+    if ui.button(tr(Message::SetAsDefaultShape)).clicked() {
         let _ = app.run("shape.setDefault", json!({}));
         ui.close();
     }
-    if ui.button("Size and Position…").clicked() {
+    if ui.button(tr(Message::SizeAndPositionMenu)).clicked() {
         let _ = app.run("shape.sizePosition", json!({}));
         ui.close();
     }
-    if ui.button("Format Shape…").clicked() {
+    if ui.button(tr(Message::FormatShape)).clicked() {
         let _ = app.run("view.pane", json!({"pane": "format"}));
         ui.close();
     }
 }
 
 fn slide_items(app: &mut SlideApp, ui: &mut egui::Ui) {
-    ui.menu_button("Layout", |ui| {
+    ui.menu_button(tr(Message::Layout), |ui| {
         let layouts: Vec<(String, u32)> = app
             .session
             .active()
@@ -275,12 +276,12 @@ fn slide_items(app: &mut SlideApp, ui: &mut egui::Ui) {
             }
         }
     });
-    ui.menu_button("Grid and Guides", |ui| {
+    ui.menu_button(tr(Message::GridAndGuides), |ui| {
         let mut on = app.ui.guides;
-        if ui.checkbox(&mut on, "Guides").clicked() {
+        if ui.checkbox(&mut on, tr(Message::Guides)).clicked() {
             let _ = app.run("view.guides", json!({"on": on}));
         }
-        for (label, vertical) in [("Add Vertical Guide", true), ("Add Horizontal Guide", false)] {
+        for (label, vertical) in [(tr(Message::AddVerticalGuide), true), (tr(Message::AddHorizontalGuide), false)] {
             if ui.button(label).clicked() {
                 let _ = app.run("guide.add", json!({"vertical": vertical}));
                 let _ = app.run("view.guides", json!({"on": true}));
@@ -288,15 +289,15 @@ fn slide_items(app: &mut SlideApp, ui: &mut egui::Ui) {
             }
         }
     });
-    if ui.button("Reset Slide").clicked() {
+    if ui.button(tr(Message::ResetSlide)).clicked() {
         let _ = app.run("slide.reset", json!({}));
         ui.close();
     }
-    if ui.button("Format Background…").clicked() {
+    if ui.button(tr(Message::FormatBackgroundMenu)).clicked() {
         let _ = app.run("view.pane", json!({"pane": "background"}));
         ui.close();
     }
-    if ui.button("New Comment").clicked() {
+    if ui.button(tr(Message::NewComment)).clicked() {
         app.dialog = Some(crate::dialogs::Dialog::new("comment"));
         ui.close();
     }

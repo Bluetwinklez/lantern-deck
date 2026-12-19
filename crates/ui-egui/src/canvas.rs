@@ -13,6 +13,7 @@ use lantern_deck_geom::{Point, Xfrm};
 use egui::{Align2, Color32, CornerRadius, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
+use crate::i18n::{Message, tr};
 use crate::SlideApp;
 use crate::theme::{self, Tokens};
 
@@ -115,7 +116,7 @@ fn wheel_navigation(app: &mut SlideApp, ui: &mut Ui, carry_id: egui::Id, doc_uid
 fn empty_deck_prompt(app: &mut SlideApp, ui: &mut Ui, avail: Rect, t: &Tokens) {
     ui.advance_cursor_after_rect(avail);
     let resp = app.document_widget(ui, avail, Sense::click());
-    ui.painter().text(avail.center(), Align2::CENTER_CENTER, "Click to add first slide", theme::font(22.0), t.text_dim);
+    ui.painter().text(avail.center(), Align2::CENTER_CENTER, tr(Message::ClickToAddFirstSlide), theme::font(22.0), t.text_dim);
     // Enter on the focused document is the session's New Slide, not a click of the prompt.
     if resp.clicked_by(egui::PointerButton::Primary) || ui.input(|i| i.has_accesskit_action_request(resp.id, egui::accesskit::Action::Click)) {
         let _ = app.run("slide.new", json!({"layout": "title"}));

@@ -1,11 +1,12 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{SlideApp, Tokens, Ui, Value, json, run};
+use crate::i18n::{Message, tr};
 
 /// SmartArt Text Pane: one line per node, indented by level. Enter adds a line after, Tab and
 /// Shift+Tab demote and promote, Backspace in an empty line removes it.
 pub(super) fn smartart(app: &mut SlideApp, ui: &mut Ui) {
     let Some((gid, d)) = app.session.active().and_then(lantern_deck_engine::cmd::smartart::selected) else {
-        ui.label("Select a Diagram graphic to edit its text.");
+        ui.label(tr(Message::SelectADiagramGraphicToEditItsText));
         return;
     };
     let texts: Vec<String> = d.nodes.iter().map(|n| n.text.clone()).collect();
@@ -17,7 +18,7 @@ pub(super) fn smartart(app: &mut SlideApp, ui: &mut Ui) {
     let mut action: Option<(&str, Value)> = None;
     let mut commit: Option<usize> = None;
     let mut focus_row: Option<usize> = None;
-    ui.label(egui::RichText::new("Type your text here").color(Tokens::get(ui.ctx()).text_dim));
+    ui.label(egui::RichText::new(tr(Message::TypeYourTextHere)).color(Tokens::get(ui.ctx()).text_dim));
     ui.add_space(4.0);
     for (i, node) in d.nodes.iter().enumerate() {
         let Some(draft) = drafts.get_mut(i) else { break };
@@ -26,7 +27,7 @@ pub(super) fn smartart(app: &mut SlideApp, ui: &mut Ui) {
             ui.add_space(16.0 * node.level as f32);
             ui.label("•");
             // The line keeps Tab for its own command; Escape leaves it.
-            let te = egui::TextEdit::singleline(draft).id(id).hint_text("Diagram text").desired_width(f32::INFINITY).lock_focus(true);
+            let te = egui::TextEdit::singleline(draft).id(id).hint_text(tr(Message::DiagramText)).desired_width(f32::INFINITY).lock_focus(true);
             let r = ui.add(te);
             if app.ui.smartart_focus == Some(i) {
                 r.request_focus();
@@ -59,10 +60,10 @@ pub(super) fn smartart(app: &mut SlideApp, ui: &mut Ui) {
     }
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        if ui.button("+ Add").clicked() {
+        if ui.button(tr(Message::AddWithIcon)).clicked() {
             action = Some(("smartArt.addNode", json!({"index": app.ui.smartart_row.min(d.nodes.len().saturating_sub(1)), "position": "after"})));
         }
-        if ui.button("Remove").clicked() && !d.nodes.is_empty() {
+        if ui.button(tr(Message::Remove)).clicked() && !d.nodes.is_empty() {
             action = Some(("smartArt.removeNode", json!({"index": app.ui.smartart_row.min(d.nodes.len() - 1)})));
         }
     });

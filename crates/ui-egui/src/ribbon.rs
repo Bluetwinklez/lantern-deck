@@ -6,6 +6,7 @@ use lantern_deck_model::{ShapeId, ShapeKind, anim::AnimClass};
 use egui::{Align2, Color32, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use crate::i18n::{Message, tr};
 use crate::SlideApp;
 use crate::icons::{self, Icon};
 use crate::theme::{self, Tokens};
@@ -122,7 +123,29 @@ fn contextual(app: &SlideApp) -> Vec<&'static str> {
 const DIAGRAM_TAB_ID: &str = "SmartArt Design";
 
 fn tab_label(id: &str) -> &str {
-    if id == DIAGRAM_TAB_ID { "Diagram Design" } else { id }
+    match id {
+        "Home" => tr(Message::Home),
+        "Insert" => tr(Message::Insert),
+        "Draw" => tr(Message::Draw),
+        "Design" => tr(Message::Design),
+        "Transitions" => tr(Message::Transitions),
+        "Animations" => tr(Message::Animations),
+        "Slide Show" => tr(Message::SlideShow),
+        "Record" => tr(Message::RecordNarration),
+        "Review" => tr(Message::Review),
+        "View" => tr(Message::View),
+        "Shape Format" => tr(Message::ShapeFormat),
+        "Picture Format" => tr(Message::PictureFormat),
+        "Table Design" => tr(Message::TableDesign),
+        "Chart Design" => tr(Message::ChartDesign),
+        "Layout" => tr(Message::Layout),
+        "Playback" => tr(Message::Playback),
+        "Slide Master" => tr(Message::SlideMaster),
+        "Handout Master" => tr(Message::HandoutMaster),
+        "Notes Master" => tr(Message::NotesMaster),
+        DIAGRAM_TAB_ID => tr(Message::DiagramDesign),
+        _ => id,
+    }
 }
 
 const TABS: [&str; 10] = ["Home", "Insert", "Draw", "Design", "Transitions", "Animations", "Slide Show", "Record", "Review", "View"];
@@ -142,15 +165,15 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         let mut x = rect.min.x + 12.0;
         let y = rect.min.y + 2.0;
         {
-            let w = ui.fonts_mut(|f| f.layout_no_wrap("File".to_string(), theme::font(13.0), t.text).size().x) + 18.0;
+            let w = ui.fonts_mut(|f| f.layout_no_wrap(tr(Message::File).to_string(), theme::font(13.0), t.text).size().x) + 18.0;
             let r = Rect::from_min_size(pos2(x, y), vec2(w, 24.0));
             let resp = ui.interact(r, ui.scope_id().with("tab_file"), Sense::click());
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "File"));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::File)));
             if resp.hovered() {
                 ui.painter().rect_filled(r.shrink2(vec2(2.0, 2.0)), CornerRadius::same(4), t.hover);
             }
-            ui.painter().text(r.center(), Align2::CENTER_CENTER, "File", theme::font(13.0), t.text);
-            if resp.on_hover_text("File (Alt+F)").clicked() {
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, tr(Message::File), theme::font(13.0), t.text);
+            if resp.on_hover_text(tr(Message::FileAltF)).clicked() {
                 app.open_backstage(crate::backstage::Page::Home);
             }
             x += w + 2.0;
@@ -266,13 +289,13 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
         let mut next = None;
         if offset > 1.0 {
             let left = Rect::from_min_max(pos2((r.left() - edge).max(inner.left()), r.top()), pos2(r.left(), r.bottom()));
-            if edge_cue(&mut cui, left, "‹", "Scroll ribbon left", &t) {
+            if edge_cue(&mut cui, left, "‹", tr(Message::ScrollRibbonLeft), &t) {
                 next = Some(offset - step);
             }
         }
         if overflow - offset > 1.0 {
             let right = Rect::from_min_max(pos2(r.right(), r.top()), pos2((r.right() + edge).min(inner.right()), r.bottom()));
-            if edge_cue(&mut cui, right, "›", "Scroll ribbon right", &t) {
+            if edge_cue(&mut cui, right, "›", tr(Message::ScrollRibbonRight), &t) {
                 next = Some(offset + step);
             }
         }
@@ -474,10 +497,16 @@ mod picture_styles_tests;
 
 #[cfg(test)]
 mod feature_name_tests {
+    use crate::i18n::{Language, LanguageScope};
+
     #[test]
     fn diagram_tab_keeps_its_saved_identity() {
         assert_eq!(super::DIAGRAM_TAB_ID, "SmartArt Design");
         assert_eq!(super::tab_label(super::DIAGRAM_TAB_ID), "Diagram Design");
         assert_eq!(super::tab_label("Home"), "Home");
+
+        let _language = LanguageScope::enter(Language::Ukrainian);
+        assert_eq!(super::tab_label(super::DIAGRAM_TAB_ID), "Конструктор схем");
+        assert_eq!(super::tab_label("Home"), "Головна");
     }
 }

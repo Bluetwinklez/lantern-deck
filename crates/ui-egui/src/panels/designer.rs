@@ -8,6 +8,7 @@ use lantern_deck_model::{Presentation, theme::builtin_themes};
 use lantern_deck_render::{RenderOpts, render_slide};
 
 use super::{Color32, CornerRadius, Rect, Sense, SlideApp, Stroke, Tokens, Ui, json, pos2, run, vec2};
+use crate::i18n::{Message, tr};
 
 const DEBOUNCE_MS: f64 = 180.0;
 
@@ -165,7 +166,7 @@ fn render_ideas(source: &Presentation, key: IdeaKey) -> Ideas<egui::ColorImage> 
 /// Render per-slide Design Ideas and whole-presentation theme thumbnails.
 pub(super) fn designer(app: &mut SlideApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
-    ui.label(egui::RichText::new("Pick a design for this slide. Ideas are generated on your device.").color(t.text_dim));
+    ui.label(egui::RichText::new(tr(Message::DesignIdeasHint)).color(t.text_dim));
     ui.add_space(6.0);
     let Some(st) = app.session.active() else { return };
     let w = ui.available_width() - 8.0;
@@ -182,7 +183,7 @@ pub(super) fn designer(app: &mut SlideApp, ui: &mut Ui) {
     let Some((_, ideas)) = app.idea_thumbs.ready.as_ref().filter(|(cached, _)| *cached == key) else { return };
 
     if !ideas.has_layouts {
-        ui.label(egui::RichText::new("Add a title with a picture or some text to get layout ideas.").color(t.text_dim));
+        ui.label(egui::RichText::new(tr(Message::DesignIdeasEmpty)).color(t.text_dim));
     }
     let mut action = None;
     for thumb in ideas.thumbs.iter().take_while(|thumb| matches!(thumb.choice, Choice::Layout(_))) {
@@ -193,7 +194,7 @@ pub(super) fn designer(app: &mut SlideApp, ui: &mut Ui) {
         }
     }
     ui.add_space(4.0);
-    ui.label(egui::RichText::new("Themes (whole presentation)").color(t.text_dim));
+    ui.label(egui::RichText::new(tr(Message::ThemesWholePresentation)).color(t.text_dim));
     ui.add_space(4.0);
     for thumb in ideas.thumbs.iter().filter(|thumb| matches!(thumb.choice, Choice::Theme)) {
         if paint_thumb(ui, thumb, w, ppp, &t) {

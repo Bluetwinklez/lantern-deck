@@ -3,6 +3,7 @@ use super::{
     Align2, AnimClass, AnimStart, Color32, CornerRadius, Icon, Rect, Sense, SlideApp, Stroke, Tokens, Ui, animtimeline, icons, json, paint_anim_tile,
     pos2, run, theme, vec2,
 };
+use crate::i18n::{Message, tr, tr_format};
 
 /// Render the animation pane and route its controls through the engine's animation commands.
 pub(super) fn animation(app: &mut SlideApp, ui: &mut Ui) {
@@ -26,9 +27,9 @@ pub(super) fn animation(app: &mut SlideApp, ui: &mut Ui) {
     ui.horizontal(|ui| {
         let playing = app.anim_preview_active();
         let label = match (playing, from) {
-            (true, _) => "■ Stop",
-            (false, Some(_)) => "▶ Play From",
-            (false, None) => "▶ Play All",
+            (true, _) => tr(Message::StopWithIcon),
+            (false, Some(_)) => tr(Message::PlayFromWithIcon),
+            (false, None) => tr(Message::PlayAllWithIcon),
         };
         if ui.button(label).clicked() {
             let p = match (playing, from) {
@@ -40,7 +41,7 @@ pub(super) fn animation(app: &mut SlideApp, ui: &mut Ui) {
     });
     ui.separator();
     if anims.is_empty() {
-        ui.label(egui::RichText::new("Select an object on the slide and add an animation from the Animations tab.").color(t.text_dim));
+        ui.label(egui::RichText::new(tr(Message::AnimationPaneEmpty)).color(t.text_dim));
         return;
     }
     let bars = animtimeline::bars(anims.len(), &effects);
@@ -52,7 +53,7 @@ pub(super) fn animation(app: &mut SlideApp, ui: &mut Ui) {
         if a.start == AnimStart::OnClick {
             click += 1;
         }
-        let name = names.iter().find(|(id, _)| *id == a.shape.0).map(|(_, n)| n.clone()).unwrap_or_else(|| format!("Shape {}", a.shape));
+        let name = names.iter().find(|(id, _)| *id == a.shape.0).map(|(_, n)| n.clone()).unwrap_or_else(|| tr_format(Message::Shape, &[&a.shape]));
         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::click());
         let sel = selected.contains(&a.shape.0);
         if sel || resp.hovered() {
@@ -93,9 +94,9 @@ pub(super) fn animation(app: &mut SlideApp, ui: &mut Ui) {
             );
             let edge = Rect::from_min_max(pos2(bar.max.x - 3.0, bar.min.y - 3.0), pos2(bar.max.x + 4.0, bar.max.y + 3.0));
             let body_resp = ui.interact(bar, ui.scope_id().with(("anim_bar", i)), Sense::drag()).on_hover_text(animtimeline::label(b));
-            body_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, format!("Timing bar {}", i + 1)));
+            body_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, tr_format(Message::TimingBar, &[&(i + 1)])));
             let edge_resp = ui.interact(edge, ui.scope_id().with(("anim_edge", i)), Sense::drag());
-            edge_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, format!("Duration handle {}", i + 1)));
+            edge_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, tr_format(Message::DurationHandle, &[&(i + 1)])));
             if edge_resp.hovered() || edge_resp.dragged() {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
             } else if body_resp.hovered() || body_resp.dragged() {
@@ -146,24 +147,24 @@ pub(super) fn animation(app: &mut SlideApp, ui: &mut Ui) {
             run(app, "edit.select", json!({"ids": [a.shape.0]}));
         }
         resp.context_menu(|ui| {
-            for (l, v) in [("Start On Click", "onClick"), ("Start With Previous", "withPrevious"), ("Start After Previous", "afterPrevious")] {
+            for (l, v) in [(tr(Message::StartOnClick), "onClick"), (tr(Message::StartWithPrevious), "withPrevious"), (tr(Message::StartAfterPrevious), "afterPrevious")] {
                 if ui.button(l).clicked() {
                     run(app, "animation.timing", json!({"index": i, "start": v}));
                     ui.close();
                 }
             }
             ui.separator();
-            if ui.button("Move Up").clicked() {
+            if ui.button(tr(Message::MoveUp)).clicked() {
                 ui.data_mut(|m| m.remove::<usize>(pick_id));
                 run(app, "animation.move", json!({"index": i, "to": i.saturating_sub(1)}));
                 ui.close();
             }
-            if ui.button("Move Down").clicked() {
+            if ui.button(tr(Message::MoveDown)).clicked() {
                 ui.data_mut(|m| m.remove::<usize>(pick_id));
                 run(app, "animation.move", json!({"index": i, "to": i + 1}));
                 ui.close();
             }
-            if ui.button("Remove").clicked() {
+            if ui.button(tr(Message::Remove)).clicked() {
                 ui.data_mut(|m| m.remove::<usize>(pick_id));
                 run(app, "animation.remove", json!({"index": i}));
                 ui.close();

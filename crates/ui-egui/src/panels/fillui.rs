@@ -9,6 +9,7 @@ use lantern_deck_model::style::{Gradient, GradientFlip, GradientShape, GradientS
 use egui::{Color32, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
+use crate::i18n::{Message, tr, tr_format};
 use crate::ribbon::cref_param;
 use crate::theme::{self, Tokens};
 use crate::widgets;
@@ -100,12 +101,12 @@ fn paint_bar(ui: &Ui, r: Rect, g: &Gradient, sc: &ColorScheme) {
 
 const DIRECTIONS_LINEAR: [(&str, f64); 8] =
     [("→", 0.0), ("↘", 45.0), ("↓", 90.0), ("↙", 135.0), ("←", 180.0), ("↖", 225.0), ("↑", 270.0), ("↗", 315.0)];
-const DIRECTIONS_PATH: [(&str, [f64; 4]); 5] = [
-    ("From center", [0.5, 0.5, 0.5, 0.5]),
-    ("From top left", [0.0, 0.0, 1.0, 1.0]),
-    ("From top right", [1.0, 0.0, 0.0, 1.0]),
-    ("From bottom left", [0.0, 1.0, 1.0, 0.0]),
-    ("From bottom right", [1.0, 1.0, 0.0, 0.0]),
+const DIRECTIONS_PATH: [(Message, Message, [f64; 4]); 5] = [
+    (Message::FromCenter, Message::GradientFocusCenter, [0.5, 0.5, 0.5, 0.5]),
+    (Message::GradientFromTopLeft, Message::GradientFocusTopLeft, [0.0, 0.0, 1.0, 1.0]),
+    (Message::GradientFromTopRight, Message::GradientFocusTopRight, [1.0, 0.0, 0.0, 1.0]),
+    (Message::GradientFromBottomLeft, Message::GradientFocusBottomLeft, [0.0, 1.0, 1.0, 0.0]),
+    (Message::GradientFromBottomRight, Message::GradientFocusBottomRight, [1.0, 1.0, 0.0, 0.0]),
 ];
 
 /// The editor for `g`; returns the new gradient when the user changed something.
@@ -116,7 +117,7 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
     let mut sel: usize = ui.data_mut(|d| d.get_temp(sel_id).unwrap_or(0)).min(g.stops.len().saturating_sub(1));
 
     // Preset variations of the first stop's colour.
-    ui.label("Preset gradients");
+    ui.label(tr(Message::PresetGradients));
     ui.horizontal_wrapped(|ui| {
         let base = g.stops.first().map(|s| s.color.clone()).unwrap_or(ColorRef::scheme(SchemeSlot::Accent1));
         let mut light = base.clone();
@@ -168,24 +169,24 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
 
     // Type and direction.
     let kind = match &g.shape {
-        GradientShape::Linear { .. } => "Linear",
-        GradientShape::Path { path, .. } if path == "rect" => "Rectangular",
-        GradientShape::Path { path, .. } if path == "shape" => "Path",
-        GradientShape::Path { .. } => "Radial",
+        GradientShape::Linear { .. } => Message::Linear,
+        GradientShape::Path { path, .. } if path == "rect" => Message::Rectangular,
+        GradientShape::Path { path, .. } if path == "shape" => Message::Path,
+        GradientShape::Path { .. } => Message::Radial,
     };
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Type"));
-        let combo = egui::ComboBox::from_id_salt((id, "kind")).selected_text(kind).width(120.0).show_ui(ui, |ui| {
-            for k in ["Linear", "Radial", "Rectangular", "Path"] {
-                if ui.selectable_label(kind == k, k).clicked() && kind != k {
+        let field = ui.add_sized(vec2(70.0, 20.0), egui::Label::new(tr(Message::Type)));
+        let combo = egui::ComboBox::from_id_salt((id, "kind")).selected_text(tr(kind)).width(120.0).show_ui(ui, |ui| {
+            for k in [Message::Linear, Message::Radial, Message::Rectangular, Message::Path] {
+                if ui.selectable_label(kind == k, tr(k)).clicked() && kind != k {
                     let focus = match &g.shape {
                         GradientShape::Path { focus, .. } => *focus,
                         _ => [0.5, 0.5, 0.5, 0.5],
                     };
                     let shape = match k {
-                        "Linear" => GradientShape::Linear { angle: 90.0, scaled: false },
-                        "Rectangular" => GradientShape::Path { path: "rect".into(), focus },
-                        "Path" => GradientShape::Path { path: "shape".into(), focus },
+                        Message::Linear => GradientShape::Linear { angle: 90.0, scaled: false },
+                        Message::Rectangular => GradientShape::Path { path: "rect".into(), focus },
+                        Message::Path => GradientShape::Path { path: "shape".into(), focus },
                         _ => GradientShape::Path { path: "circle".into(), focus },
                     };
                     out = Some(Gradient { shape, ..g.clone() });
@@ -195,7 +196,7 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
         let _ = combo.response.labelled_by(field.id);
     });
     ui.horizontal_wrapped(|ui| {
-        ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Direction"));
+        ui.add_sized(vec2(70.0, 20.0), egui::Label::new(tr(Message::Direction)));
         match &g.shape {
             GradientShape::Linear { angle, .. } => {
                 for (l, a) in DIRECTIONS_LINEAR {
@@ -206,9 +207,9 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
                 }
             }
             GradientShape::Path { path, focus } => {
-                for (l, f) in DIRECTIONS_PATH {
+                for (hint, label, f) in DIRECTIONS_PATH {
                     let on = focus.iter().zip(f).all(|(a, b)| (a - b).abs() < 1e-3);
-                    if ui.selectable_label(on, l.trim_start_matches("From ")).on_hover_text(l).clicked() {
+                    if ui.selectable_label(on, tr(label)).on_hover_text(tr(hint)).clicked() {
                         out = Some(Gradient { shape: GradientShape::Path { path: path.clone(), focus: f }, ..g.clone() });
                     }
                 }
@@ -217,8 +218,8 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
     });
     if let GradientShape::Linear { angle, .. } = &g.shape {
         ui.horizontal(|ui| {
-            ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Angle"));
-            if let Some(a) = widgets::spinner(ui, &format!("{id}-angle"), "Angle", *angle, 15.0, "°", 70.0) {
+            ui.add_sized(vec2(70.0, 20.0), egui::Label::new(tr(Message::Angle)));
+            if let Some(a) = widgets::spinner(ui, &format!("{id}-angle"), tr(Message::Angle), *angle, 15.0, "°", 70.0) {
                 out = Some(Gradient { shape: GradientShape::Linear { angle: a.rem_euclid(360.0), scaled: false }, ..g.clone() });
             }
         });
@@ -226,9 +227,9 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
 
     // Stop bar: click to add, drag a stop to move it.
     ui.add_space(4.0);
-    ui.label("Gradient stops");
+    ui.label(tr(Message::GradientStops));
     let (bar, bar_resp) = ui.allocate_exact_size(vec2(ui.available_width().min(260.0), 18.0), Sense::click());
-    bar_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, "Gradient bar"));
+    bar_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Unknown, true, tr(Message::GradientBar)));
     paint_bar(ui, bar, g, sc);
     let (marks, _) = ui.allocate_exact_size(vec2(bar.width(), 14.0), Sense::hover());
     let drag_id = ui.scope_id().with((id, "drag"));
@@ -240,7 +241,7 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
         let x = bar.min.x + pos as f32 * bar.width();
         let r = Rect::from_center_size(pos2(x, marks.center().y), vec2(10.0, 12.0));
         let resp = ui.interact(r, ui.scope_id().with((id, "mark", i)), Sense::click_and_drag());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Gradient stop {}", i + 1)));
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr_format(Message::GradientStop, &[&(i + 1)])));
         let fill = c32(&s.color, sc);
         let stroke = if i == sel { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.handle_stroke) };
         let tri = vec![pos2(x, r.min.y), pos2(r.max.x, r.min.y + 4.0), pos2(r.max.x, r.max.y), pos2(r.min.x, r.max.y), pos2(r.min.x, r.min.y + 4.0)];
@@ -290,11 +291,11 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
     // The selected stop.
     if let Some(s) = g.stops.get(sel) {
         ui.horizontal(|ui| {
-            ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Color"));
+            ui.add_sized(vec2(70.0, 20.0), egui::Label::new(tr(Message::Color)));
             let (sw, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
             ui.painter().rect(sw, CornerRadius::same(3), c32(&s.color, sc), Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
             let r = widgets::drop_button(ui, "", vec2(24.0, 20.0), true);
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Stop color"));
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::StopColor)));
             let mut popup = widgets::color_popup(&r);
             if open_color {
                 popup = popup.open_memory(egui::SetOpenCommand::Bool(true));
@@ -307,7 +308,7 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
                 }
             });
             let can_remove = g.stops.len() > 2;
-            if ui.add_enabled(can_remove, egui::Button::new("Remove stop")).clicked() {
+            if ui.add_enabled(can_remove, egui::Button::new(tr(Message::RemoveStop))).clicked() {
                 let mut ng = g.clone();
                 ng.stops.remove(sel);
                 sel = sel.saturating_sub(1);
@@ -315,8 +316,8 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
             }
         });
         ui.horizontal(|ui| {
-            ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Position"));
-            if let Some(v) = widgets::spinner(ui, &format!("{id}-pos-{sel}"), "Position", (s.pos * 100.0).round(), 5.0, "%", 70.0) {
+            ui.add_sized(vec2(70.0, 20.0), egui::Label::new(tr(Message::Position)));
+            if let Some(v) = widgets::spinner(ui, &format!("{id}-pos-{sel}"), tr(Message::Position), (s.pos * 100.0).round(), 5.0, "%", 70.0) {
                 let mut ng = g.clone();
                 ng.stops[sel].pos = (v / 100.0).clamp(0.0, 1.0);
                 ng.stops.sort_by(|a, b| a.pos.total_cmp(&b.pos));
@@ -324,16 +325,16 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
             }
         });
         ui.horizontal(|ui| {
-            let label = ui.add_sized(vec2(70.0, 20.0), egui::Label::new("Transparency"));
+            let label = ui.add_sized(vec2(70.0, 20.0), egui::Label::new(tr(Message::Transparency)));
             let key = ui.scope_id().with((id, "tr", sel));
-            let mut tr: f32 = ui.data_mut(|d| d.get_temp(key).unwrap_or(((1.0 - alpha_of(&s.color)) * 100.0) as f32));
-            let r = ui.add(egui::Slider::new(&mut tr, 0.0..=100.0).suffix("%")).labelled_by(label.id);
+            let mut transparency: f32 = ui.data_mut(|d| d.get_temp(key).unwrap_or(((1.0 - alpha_of(&s.color)) * 100.0) as f32));
+            let r = ui.add(egui::Slider::new(&mut transparency, 0.0..=100.0).suffix("%")).labelled_by(label.id);
             if r.changed() {
-                ui.data_mut(|d| d.insert_temp(key, tr));
+                ui.data_mut(|d| d.insert_temp(key, transparency));
             }
             if r.drag_stopped() || (r.changed() && !r.dragged()) {
                 let mut ng = g.clone();
-                ng.stops[sel].color = with_alpha(s.color.clone(), 1.0 - tr as f64 / 100.0);
+                ng.stops[sel].color = with_alpha(s.color.clone(), 1.0 - f64::from(transparency) / 100.0);
                 ui.data_mut(|d| d.remove::<f32>(key));
                 out = Some(ng);
             }
@@ -344,61 +345,61 @@ pub fn gradient_editor(ui: &mut Ui, id: &str, g: &Gradient, sc: &ColorScheme) ->
 }
 
 /// The gallery names of the DrawingML preset patterns.
-const PATTERN_LABELS: [(&str, &str); 54] = [
-    ("pct5", "5%"),
-    ("pct10", "10%"),
-    ("pct20", "20%"),
-    ("pct25", "25%"),
-    ("pct30", "30%"),
-    ("pct40", "40%"),
-    ("pct50", "50%"),
-    ("pct60", "60%"),
-    ("pct70", "70%"),
-    ("pct75", "75%"),
-    ("pct80", "80%"),
-    ("pct90", "90%"),
-    ("horz", "Horizontal"),
-    ("vert", "Vertical"),
-    ("ltHorz", "Light horizontal"),
-    ("ltVert", "Light vertical"),
-    ("dkHorz", "Dark horizontal"),
-    ("dkVert", "Dark vertical"),
-    ("narHorz", "Narrow horizontal"),
-    ("narVert", "Narrow vertical"),
-    ("dashHorz", "Dashed horizontal"),
-    ("dashVert", "Dashed vertical"),
-    ("cross", "Cross"),
-    ("dnDiag", "Downward diagonal"),
-    ("upDiag", "Upward diagonal"),
-    ("ltDnDiag", "Light downward diagonal"),
-    ("ltUpDiag", "Light upward diagonal"),
-    ("dkDnDiag", "Dark downward diagonal"),
-    ("dkUpDiag", "Dark upward diagonal"),
-    ("wdDnDiag", "Wide downward diagonal"),
-    ("wdUpDiag", "Wide upward diagonal"),
-    ("dashDnDiag", "Dashed downward diagonal"),
-    ("dashUpDiag", "Dashed upward diagonal"),
-    ("diagCross", "Diagonal cross"),
-    ("smCheck", "Small checkerboard"),
-    ("lgCheck", "Large checkerboard"),
-    ("smGrid", "Small grid"),
-    ("lgGrid", "Large grid"),
-    ("dotGrid", "Dotted grid"),
-    ("smConfetti", "Small confetti"),
-    ("lgConfetti", "Large confetti"),
-    ("horzBrick", "Horizontal brick"),
-    ("diagBrick", "Diagonal brick"),
-    ("solidDmnd", "Solid diamond"),
-    ("openDmnd", "Outlined diamond"),
-    ("dotDmnd", "Dotted diamond"),
-    ("plaid", "Plaid"),
-    ("sphere", "Sphere"),
-    ("weave", "Weave"),
-    ("divot", "Divot"),
-    ("shingle", "Shingle"),
-    ("wave", "Wave"),
-    ("trellis", "Trellis"),
-    ("zigZag", "Zig zag"),
+const PATTERN_LABELS: [(&str, Message); 54] = [
+    ("pct5", Message::Pattern5Percent),
+    ("pct10", Message::Pattern10Percent),
+    ("pct20", Message::Pattern20Percent),
+    ("pct25", Message::Pattern25Percent),
+    ("pct30", Message::Pattern30Percent),
+    ("pct40", Message::Pattern40Percent),
+    ("pct50", Message::Pattern50Percent),
+    ("pct60", Message::Pattern60Percent),
+    ("pct70", Message::Pattern70Percent),
+    ("pct75", Message::Pattern75Percent),
+    ("pct80", Message::Pattern80Percent),
+    ("pct90", Message::Pattern90Percent),
+    ("horz", Message::Horizontal),
+    ("vert", Message::Vertical),
+    ("ltHorz", Message::LightHorizontal),
+    ("ltVert", Message::LightVertical),
+    ("dkHorz", Message::DarkHorizontal),
+    ("dkVert", Message::DarkVertical),
+    ("narHorz", Message::NarrowHorizontal),
+    ("narVert", Message::NarrowVertical),
+    ("dashHorz", Message::DashedHorizontal),
+    ("dashVert", Message::DashedVertical),
+    ("cross", Message::Cross),
+    ("dnDiag", Message::DownwardDiagonal),
+    ("upDiag", Message::UpwardDiagonal),
+    ("ltDnDiag", Message::LightDownwardDiagonal),
+    ("ltUpDiag", Message::LightUpwardDiagonal),
+    ("dkDnDiag", Message::DarkDownwardDiagonal),
+    ("dkUpDiag", Message::DarkUpwardDiagonal),
+    ("wdDnDiag", Message::WideDownwardDiagonal),
+    ("wdUpDiag", Message::WideUpwardDiagonal),
+    ("dashDnDiag", Message::DashedDownwardDiagonal),
+    ("dashUpDiag", Message::DashedUpwardDiagonal),
+    ("diagCross", Message::DiagonalCross),
+    ("smCheck", Message::SmallCheckerboard),
+    ("lgCheck", Message::LargeCheckerboard),
+    ("smGrid", Message::SmallGrid),
+    ("lgGrid", Message::LargeGrid),
+    ("dotGrid", Message::DottedGrid),
+    ("smConfetti", Message::SmallConfetti),
+    ("lgConfetti", Message::LargeConfetti),
+    ("horzBrick", Message::HorizontalBrick),
+    ("diagBrick", Message::DiagonalBrick),
+    ("solidDmnd", Message::SolidDiamond),
+    ("openDmnd", Message::OutlinedDiamond),
+    ("dotDmnd", Message::DottedDiamond),
+    ("plaid", Message::Plaid),
+    ("sphere", Message::Sphere),
+    ("weave", Message::Weave),
+    ("divot", Message::Divot),
+    ("shingle", Message::Shingle),
+    ("wave", Message::Wave),
+    ("trellis", Message::Trellis),
+    ("zigZag", Message::ZigZag),
 ];
 
 /// The presets the gallery offers, in its 6 rows of 8. `horz`, `vert`, `cross`, `dnDiag`, `upDiag`
@@ -461,7 +462,7 @@ pub fn pattern_gallery() -> impl Iterator<Item = &'static str> {
 
 /// The name the gallery shows for preset `name` (the preset itself when it has none).
 pub fn pattern_label(name: &str) -> &str {
-    PATTERN_LABELS.iter().find(|(n, _)| *n == name).map_or(name, |(_, l)| l)
+    PATTERN_LABELS.iter().find(|(n, _)| *n == name).map_or(name, |(_, label)| tr(*label))
 }
 
 /// The command parameter for `pt` (`shape.fill {pattern}` / `design.background {pattern}`).
@@ -491,7 +492,7 @@ pub fn pattern_editor(ui: &mut Ui, pt: &PatternFill, sc: &ColorScheme) -> Option
     let t = Tokens::get(ui.ctx());
     let mut out: Option<PatternFill> = None;
     let (fg, bg) = (c32(&pt.fg, sc), c32(&pt.bg, sc));
-    ui.label("Pattern");
+    ui.label(tr(Message::Pattern));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         for name in pattern_gallery() {
@@ -507,7 +508,7 @@ pub fn pattern_editor(ui: &mut Ui, pt: &PatternFill, sc: &ColorScheme) -> Option
             }
         }
     });
-    for (label, foreground) in [("Foreground", true), ("Background", false)] {
+    for (label, foreground) in [(tr(Message::Foreground), true), (tr(Message::Background), false)] {
         ui.horizontal(|ui| {
             ui.add_sized(vec2(80.0, 20.0), egui::Label::new(label));
             let cur = if foreground { &pt.fg } else { &pt.bg };

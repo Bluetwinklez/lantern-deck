@@ -6,6 +6,7 @@ use egui::Ui;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::i18n::{Message, english, tr, tr_format};
 use crate::SlideApp;
 use crate::icons::Icon;
 
@@ -40,20 +41,22 @@ impl QatItem {
 }
 
 /// The commands the Customize menu offers as checkboxes, in PowerPoint's order.
+const COMMON: [(&str, Message, Icon); 11] = [
+    ("app.home", Message::Home, Icon::Home),
+    ("file.new", Message::New, Icon::File),
+    ("app.openDialog", Message::Open, Icon::Folder),
+    ("file.save", Message::Save, Icon::Save),
+    ("app.print", Message::Print, Icon::Print),
+    ("edit.undo", Message::Undo, Icon::Undo),
+    ("edit.redo", Message::Redo, Icon::Redo),
+    ("show.fromStart", Message::StartFromBeginning, Icon::PlayFromStart),
+    ("app.find", Message::Find, Icon::Search),
+    ("review.spelling", Message::Spelling, Icon::Spelling),
+    ("app.exportDialog", Message::Export, Icon::Export),
+];
+
 pub fn common() -> Vec<QatItem> {
-    vec![
-        QatItem::new("app.home", "Home", Icon::Home),
-        QatItem::new("file.new", "New", Icon::File),
-        QatItem::new("app.openDialog", "Open", Icon::Folder),
-        QatItem::new("file.save", "Save", Icon::Save),
-        QatItem::new("app.print", "Print", Icon::Print),
-        QatItem::new("edit.undo", "Undo", Icon::Undo),
-        QatItem::new("edit.redo", "Redo", Icon::Redo),
-        QatItem::new("show.fromStart", "Start from Beginning", Icon::PlayFromStart),
-        QatItem::new("app.find", "Find", Icon::Search),
-        QatItem::new("review.spelling", "Spelling", Icon::Spelling),
-        QatItem::new("app.exportDialog", "Export", Icon::Export),
-    ]
+    COMMON.into_iter().map(|(id, label, icon)| QatItem::new(id, english(label), icon)).collect()
 }
 
 /// The toolbar a new install starts with.
@@ -74,7 +77,7 @@ pub fn command(app: &mut SlideApp, p: &Value) -> Result<Value, String> {
     }
     if let Some(id) = p.get("add").and_then(Value::as_str) {
         if !crate::ribbon::known(id) {
-            return Err(format!("unknown command `{id}`"));
+            return Err(tr_format(Message::UnknownCommand, &[&id]));
         }
         if !app.ui.qat.iter().any(|q| q.same(id, &params)) {
             let base = common().into_iter().find(|q| q.id == id);
@@ -122,14 +125,17 @@ pub fn run_index(app: &mut SlideApp, index: usize) -> bool {
 }
 
 fn tip(q: &QatItem, index: usize, mac: bool) -> String {
+    let label = COMMON.iter()
+        .find(|(id, label, _)| *id == q.id.as_str() && english(*label) == q.label.as_str())
+        .map_or(q.label.as_str(), |(_, label, _)| tr(*label));
     let sc =
         lantern_deck_engine::find_command(&q.id).and_then(|c| c.shortcut).or_else(|| crate::UI_COMMANDS.iter().find(|c| c.0 == q.id).and_then(|c| c.2));
     let qat_sc = if !mac && index < 9 { Some(format!("Alt+{}", index + 1)) } else { None };
     match (sc, qat_sc) {
-        (Some(s), Some(qsc)) => format!("{} ({}, {})", q.label, crate::ribbon::pretty_shortcut(s), qsc),
-        (Some(s), None) => format!("{} ({})", q.label, crate::ribbon::pretty_shortcut(s)),
-        (None, Some(qsc)) => format!("{} ({})", q.label, qsc),
-        (None, None) => q.label.clone(),
+        (Some(s), Some(qsc)) => format!("{label} ({}, {qsc})", crate::ribbon::pretty_shortcut(s)),
+        (Some(s), None) => format!("{label} ({})", crate::ribbon::pretty_shortcut(s)),
+        (None, Some(qsc)) => format!("{label} ({qsc})"),
+        (None, None) => label.to_owned(),
     }
 }
 
@@ -145,23 +151,23 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             run(app, q);
         }
         r.context_menu(|ui| {
-            if ui.button("Remove from Quick Access Toolbar").clicked() {
+            if ui.button(tr(Message::RemoveFromQuickAccessToolbar)).clicked() {
                 let _ = command(app, &json!({"remove": q.id, "params": q.params}));
                 ui.close();
             }
         });
     }
-    let r = crate::widgets::icon_toggle(ui, Icon::ChevronDown, "Customize Quick Access Toolbar", true, false);
+    let r = crate::widgets::icon_toggle(ui, Icon::ChevronDown, tr(Message::CustomizeQuickAccessToolbar), true, false);
     egui::Popup::menu(&r).show(|ui| {
-        ui.label(egui::RichText::new("Customize Quick Access Toolbar").strong());
-        for c in common() {
-            let mut on = app.ui.qat.iter().any(|q| q.same(&c.id, &Value::Null));
-            if ui.checkbox(&mut on, &c.label).changed() {
+        ui.label(egui::RichText::new(tr(Message::CustomizeQuickAccessToolbar)).strong());
+        for (id, label, _) in COMMON {
+            let mut on = app.ui.qat.iter().any(|q| q.same(id, &Value::Null));
+            if ui.checkbox(&mut on, tr(label)).changed() {
                 let key = if on { "add" } else { "remove" };
-                let _ = command(app, &json!({key: c.id}));
+                let _ = command(app, &json!({key: id}));
             }
         }
-        let extra: Vec<QatItem> = app.ui.qat.iter().filter(|q| !common().iter().any(|c| q.same(&c.id, &Value::Null))).cloned().collect();
+        let extra: Vec<QatItem> = app.ui.qat.iter().filter(|q| !COMMON.iter().any(|(id, _, _)| q.same(id, &Value::Null))).cloned().collect();
         if !extra.is_empty() {
             ui.separator();
             for q in extra {
@@ -172,8 +178,8 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             }
         }
         ui.separator();
-        ui.label(egui::RichText::new("Right-click any ribbon button to add it.").weak());
-        if ui.button("Reset to Defaults").clicked() {
+        ui.label(egui::RichText::new(tr(Message::RightClickAnyRibbonButtonToAddIt)).weak());
+        if ui.button(tr(Message::ResetToDefaults)).clicked() {
             let _ = command(app, &json!({"reset": true}));
             ui.close();
         }
@@ -184,7 +190,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
 pub fn ribbon_menu(app: &mut SlideApp, r: &egui::Response, icon: Icon, label: &str, id: &str, p: &Value) {
     r.context_menu(|ui| {
         let has = app.ui.qat.iter().any(|q| q.same(id, p));
-        let text = if has { "Remove from Quick Access Toolbar" } else { "Add to Quick Access Toolbar" };
+        let text = if has { tr(Message::RemoveFromQuickAccessToolbar) } else { tr(Message::AddToQuickAccessToolbar) };
         if ui.button(text).clicked() {
             let label = label.replace('\n', " ");
             let key = if has { "remove" } else { "add" };

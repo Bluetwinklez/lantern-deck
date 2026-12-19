@@ -1,5 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Align2, Color32, CornerRadius, Rect, Sense, SlideApp, Stroke, Tokens, Ui, Value, json, pos2, run, scheme, theme, vec2, widgets};
+use crate::i18n::{Message, tr, tr_format};
 
 /// A ColorRef as a command colour parameter.
 pub fn cref_param(c: &lantern_deck_model::ColorRef) -> Value {
@@ -69,14 +70,14 @@ pub(super) fn smartart_gallery(
     let slide = app.session.active().map(|d| d.selection.slide).unwrap_or(0);
     egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
         for (cat, title) in [
-            ("list", "List"),
-            ("process", "Process"),
-            ("cycle", "Cycle"),
-            ("hierarchy", "Hierarchy"),
-            ("relationship", "Relationship"),
-            ("matrix", "Matrix"),
-            ("pyramid", "Pyramid"),
-            ("picture", "Picture"),
+            ("list", tr(Message::List)),
+            ("process", tr(Message::Process)),
+            ("cycle", tr(Message::Cycle)),
+            ("hierarchy", tr(Message::Hierarchy)),
+            ("relationship", tr(Message::Relationship)),
+            ("matrix", tr(Message::Matrix)),
+            ("pyramid", tr(Message::Pyramid)),
+            ("picture", tr(Message::Picture)),
         ] {
             let kinds: Vec<(&str, &str)> = LAYOUTS.iter().copied().filter(|(k, _)| category(k) == cat).collect();
             if kinds.is_empty() {
@@ -224,7 +225,7 @@ pub(super) fn kurbo_flatten(path: &lantern_deck_geom::BezPath, mut f: impl FnMut
 }
 
 pub fn outline_menu(app: &mut SlideApp, ui: &mut Ui, sc: &lantern_deck_color::ColorScheme) {
-    if let Some(c) = widgets::color_grid(ui, sc, Some("No Outline")) {
+    if let Some(c) = widgets::color_grid(ui, sc, Some(tr(Message::NoOutline))) {
         match c {
             Some(c) => {
                 app.last_outline = cref_param(&c);
@@ -233,7 +234,7 @@ pub fn outline_menu(app: &mut SlideApp, ui: &mut Ui, sc: &lantern_deck_color::Co
             None => run(app, "shape.line", json!({"none": true})),
         }
     }
-    ui.menu_button("Weight", |ui| {
+    ui.menu_button(tr(Message::Weight), |ui| {
         for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
             if ui.button(format!("{w} pt")).clicked() {
                 run(app, "shape.line", json!({"width": w}));
@@ -241,15 +242,15 @@ pub fn outline_menu(app: &mut SlideApp, ui: &mut Ui, sc: &lantern_deck_color::Co
             }
         }
     });
-    ui.menu_button("Dashes", |ui| {
+    ui.menu_button(tr(Message::Dashes), |ui| {
         for (l, d) in [
-            ("Solid", "solid"),
-            ("Round Dot", "sysDot"),
-            ("Square Dot", "sysDash"),
-            ("Dash", "dash"),
-            ("Dash Dot", "dashDot"),
-            ("Long Dash", "lgDash"),
-            ("Long Dash Dot", "lgDashDot"),
+            (tr(Message::Solid), "solid"),
+            (tr(Message::RoundDot), "sysDot"),
+            (tr(Message::SquareDot), "sysDash"),
+            (tr(Message::Dash), "dash"),
+            (tr(Message::DashDot), "dashDot"),
+            (tr(Message::LongDash), "lgDash"),
+            (tr(Message::LongDashDot), "lgDashDot"),
         ] {
             if ui.button(l).clicked() {
                 run(app, "shape.line", json!({"dash": d}));
@@ -257,14 +258,14 @@ pub fn outline_menu(app: &mut SlideApp, ui: &mut Ui, sc: &lantern_deck_color::Co
             }
         }
     });
-    ui.menu_button("Arrows", |ui| {
+    ui.menu_button(tr(Message::Arrows), |ui| {
         for (l, h, tl) in [
-            ("None", "none", "none"),
-            ("Arrow at end", "none", "triangle"),
-            ("Arrow at start", "triangle", "none"),
-            ("Arrows at both ends", "triangle", "triangle"),
-            ("Stealth end", "none", "stealth"),
-            ("Oval ends", "oval", "oval"),
+            (tr(Message::None), "none", "none"),
+            (tr(Message::ArrowAtEnd), "none", "triangle"),
+            (tr(Message::ArrowAtStart), "triangle", "none"),
+            (tr(Message::ArrowsAtBothEnds), "triangle", "triangle"),
+            (tr(Message::StealthEnd), "none", "stealth"),
+            (tr(Message::OvalEnds), "oval", "oval"),
         ] {
             if ui.button(l).clicked() {
                 run(app, "shape.line", json!({"head": h, "tail": tl}));
@@ -275,45 +276,45 @@ pub fn outline_menu(app: &mut SlideApp, ui: &mut Ui, sc: &lantern_deck_color::Co
 }
 
 pub fn effects_menu(app: &mut SlideApp, ui: &mut Ui) {
-    ui.menu_button("Shadow", |ui| {
+    ui.menu_button(tr(Message::Shadow), |ui| {
         for (l, v) in [
-            ("No Shadow", "none"),
-            ("Outer", "outer"),
-            ("Bottom", "bottom"),
-            ("Centered", "center"),
-            ("Inner", "inner"),
-            ("Perspective", "perspective"),
+            (tr(Message::NoShadow), "none"),
+            (tr(Message::Outer), "outer"),
+            (tr(Message::Bottom), "bottom"),
+            (tr(Message::Centered), "center"),
+            (tr(Message::Inner), "inner"),
+            (tr(Message::Perspective), "perspective"),
         ] {
             if ui.button(l).clicked() {
                 run(app, "shape.effects", json!({"shadow": v}));
             }
         }
     });
-    ui.menu_button("Reflection", |ui| {
-        for (l, v) in [("No Reflection", "none"), ("Tight", "tight"), ("Half", "half"), ("Full", "full")] {
+    ui.menu_button(tr(Message::Reflection), |ui| {
+        for (l, v) in [(tr(Message::NoReflection), "none"), (tr(Message::Tight), "tight"), (tr(Message::Half), "half"), (tr(Message::Full), "full")] {
             if ui.button(l).clicked() {
                 run(app, "shape.effects", json!({"reflection": v}));
             }
         }
     });
-    ui.menu_button("Glow", |ui| {
-        if ui.button("No Glow").clicked() {
+    ui.menu_button(tr(Message::Glow), |ui| {
+        if ui.button(tr(Message::NoGlow)).clicked() {
             run(app, "shape.effects", json!({"glow": null}));
         }
         for r in [5.0, 8.0, 11.0, 18.0] {
-            if ui.button(format!("{r} pt glow")).clicked() {
+            if ui.button(tr_format(Message::GlowPoints, &[&r])).clicked() {
                 run(app, "shape.effects", json!({"glow": r}));
             }
         }
     });
-    ui.menu_button("Soft Edges", |ui| {
+    ui.menu_button(tr(Message::SoftEdges), |ui| {
         for r in [0.0, 1.0, 2.5, 5.0, 10.0, 25.0] {
-            if ui.button(if r == 0.0 { "No Soft Edges".to_string() } else { format!("{r} pt") }).clicked() {
+            if ui.button(if r == 0.0 { tr(Message::NoSoftEdges).to_string() } else { format!("{r} pt") }).clicked() {
                 run(app, "shape.effects", json!({"softEdges": r}));
             }
         }
     });
-    ui.menu_button("Bevel", |ui| {
+    ui.menu_button(tr(Message::Bevel), |ui| {
         for b in [
             "none",
             "circle",
@@ -334,7 +335,7 @@ pub fn effects_menu(app: &mut SlideApp, ui: &mut Ui) {
             }
         }
     });
-    if ui.button("Format Shape…").clicked() {
+    if ui.button(tr(Message::FormatShape)).clicked() {
         let _ = app.run("view.pane", json!({"pane": "format", "tab": "effects"}));
     }
 }

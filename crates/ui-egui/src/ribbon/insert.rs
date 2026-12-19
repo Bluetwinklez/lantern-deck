@@ -6,24 +6,25 @@ use super::{
     Color32, CornerRadius, Icon, Rect, Sense, SlideApp, Stroke, Tokens, Ui, big, big_button, big_button_ex, enabled, group, json, menu_item, pos2,
     run, tip, vec2,
 };
+use crate::i18n::{Message, tr, tr_format};
 
 /// Photo Album is a split button: the main click starts a new album, the arrow edits one.
 fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
     let en = enabled(app, "insert.photoAlbum");
-    let (main, arrow) = big_button_ex(ui, Icon::Picture, "Photo\nAlbum", en, true, false);
-    let _ = main.clone().on_hover_text(tip("insert.photoAlbum", "Photo Album…"));
-    main.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, en, "Photo Album…"));
+    let (main, arrow) = big_button_ex(ui, Icon::Picture, tr(Message::PhotoAlbumMultiline), en, true, false);
+    let _ = main.clone().on_hover_text(tip("insert.photoAlbum", tr(Message::PhotoAlbumMenu)));
+    main.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, en, tr(Message::PhotoAlbumMenu)));
     if let Some(a) = &arrow {
-        let _ = a.clone().on_hover_text("Photo Album options");
-        a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, en, "Photo Album options"));
+        let _ = a.clone().on_hover_text(tr(Message::PhotoAlbumOptions));
+        a.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, en, tr(Message::PhotoAlbumOptions)));
     }
     if main.clicked() {
         run(app, "insert.photoAlbum", json!({}));
     }
     if let Some(a) = arrow {
         egui::Popup::menu(&a).show(|ui| {
-            menu_item(app, ui, Icon::Picture, "New Photo Album…", "insert.photoAlbum", json!({}));
-            menu_item(app, ui, Icon::Picture, "Edit Photo Album…", "insert.photoAlbumEdit", json!({}));
+            menu_item(app, ui, Icon::Picture, tr(Message::NewPhotoAlbum), "insert.photoAlbum", json!({}));
+            menu_item(app, ui, Icon::Picture, tr(Message::EditPhotoAlbum), "insert.photoAlbumEdit", json!({}));
         });
     }
 }
@@ -32,7 +33,7 @@ fn photo_album_button(app: &mut SlideApp, ui: &mut Ui) {
 
 pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
-        let (main, arrow) = big_button_ex(ui, Icon::NewSlide, "New\nSlide", enabled(app, "slide.new"), true, false);
+        let (main, arrow) = big_button_ex(ui, Icon::NewSlide, tr(Message::NewSlideMultiline), enabled(app, "slide.new"), true, false);
         if main.clicked() {
             run(app, "slide.new", json!({}));
         }
@@ -41,40 +42,40 @@ pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
         }
     });
     group(ui, |ui| {
-        let r = big_button(ui, Icon::Table, "Table", enabled(app, "insert.table"));
+        let r = big_button(ui, Icon::Table, tr(Message::Table), enabled(app, "insert.table"));
         egui::Popup::menu(&r).show(|ui| {
             if let Some((rr, cc)) = table_grid_picker(ui) {
                 run(app, "insert.table", json!({"rows": rr, "cols": cc}));
                 ui.close();
             }
             ui.separator();
-            if ui.button("Insert Table…").clicked() {
+            if ui.button(tr(Message::InsertTableMenu)).clicked() {
                 app.dialog = Some(crate::dialogs::Dialog::new("table"));
                 ui.close();
             }
-            if ui.button("Draw Table").clicked() {
+            if ui.button(tr(Message::DrawTable)).clicked() {
                 app.session.set_tool(lantern_deck_engine::ToolKind::Shape { preset: lantern_deck_engine::tools::DRAW_TABLE.into() });
                 ui.close();
             }
         });
     });
     group(ui, |ui| {
-        big(app, ui, Icon::Picture, "Pictures", "app.insertPictureDialog", json!({}));
+        big(app, ui, Icon::Picture, tr(Message::Pictures), "app.insertPictureDialog", json!({}));
         photo_album_button(app, ui);
-        let r = big_button(ui, Icon::Screenshot, "Screenshot", false);
-        let _ = r.on_hover_text("Screenshot (not available yet)");
+        let r = big_button(ui, Icon::Screenshot, tr(Message::Screenshot), false);
+        let _ = r.on_hover_text(tr(Message::ScreenshotNotAvailableYet));
     });
     group(ui, |ui| {
-        let r = big_button(ui, Icon::Shapes, "Shapes", enabled(app, "shape.insert"));
+        let r = big_button(ui, Icon::Shapes, tr(Message::Shapes), enabled(app, "shape.insert"));
         egui::Popup::menu(&r).show(|ui| {
             if let Some(p) = shapes_gallery(ui) {
                 app.session.set_tool(lantern_deck_engine::ToolKind::Shape { preset: p.to_string() });
             }
         });
-        let r = big_button(ui, Icon::Icons, "Icons", enabled(app, "insert.icon"));
+        let r = big_button(ui, Icon::Icons, tr(Message::Icons), enabled(app, "insert.icon"));
         egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(340.0).show(|ui| icon_library(app, ui));
-        big(app, ui, Icon::SmartArt, "Diagram", "app.dialog", json!({"id": "smartart"}));
-        let r = big_button(ui, Icon::Chart, "Chart", enabled(app, "insert.chart"));
+        big(app, ui, Icon::SmartArt, tr(Message::Diagram), "app.dialog", json!({"id": "smartart"}));
+        let r = big_button(ui, Icon::Chart, tr(Message::Chart), enabled(app, "insert.chart"));
         egui::Popup::menu(&r).show(|ui| {
             for k in chart_menu_types() {
                 if k.is_none() {
@@ -89,47 +90,47 @@ pub(super) fn insert(app: &mut SlideApp, ui: &mut Ui) {
         });
     });
     group(ui, |ui| {
-        let r = big_button(ui, Icon::Zoom, "Zoom", enabled(app, "insert.zoom"));
+        let r = big_button(ui, Icon::Zoom, tr(Message::Zoom), enabled(app, "insert.zoom"));
         egui::Popup::menu(&r).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).width(300.0).show(|ui| zoom_menu(app, ui));
-        big(app, ui, Icon::Link, "Link", "app.dialog", json!({"id": "hyperlink"}));
-        let r = big_button(ui, Icon::Action, "Action", enabled(app, "insert.actionButton"));
+        big(app, ui, Icon::Link, tr(Message::Link), "app.dialog", json!({"id": "hyperlink"}));
+        let r = big_button(ui, Icon::Action, tr(Message::Action), enabled(app, "insert.actionButton"));
         egui::Popup::menu(&r).show(|ui| {
             for k in ["back", "forward", "beginning", "end", "home", "information", "return", "movie", "document", "sound", "help", "custom"] {
-                if ui.button(format!("Action Button: {k}")).clicked() {
+                if ui.button(tr_format(Message::ActionButton, &[&k])).clicked() {
                     run(app, "insert.actionButton", json!({"kind": k}));
                 }
             }
             ui.separator();
             let has_sel = app.session.active().is_some_and(|s| !s.selection.shapes.is_empty());
-            if ui.add_enabled(has_sel, egui::Button::new("Action Settings…")).clicked() {
+            if ui.add_enabled(has_sel, egui::Button::new(tr(Message::ActionSettingsMenu))).clicked() {
                 app.dialog = Some(crate::dialogs::Dialog::new("action"));
             }
         });
     });
     group(ui, |ui| {
-        big(app, ui, Icon::Comment, "Comment", "app.dialog", json!({"id": "comment"}));
+        big(app, ui, Icon::Comment, tr(Message::Comment), "app.dialog", json!({"id": "comment"}));
     });
     group(ui, |ui| {
-        big(app, ui, Icon::TextBox, "Text\nBox", "insert.textBox", json!({}));
-        big(app, ui, Icon::HeaderFooter, "Header &\nFooter", "app.dialog", json!({"id": "headerFooter"}));
-        let r = big_button(ui, Icon::WordArt, "Decorative Text", enabled(app, "insert.wordArt"));
+        big(app, ui, Icon::TextBox, tr(Message::TextBoxMultiline), "insert.textBox", json!({}));
+        big(app, ui, Icon::HeaderFooter, tr(Message::HeaderFooterMultiline), "app.dialog", json!({"id": "headerFooter"}));
+        let r = big_button(ui, Icon::WordArt, tr(Message::DecorativeText), enabled(app, "insert.wordArt"));
         egui::Popup::menu(&r).show(|ui| {
             for i in 0..6 {
-                if ui.button(format!("Decorative Text style {}", i + 1)).clicked() {
+                if ui.button(tr_format(Message::DecorativeTextStyle, &[&(i + 1)])).clicked() {
                     run(app, "insert.wordArt", json!({"style": i}));
                 }
             }
         });
-        big(app, ui, Icon::DateTime, "Date &\nTime", "insert.dateTime", json!({}));
-        big(app, ui, Icon::SlideNumber, "Slide\nNumber", "insert.slideNumber", json!({}));
+        big(app, ui, Icon::DateTime, tr(Message::DateTimeMultiline), "insert.dateTime", json!({}));
+        big(app, ui, Icon::SlideNumber, tr(Message::SlideNumberMultiline), "insert.slideNumber", json!({}));
     });
     group(ui, |ui| {
-        big(app, ui, Icon::Equation, "Equation", "app.dialog", json!({"id": "equation"}));
-        big(app, ui, Icon::Symbol, "Symbol", "app.dialog", json!({"id": "symbol"}));
+        big(app, ui, Icon::Equation, tr(Message::Equation), "app.dialog", json!({"id": "equation"}));
+        big(app, ui, Icon::Symbol, tr(Message::Symbol), "app.dialog", json!({"id": "symbol"}));
     });
     group(ui, |ui| {
-        big(app, ui, Icon::Video, "Video", "app.insertVideoDialog", json!({}));
-        big(app, ui, Icon::Audio, "Audio", "app.insertAudioDialog", json!({}));
+        big(app, ui, Icon::Video, tr(Message::Video), "app.insertVideoDialog", json!({}));
+        big(app, ui, Icon::Audio, tr(Message::Audio), "app.insertAudioDialog", json!({}));
     });
 }
 
@@ -139,7 +140,7 @@ pub fn table_grid_picker(ui: &mut Ui) -> Option<(usize, usize)> {
     let id = ui.scope_id().with("tgrid");
     let mut hover: (usize, usize) = ui.data_mut(|d| d.get_temp(id).unwrap_or((0, 0)));
     let cell = 16.0;
-    let label = if hover.0 > 0 { format!("{}x{} Table", hover.1, hover.0) } else { "Insert Table".into() };
+    let label = if hover.0 > 0 { tr_format(Message::TableDimensions, &[&hover.1, &hover.0]) } else { tr(Message::InsertTable).into() };
     ui.label(label);
     let (rect, resp) = ui.allocate_exact_size(vec2(10.0 * (cell + 2.0), 8.0 * (cell + 2.0)), Sense::click());
     if let Some(p) = resp.hover_pos() {
@@ -192,7 +193,7 @@ fn render_filtered_icons(app: &mut SlideApp, ui: &mut Ui, icons: &[lantern_deck_
         }
     });
     if n == 0 {
-        ui.label("No icons match.");
+        ui.label(tr(Message::NoIconsMatch));
     }
 }
 
@@ -202,7 +203,7 @@ fn icon_library(app: &mut SlideApp, ui: &mut Ui) {
     let (color, hover) = (t.text, t.hover);
     let id = ui.scope_id().with("icon-query");
     let mut query = ui.data_mut(|d| d.get_temp::<String>(id).unwrap_or_default());
-    ui.add(egui::TextEdit::singleline(&mut query).hint_text("Search icons").desired_width(ui.available_width()));
+    ui.add(egui::TextEdit::singleline(&mut query).hint_text(tr(Message::SearchIcons)).desired_width(ui.available_width()));
     let q = query.trim().to_lowercase();
     ui.data_mut(|d| d.insert_temp(id, query));
     let icons = lantern_deck_engine::icons::icons();

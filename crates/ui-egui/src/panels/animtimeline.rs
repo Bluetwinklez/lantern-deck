@@ -5,6 +5,7 @@
 //! come from [`lantern_deck_anim::Timeline`], the same schedule the slide show plays.
 
 use lantern_deck_anim::{EffectTiming, Sequence};
+use crate::i18n::{Message, tr_format};
 
 /// Drags snap to this step (milliseconds), like PowerPoint's 0.05 s granularity.
 pub const SNAP_MS: u32 = 50;
@@ -88,7 +89,7 @@ pub fn dragged_duration(duration_ms: u32, dx: f32, pps: f32, factor: f64) -> u32
 
 /// Tooltip text for a bar: `Start: 0.5s, End: 2.5s`.
 pub fn label(bar: &Bar) -> String {
-    format!("Start: {:.2}s, End: {:.2}s", bar.start, bar.start + bar.span)
+    tr_format(Message::TimingRange, &[&format_args!("{:.2}", bar.start), &format_args!("{:.2}", bar.start + bar.span)])
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ use super::{
     Color32, CornerRadius, Icon, Rect, Sense, ShapeKind, SlideApp, Stroke, Ui, Value, big, big_button, big_button_ex, color_split, group, json,
     menu_item, pos2, rows, run, scheme, small, theme, toggle, vec2, widgets,
 };
+use crate::i18n::{Message, tr, tr_format};
 
 pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
     let tbl = app
@@ -16,31 +17,31 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
             let flags = tbl.as_ref().map(|t| (t.first_row, t.last_row, t.band_row, t.first_col, t.last_col, t.band_col)).unwrap_or_default();
             ui.horizontal(|ui| {
                 let mut a = flags.0;
-                if ui.checkbox(&mut a, "Header Row").changed() {
+                if ui.checkbox(&mut a, tr(Message::HeaderRow)).changed() {
                     run(app, "table.options", json!({"headerRow": a}));
                 }
                 let mut d = flags.3;
-                if ui.checkbox(&mut d, "First Column").changed() {
+                if ui.checkbox(&mut d, tr(Message::FirstColumn)).changed() {
                     run(app, "table.options", json!({"firstColumn": d}));
                 }
             });
             ui.horizontal(|ui| {
                 let mut b = flags.1;
-                if ui.checkbox(&mut b, "Total Row").changed() {
+                if ui.checkbox(&mut b, tr(Message::TotalRow)).changed() {
                     run(app, "table.options", json!({"totalRow": b}));
                 }
                 let mut e = flags.4;
-                if ui.checkbox(&mut e, "Last Column").changed() {
+                if ui.checkbox(&mut e, tr(Message::LastColumn)).changed() {
                     run(app, "table.options", json!({"lastColumn": e}));
                 }
             });
             ui.horizontal(|ui| {
                 let mut c = flags.2;
-                if ui.checkbox(&mut c, "Banded Rows").changed() {
+                if ui.checkbox(&mut c, tr(Message::BandedRows)).changed() {
                     run(app, "table.options", json!({"bandedRows": c}));
                 }
                 let mut f = flags.5;
-                if ui.checkbox(&mut f, "Banded Columns").changed() {
+                if ui.checkbox(&mut f, tr(Message::BandedColumns)).changed() {
                     run(app, "table.options", json!({"bandedColumns": f}));
                 }
             });
@@ -83,12 +84,12 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
     });
     group(ui, |ui| {
         let sc = scheme(app);
-        let (m, a) = color_split(ui, Icon::Shading, "Shading", Color32::from_rgb(0x2E, 0x6F, 0xD8), true);
+        let (m, a) = color_split(ui, Icon::Shading, tr(Message::Shading), Color32::from_rgb(0x2E, 0x6F, 0xD8), true);
         if m.clicked() {
             run(app, "table.cellFill", json!({"color": "accent1"}));
         }
         widgets::color_popup(&a).show(|ui| {
-            if let Some(c) = widgets::color_grid(ui, &sc, Some("No Fill")) {
+            if let Some(c) = widgets::color_grid(ui, &sc, Some(tr(Message::NoFill))) {
                 match c {
                     Some(c) => run(app, "table.cellFill", json!({"color": cref_param(&c)})),
                     None => run(app, "table.cellFill", json!({"none": true})),
@@ -97,29 +98,29 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
         });
     });
     group(ui, |ui| {
-        let r = big_button(ui, Icon::Borders, "Borders", true);
+        let r = big_button(ui, Icon::Borders, tr(Message::Borders), true);
         egui::Popup::menu(&r).show(|ui| {
             let pen = app.table_pen.clone();
             for (label, which) in [
-                ("No Border", "none"),
-                ("All Borders", "all"),
-                ("Outside Borders", "outside"),
-                ("Inside Borders", "inside"),
-                ("Top Border", "top"),
-                ("Bottom Border", "bottom"),
-                ("Left Border", "left"),
-                ("Right Border", "right"),
-                ("Inside Horizontal Border", "insideH"),
-                ("Inside Vertical Border", "insideV"),
-                ("Diagonal Down Border", "diagDown"),
-                ("Diagonal Up Border", "diagUp"),
+                (tr(Message::NoBorder), "none"),
+                (tr(Message::AllBorders), "all"),
+                (tr(Message::OutsideBorders), "outside"),
+                (tr(Message::InsideBorders), "inside"),
+                (tr(Message::TopBorder), "top"),
+                (tr(Message::BottomBorder), "bottom"),
+                (tr(Message::LeftBorder), "left"),
+                (tr(Message::RightBorder), "right"),
+                (tr(Message::InsideHorizontalBorder), "insideH"),
+                (tr(Message::InsideVerticalBorder), "insideV"),
+                (tr(Message::DiagonalDownBorder), "diagDown"),
+                (tr(Message::DiagonalUpBorder), "diagUp"),
             ] {
                 let mut p = pen.clone();
                 p["which"] = json!(which);
                 menu_item(app, ui, Icon::Borders, label, "table.borders", p);
             }
             ui.separator();
-            ui.menu_button("Pen Weight", |ui| {
+            ui.menu_button(tr(Message::PenWeight), |ui| {
                 for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
                     let cur = app.table_pen.get("width").and_then(Value::as_f64) == Some(w);
                     if ui.radio(cur, format!("{w} pt")).clicked() {
@@ -127,15 +128,15 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
                     }
                 }
             });
-            ui.menu_button("Pen Style", |ui| {
-                for (l, d) in [("Solid", "solid"), ("Dash", "dash"), ("Dot", "sysDot"), ("Dash Dot", "dashDot"), ("Long Dash", "lgDash")] {
+            ui.menu_button(tr(Message::PenStyle), |ui| {
+                for (l, d) in [(tr(Message::Solid), "solid"), (tr(Message::Dash), "dash"), (tr(Message::Dot), "sysDot"), (tr(Message::DashDot), "dashDot"), (tr(Message::LongDash), "lgDash")] {
                     let cur = app.table_pen.get("dash").and_then(Value::as_str).unwrap_or("solid") == d;
                     if ui.radio(cur, l).clicked() {
                         app.table_pen["dash"] = json!(d);
                     }
                 }
             });
-            ui.menu_button("Pen Color", |ui| {
+            ui.menu_button(tr(Message::PenColor), |ui| {
                 let sc = scheme(app);
                 if let Some(Some(c)) = widgets::color_grid(ui, &sc, None) {
                     app.table_pen["color"] = cref_param(&c);
@@ -148,7 +149,7 @@ pub(super) fn table_design(app: &mut SlideApp, ui: &mut Ui) {
         use lantern_deck_engine::ToolKind;
         use lantern_deck_engine::tools::{DRAW_TABLE, TABLE_ERASER};
         let cur = app.session.tool.kind.clone();
-        for (icon, label, preset) in [(Icon::Pencil, "Draw Table", DRAW_TABLE), (Icon::Eraser, "Table Eraser", TABLE_ERASER)] {
+        for (icon, label, preset) in [(Icon::Pencil, tr(Message::DrawTable), DRAW_TABLE), (Icon::Eraser, tr(Message::TableEraser), TABLE_ERASER)] {
             let on = matches!(&cur, ToolKind::Shape { preset: p } if p == preset);
             if big_button_ex(ui, icon, label, true, false, on).0.clicked() {
                 app.session.set_tool(if on { ToolKind::Select } else { ToolKind::Shape { preset: preset.into() } });
@@ -191,42 +192,42 @@ pub fn paint_table_style(p: &egui::Painter, r: Rect, id: &str, sc: &lantern_deck
 
 pub(super) fn table_layout(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
-        let r = big_button(ui, Icon::DeleteTable, "Delete", true);
+        let r = big_button(ui, Icon::DeleteTable, tr(Message::Delete), true);
         egui::Popup::menu(&r).show(|ui| {
-            menu_item(app, ui, Icon::DeleteTable, "Delete Columns", "table.deleteColumn", json!({}));
-            menu_item(app, ui, Icon::DeleteTable, "Delete Rows", "table.deleteRow", json!({}));
-            menu_item(app, ui, Icon::DeleteTable, "Delete Table", "edit.delete", json!({}));
+            menu_item(app, ui, Icon::DeleteTable, tr(Message::DeleteColumns), "table.deleteColumn", json!({}));
+            menu_item(app, ui, Icon::DeleteTable, tr(Message::DeleteRows), "table.deleteRow", json!({}));
+            menu_item(app, ui, Icon::DeleteTable, tr(Message::DeleteTable), "edit.delete", json!({}));
         });
-        big(app, ui, Icon::InsertAbove, "Insert\nAbove", "table.insertRowAbove", json!({}));
-        big(app, ui, Icon::InsertBelow, "Insert\nBelow", "table.insertRowBelow", json!({}));
-        big(app, ui, Icon::InsertLeft, "Insert\nLeft", "table.insertColumnLeft", json!({}));
-        big(app, ui, Icon::InsertRight, "Insert\nRight", "table.insertColumnRight", json!({}));
+        big(app, ui, Icon::InsertAbove, tr(Message::InsertAboveMultiline), "table.insertRowAbove", json!({}));
+        big(app, ui, Icon::InsertBelow, tr(Message::InsertBelowMultiline), "table.insertRowBelow", json!({}));
+        big(app, ui, Icon::InsertLeft, tr(Message::InsertLeftMultiline), "table.insertColumnLeft", json!({}));
+        big(app, ui, Icon::InsertRight, tr(Message::InsertRightMultiline), "table.insertColumnRight", json!({}));
     });
     group(ui, |ui| {
-        big(app, ui, Icon::MergeCells, "Merge\nCells", "table.merge", json!({}));
-        big(app, ui, Icon::SplitCells, "Split\nCells", "table.split", json!({}));
+        big(app, ui, Icon::MergeCells, tr(Message::MergeCellsMultiline), "table.merge", json!({}));
+        big(app, ui, Icon::SplitCells, tr(Message::SplitCellsMultiline), "table.split", json!({}));
     });
     group(ui, |ui| {
         rows(ui, |ui| {
-            small(app, ui, Icon::DistributeV, "Distribute Rows", "table.distributeRows", json!({}));
-            small(app, ui, Icon::DistributeH, "Distribute Columns", "table.distributeColumns", json!({}));
+            small(app, ui, Icon::DistributeV, tr(Message::DistributeRows), "table.distributeRows", json!({}));
+            small(app, ui, Icon::DistributeH, tr(Message::DistributeColumns), "table.distributeColumns", json!({}));
         });
     });
     group(ui, |ui| {
         rows(ui, |ui| {
             ui.horizontal(|ui| {
-                toggle(app, ui, Icon::AlignLeft, "Align Left", "format.alignLeft", false);
-                toggle(app, ui, Icon::AlignCenter, "Center", "format.alignCenter", false);
-                toggle(app, ui, Icon::AlignRight, "Align Right", "format.alignRight", false);
+                toggle(app, ui, Icon::AlignLeft, tr(Message::AlignLeft), "format.alignLeft", false);
+                toggle(app, ui, Icon::AlignCenter, tr(Message::Center), "format.alignCenter", false);
+                toggle(app, ui, Icon::AlignRight, tr(Message::AlignRight), "format.alignRight", false);
             });
             ui.horizontal(|ui| {
-                for (l, a) in [("Top", "top"), ("Center", "middle"), ("Bottom", "bottom")] {
-                    if ui.small_button(l).on_hover_text(format!("Align text to the {l} of the cell").to_lowercase()).clicked() {
+                for (l, a) in [(tr(Message::Top), "top"), (tr(Message::Center), "middle"), (tr(Message::Bottom), "bottom")] {
+                    if ui.small_button(l).on_hover_text(tr_format(Message::CellTextAlignmentHint, &[&l]).to_lowercase()).clicked() {
                         run(app, "table.cellAlign", json!({"anchor": a}));
                     }
                 }
-                ui.menu_button("Cell Margins", |ui| {
-                    for (l, preset) in [("Normal", "normal"), ("None", "none"), ("Narrow", "narrow"), ("Wide", "wide")] {
+                ui.menu_button(tr(Message::CellMargins), |ui| {
+                    for (l, preset) in [(tr(Message::Normal), "normal"), (tr(Message::None), "none"), (tr(Message::Narrow), "narrow"), (tr(Message::Wide), "wide")] {
                         if ui.button(l).clicked() {
                             run(app, "table.cellMargins", json!({"preset": preset}));
                             ui.close();

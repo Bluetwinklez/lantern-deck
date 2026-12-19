@@ -1,4 +1,5 @@
 use super::{Color32, CornerRadius, Point, Rect, SlideApp, Stroke, Tokens, Xf, pos2, theme};
+use crate::i18n::{Message, tr};
 
 /// The presentation's drawing guides; the one being dragged at its new place, labelled with its
 /// distance from the slide's centre in points.
@@ -32,11 +33,11 @@ pub(super) fn draw_guides(app: &SlideApp, painter: &egui::Painter, xf: Xf, slide
             let centre = if g.vertical { size.width / 2.0 } else { size.height / 2.0 };
             let off = pos - centre;
             let side = match (g.vertical, off < 0.0, off > 0.0) {
-                (true, true, _) => " left of centre",
-                (true, _, true) => " right of centre",
-                (false, true, _) => " above centre",
-                (false, _, true) => " below centre",
-                _ => " (centre)",
+                (true, true, _) => tr(Message::LeftOfCentre),
+                (true, _, true) => tr(Message::RightOfCentre),
+                (false, true, _) => tr(Message::AboveCentre),
+                (false, _, true) => tr(Message::BelowCentre),
+                _ => tr(Message::Centre),
             };
             let label = format!("{:.0} pt{side}", off.abs());
             let at = if g.vertical { pos2(a.x + 6.0, slide.min.y + 6.0) } else { pos2(slide.min.x + 6.0, a.y + 4.0) };

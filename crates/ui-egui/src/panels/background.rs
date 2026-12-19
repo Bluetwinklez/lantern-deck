@@ -1,5 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::{Fill, SlideApp, Ui, Value, cref_param, json, run, scheme, theme, vec2, widgets};
+use crate::i18n::{Message, tr};
 
 pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
     let sc = scheme(app);
@@ -17,13 +18,13 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
     };
     // What "Apply to All" re-applies: the current slide's background as command params.
     let mut current: Option<Value> = None;
-    ui.label(egui::RichText::new("Fill").font(theme::bold(13.0)));
+    ui.label(egui::RichText::new(tr(Message::Fill)).font(theme::bold(13.0)));
     for (l, k) in [
-        ("Solid fill", "solid"),
-        ("Gradient fill", "gradient"),
-        ("Picture or texture fill", "picture"),
-        ("Pattern fill", "pattern"),
-        ("Follow the layout", "auto"),
+        (tr(Message::SolidFill), "solid"),
+        (tr(Message::GradientFill), "gradient"),
+        (tr(Message::PictureOrTextureFill), "picture"),
+        (tr(Message::PatternFill), "pattern"),
+        (tr(Message::FollowTheLayout), "auto"),
     ] {
         if ui.radio(kind == k, l).clicked() && kind != k {
             match k {
@@ -51,17 +52,17 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
         Some(Fill::Solid { color }) => {
             current = Some(json!({"color": cref_param(color)}));
             ui.horizontal(|ui| {
-                ui.label("Color");
-                let r = widgets::drop_button(ui, "Color", vec2(70.0, 20.0), true);
+                ui.label(tr(Message::Color));
+                let r = widgets::drop_button(ui, tr(Message::Color), vec2(70.0, 20.0), true);
                 widgets::color_popup(&r).show(|ui| {
                     if let Some(Some(c)) = widgets::color_grid(ui, &sc, None) {
                         run(app, "design.background", json!({"color": cref_param(&c)}));
                     }
                 });
             });
-            let mut tr = ((1.0 - color.alpha()) * 100.0) as f32;
-            if ui.add(egui::Slider::new(&mut tr, 0.0..=100.0).text("Transparency").suffix("%")).drag_stopped() {
-                run(app, "design.background", json!({"transparency": (f64::from(tr) / 100.0).clamp(0.0, 1.0)}));
+            let mut transparency = ((1.0 - color.alpha()) * 100.0) as f32;
+            if ui.add(egui::Slider::new(&mut transparency, 0.0..=100.0).text(tr(Message::Transparency)).suffix("%")).drag_stopped() {
+                run(app, "design.background", json!({"transparency": (f64::from(transparency) / 100.0).clamp(0.0, 1.0)}));
             }
         }
         Some(Fill::Gradient(g)) => {
@@ -77,7 +78,7 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
             }
         }
         Some(Fill::Picture(pf)) => {
-            if ui.button("Insert picture from file…").clicked()
+            if ui.button(tr(Message::InsertPictureFromFile)).clicked()
                 && let Some(pick) = app.services.pick_open.as_mut()
                 && let Some(path) = pick("picture")
                 && let Some(Ok(bytes)) = app.services.read.as_ref().map(|r| r(&path))
@@ -91,13 +92,13 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
     ui.add_space(4.0);
     let hide = app.session.active().and_then(|d| d.current_slide().map(|s| !s.show_master_shapes)).unwrap_or(false);
     let mut h = hide;
-    if ui.checkbox(&mut h, "Hide background graphics").changed() {
+    if ui.checkbox(&mut h, tr(Message::HideBackgroundGraphics)).changed() {
         run(app, "design.hideBackgroundGraphics", json!({"hide": h}));
     }
     ui.add_space(8.0);
     let picture = matches!(fill, Some(Fill::Picture(_)));
     ui.horizontal(|ui| {
-        if ui.add_enabled(current.is_some() || picture, egui::Button::new("Apply to All")).clicked() {
+        if ui.add_enabled(current.is_some() || picture, egui::Button::new(tr(Message::ApplyToAll))).clicked() {
             if let Some(Value::Object(mut o)) = current.clone() {
                 o.insert("all".into(), json!(true));
                 run(app, "design.background", Value::Object(o));
@@ -105,7 +106,7 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
                 run(app, "design.background", json!({"copy": true}));
             }
         }
-        if ui.button("Reset Background").clicked() {
+        if ui.button(tr(Message::ResetBackground)).clicked() {
             run(app, "design.background", json!({"reset": true}));
         }
     });
@@ -116,20 +117,20 @@ pub(super) fn background(app: &mut SlideApp, ui: &mut Ui) {
 fn picture_background_options(app: &mut SlideApp, ui: &mut Ui, pf: &lantern_deck_model::style::PictureFill) {
     use lantern_deck_model::style::PictureMode;
     let alpha = pf.alpha.unwrap_or(1.0);
-    let mut tr = ((1.0 - alpha) * 100.0) as f32;
-    if ui.add(egui::Slider::new(&mut tr, 0.0..=100.0).text("Transparency").suffix("%")).drag_stopped() {
-        run(app, "design.background", json!({"transparency": (f64::from(tr) / 100.0).clamp(0.0, 1.0)}));
+    let mut transparency = ((1.0 - alpha) * 100.0) as f32;
+    if ui.add(egui::Slider::new(&mut transparency, 0.0..=100.0).text(tr(Message::Transparency)).suffix("%")).drag_stopped() {
+        run(app, "design.background", json!({"transparency": (f64::from(transparency) / 100.0).clamp(0.0, 1.0)}));
     }
     let mut tile = matches!(pf.mode, PictureMode::Tile { .. });
-    if ui.checkbox(&mut tile, "Tile picture as texture").changed() {
+    if ui.checkbox(&mut tile, tr(Message::TilePictureAsTexture)).changed() {
         run(app, "design.background", json!({"pictureProps": {"tile": tile}}));
     }
     let PictureMode::Tile { tx, ty, sx, sy, flip, align } = &pf.mode else { return };
     for (label, id, value, suffix, scale) in [
-        ("Offset X", "bg-ox", *tx, " pt", 1.0),
-        ("Offset Y", "bg-oy", *ty, " pt", 1.0),
-        ("Scale X", "bg-sx", *sx * 100.0, "%", 0.01),
-        ("Scale Y", "bg-sy", *sy * 100.0, "%", 0.01),
+        (tr(Message::OffsetX), "bg-ox", *tx, " pt", 1.0),
+        (tr(Message::OffsetY), "bg-oy", *ty, " pt", 1.0),
+        (tr(Message::ScaleX), "bg-sx", *sx * 100.0, "%", 0.01),
+        (tr(Message::ScaleY), "bg-sy", *sy * 100.0, "%", 0.01),
     ] {
         ui.horizontal(|ui| {
             ui.add_sized(vec2(72.0, 20.0), egui::Label::new(label));
@@ -145,29 +146,29 @@ fn picture_background_options(app: &mut SlideApp, ui: &mut Ui, pf: &lantern_deck
         });
     }
     let align_name = match align.as_str() {
-        "t" => "Top",
-        "tr" => "Top Right",
-        "l" => "Left",
-        "ctr" => "Center",
-        "r" => "Right",
-        "bl" => "Bottom Left",
-        "b" => "Bottom",
-        "br" => "Bottom Right",
-        _ => "Top Left",
+        "t" => tr(Message::Top),
+        "tr" => tr(Message::TopRight),
+        "l" => tr(Message::Left),
+        "ctr" => tr(Message::Center),
+        "r" => tr(Message::Right),
+        "bl" => tr(Message::BottomLeft),
+        "b" => tr(Message::Bottom),
+        "br" => tr(Message::BottomRight),
+        _ => tr(Message::TopLeft),
     };
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(72.0, 20.0), egui::Label::new("Alignment"));
+        let field = ui.add_sized(vec2(72.0, 20.0), egui::Label::new(tr(Message::Alignment)));
         let combo = egui::ComboBox::from_id_salt("bg-align").selected_text(align_name).width(140.0).show_ui(ui, |ui| {
             for (k, l) in [
-                ("tl", "Top Left"),
-                ("t", "Top"),
-                ("tr", "Top Right"),
-                ("l", "Left"),
-                ("ctr", "Center"),
-                ("r", "Right"),
-                ("bl", "Bottom Left"),
-                ("b", "Bottom"),
-                ("br", "Bottom Right"),
+                ("tl", tr(Message::TopLeft)),
+                ("t", tr(Message::Top)),
+                ("tr", tr(Message::TopRight)),
+                ("l", tr(Message::Left)),
+                ("ctr", tr(Message::Center)),
+                ("r", tr(Message::Right)),
+                ("bl", tr(Message::BottomLeft)),
+                ("b", tr(Message::Bottom)),
+                ("br", tr(Message::BottomRight)),
             ] {
                 if ui.selectable_label(align == k, l).clicked() {
                     run(app, "design.background", json!({"pictureProps": {"align": k}}));
@@ -177,15 +178,15 @@ fn picture_background_options(app: &mut SlideApp, ui: &mut Ui, pf: &lantern_deck
         let _ = combo.response.labelled_by(field.id);
     });
     let mirror_name = match flip.as_str() {
-        "x" => "Horizontal",
-        "y" => "Vertical",
-        "xy" => "Both",
-        _ => "None",
+        "x" => tr(Message::Horizontal),
+        "y" => tr(Message::Vertical),
+        "xy" => tr(Message::Both),
+        _ => tr(Message::None),
     };
     ui.horizontal(|ui| {
-        let field = ui.add_sized(vec2(72.0, 20.0), egui::Label::new("Mirror"));
+        let field = ui.add_sized(vec2(72.0, 20.0), egui::Label::new(tr(Message::Mirror)));
         let combo = egui::ComboBox::from_id_salt("bg-mirror").selected_text(mirror_name).width(140.0).show_ui(ui, |ui| {
-            for (k, l) in [("none", "None"), ("x", "Horizontal"), ("y", "Vertical"), ("xy", "Both")] {
+            for (k, l) in [("none", tr(Message::None)), ("x", tr(Message::Horizontal)), ("y", tr(Message::Vertical)), ("xy", tr(Message::Both))] {
                 if ui.selectable_label(flip == k, l).clicked() {
                     run(app, "design.background", json!({"pictureProps": {"mirror": k}}));
                 }

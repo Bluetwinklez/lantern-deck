@@ -3,6 +3,7 @@ use super::{
     Align2, Color32, CornerRadius, Icon, Rect, Sense, SlideApp, Stroke, Tokens, Ui, big, big_button, enabled, group, json, pos2, run, scheme,
     small_button, theme, vec2, widgets,
 };
+use crate::i18n::{Message, tr, tr_format};
 
 // ---------- Design ----------
 
@@ -29,7 +30,7 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
         {
             run(app, "design.theme", json!({"name": n}));
         }
-        if small_button(ui, Icon::Themes, "Browse for Themes…", enabled(app, "design.browseTheme"), false).clicked() {
+        if small_button(ui, Icon::Themes, tr(Message::BrowseForThemes), enabled(app, "design.browseTheme"), false).clicked() {
             run(app, "app.browseThemeDialog", json!({}));
         }
     });
@@ -57,8 +58,8 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
         });
     }
     group(ui, |ui| {
-        let r = big_button(ui, Icon::Colors, "Colors", true);
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Colors"));
+        let r = big_button(ui, Icon::Colors, tr(Message::Colors), true);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::Colors)));
         egui::Popup::menu(&r).width(240.0).show(|ui| {
             for cs in lantern_deck_model::theme::builtin_color_schemes() {
                 ui.horizontal(|ui| {
@@ -79,13 +80,13 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                 });
             }
             ui.separator();
-            if ui.button("Customize Colors…").clicked() {
+            if ui.button(tr(Message::CustomizeColors)).clicked() {
                 run(app, "design.colors", json!({}));
                 ui.close();
             }
         });
-        let r = big_button(ui, Icon::Fonts, "Fonts", true);
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Fonts"));
+        let r = big_button(ui, Icon::Fonts, tr(Message::Fonts), true);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::Fonts)));
         egui::Popup::menu(&r).width(220.0).show(|ui| {
             for fs in lantern_deck_model::theme::builtin_font_schemes() {
                 if ui.button(format!("{}\n   {} / {}", fs.name, fs.major.latin, fs.minor.latin)).clicked() {
@@ -93,13 +94,13 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                 }
             }
             ui.separator();
-            if ui.button("Customize Fonts…").clicked() {
+            if ui.button(tr(Message::CustomizeFonts)).clicked() {
                 run(app, "design.fonts", json!({}));
                 ui.close();
             }
         });
-        let r = big_button(ui, Icon::ShapeEffects, "Effects", true);
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Effects"));
+        let r = big_button(ui, Icon::ShapeEffects, tr(Message::Effects), true);
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::Effects)));
         egui::Popup::menu(&r).width(180.0).show(|ui| {
             for fs in lantern_deck_model::theme::builtin_format_schemes() {
                 if ui.button(&fs.name).clicked() {
@@ -108,7 +109,7 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                 }
             }
         });
-        let r = big_button(ui, Icon::BackgroundStyles, "Background\nStyles", true);
+        let r = big_button(ui, Icon::BackgroundStyles, tr(Message::BackgroundStylesMultiline), true);
         egui::Popup::menu(&r).show(|ui| {
             egui::Grid::new("bgstyles").show(ui, |ui| {
                 let sc = scheme(app);
@@ -127,7 +128,7 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                     };
                     let (rect, resp) = ui.allocate_exact_size(vec2(48.0, 28.0), Sense::click());
                     ui.painter().rect(rect, CornerRadius::same(2), shade, Stroke::new(1.0, Tokens::get(ui.ctx()).border), egui::StrokeKind::Inside);
-                    if resp.on_hover_text(format!("Style {i}")).clicked() {
+                    if resp.on_hover_text(tr_format(Message::Style, &[&i])).clicked() {
                         run(app, "design.background", json!({"style": i, "all": true}));
                         ui.close();
                     }
@@ -136,28 +137,28 @@ pub(super) fn design(app: &mut SlideApp, ui: &mut Ui) {
                     }
                 }
             });
-            if ui.button("Reset Slide Background").clicked() {
+            if ui.button(tr(Message::ResetSlideBackground)).clicked() {
                 run(app, "design.background", json!({"reset": true}));
             }
         });
     });
     group(ui, |ui| {
-        let r = big_button(ui, Icon::SlideSize, "Slide\nSize", true);
+        let r = big_button(ui, Icon::SlideSize, tr(Message::SlideSizeMultiline), true);
         egui::Popup::menu(&r).show(|ui| {
-            if ui.button("Standard (4:3)").clicked() {
+            if ui.button(tr(Message::Standard43)).clicked() {
                 run(app, "design.slideSize", json!({"preset": "standard"}));
             }
-            if ui.button("Widescreen (16:9)").clicked() {
+            if ui.button(tr(Message::Widescreen169)).clicked() {
                 run(app, "design.slideSize", json!({"preset": "widescreen"}));
             }
-            if ui.button("Page Setup…").clicked() {
+            if ui.button(tr(Message::PageSetup)).clicked() {
                 app.dialog = Some(crate::dialogs::Dialog::new("slideSize"));
             }
         });
-        big(app, ui, Icon::FormatBackground, "Format\nBackground", "view.pane", json!({"pane": "background"}));
+        big(app, ui, Icon::FormatBackground, tr(Message::FormatBackgroundMultiline), "view.pane", json!({"pane": "background"}));
     });
     group(ui, |ui| {
-        big(app, ui, Icon::DesignIdeas, "Design\nIdeas", "view.pane", json!({"pane": "designer"}));
+        big(app, ui, Icon::DesignIdeas, tr(Message::DesignIdeasMultiline), "view.pane", json!({"pane": "designer"}));
     });
 }
 

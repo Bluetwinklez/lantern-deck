@@ -5,16 +5,17 @@
 use lantern_deck_model::style::Effects;
 use egui::{Color32, CornerRadius, Painter, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 
+use crate::i18n::{Message, tr, tr_format};
 use crate::theme::Tokens;
 
 const TILE: egui::Vec2 = vec2(46.0, 38.0);
-const SHADOWS: [(&str, &str); 6] = [
-    ("none", "No shadow"),
-    ("outer", "Outer shadow"),
-    ("bottom", "Bottom shadow"),
-    ("center", "Centered shadow"),
-    ("inner", "Inner shadow"),
-    ("perspective", "Perspective shadow"),
+const SHADOWS: [(&str, Message); 6] = [
+    ("none", Message::NoShadowSentence),
+    ("outer", Message::OuterShadow),
+    ("bottom", Message::BottomShadow),
+    ("center", Message::CenteredShadow),
+    ("inner", Message::InnerShadow),
+    ("perspective", Message::PerspectiveShadow),
 ];
 /// The glow radii (pt) the ribbon's Glow menu offers.
 pub(super) const GLOWS: [f64; 4] = [5.0, 8.0, 11.0, 18.0];
@@ -40,7 +41,7 @@ pub(super) fn shadow_row(ui: &mut Ui, current: &str) -> Option<&'static str> {
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
         for (id, label) in SHADOWS {
-            if tile(ui, label, id == current, |p, r| paint_shadow(p, r, id)).clicked() {
+            if tile(ui, tr(label), id == current, |p, r| paint_shadow(p, r, id)).clicked() {
                 picked = Some(id);
             }
         }
@@ -53,7 +54,7 @@ pub(super) fn glow_row(ui: &mut Ui, current: f64) -> Option<f64> {
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
         for r in std::iter::once(0.0).chain(GLOWS) {
-            let label = if r == 0.0 { "No glow".to_string() } else { format!("{r} pt glow") };
+            let label = if r == 0.0 { tr(Message::NoGlowSentence).to_string() } else { tr_format(Message::GlowPoints, &[&r]) };
             if tile(ui, &label, r == current, |p, rect| paint_glow(p, rect, r)).clicked() {
                 picked = Some(r);
             }
@@ -67,7 +68,7 @@ pub(super) fn soft_edge_row(ui: &mut Ui, current: f64) -> Option<f64> {
     let mut picked = None;
     ui.horizontal_wrapped(|ui| {
         for r in SOFT_EDGES {
-            let label = if r == 0.0 { "No soft edges".to_string() } else { format!("{r} pt soft edges") };
+            let label = if r == 0.0 { tr(Message::NoSoftEdgesSentence).to_string() } else { tr_format(Message::SoftEdgesPoints, &[&r]) };
             if tile(ui, &label, r == current, |p, rect| paint_soft(p, rect, r)).clicked() {
                 picked = Some(r);
             }

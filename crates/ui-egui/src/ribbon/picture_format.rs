@@ -5,42 +5,43 @@ use super::{
     Color32, CornerRadius, Icon, Rect, SlideApp, Stroke, Ui, Value, big, big_button, color_split, enabled, group, json, pos2, rows, run, scheme,
     small, small_button_ex, theme, vec2, widgets,
 };
+use crate::i18n::{Message, tr, tr_format};
 
 /// Render the Picture Format tab's corrections, colour, artistic effects, transparency, styles,
 /// border, and picture actions.
 pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
-        let r = big_button(ui, Icon::RemoveBackground, "Remove\nBackground", enabled(app, "picture.removeBackground"));
+        let r = big_button(ui, Icon::RemoveBackground, tr(Message::RemoveBackgroundMultiline), enabled(app, "picture.removeBackground"));
         egui::Popup::menu(&r).show(|ui| {
-            for (label, tol) in [("Remove Background", 20.0), ("Remove More (looser)", 35.0), ("Remove Less (tighter)", 10.0)] {
+            for (label, tol) in [(tr(Message::RemoveBackground), 20.0), (tr(Message::RemoveMoreLooser), 35.0), (tr(Message::RemoveLessTighter), 10.0)] {
                 if ui.button(label).clicked() {
                     run(app, "picture.removeBackground", json!({"tolerance": tol}));
                 }
             }
         });
-        let r = big_button(ui, Icon::Corrections, "Corrections", true);
+        let r = big_button(ui, Icon::Corrections, tr(Message::Corrections), true);
         egui::Popup::menu(&r).show(|ui| {
             for b in [-0.4, -0.2, 0.0, 0.2, 0.4] {
-                if ui.button(format!("Brightness {:+}%", (b * 100.0) as i32)).clicked() {
+                if ui.button(tr_format(Message::BrightnessPercent, &[&format_args!("{:+}", (b * 100.0) as i32)])).clicked() {
                     run(app, "picture.adjust", json!({"brightness": b}));
                 }
             }
             ui.separator();
             for c in [-0.4, -0.2, 0.0, 0.2, 0.4] {
-                if ui.button(format!("Contrast {:+}%", (c * 100.0) as i32)).clicked() {
+                if ui.button(tr_format(Message::ContrastPercent, &[&format_args!("{:+}", (c * 100.0) as i32)])).clicked() {
                     run(app, "picture.adjust", json!({"contrast": c}));
                 }
             }
         });
-        let r = big_button(ui, Icon::ColorAdjust, "Color", true);
+        let r = big_button(ui, Icon::ColorAdjust, tr(Message::Color), true);
         egui::Popup::menu(&r).show(|ui| {
             for s in [0.0, 0.33, 0.66, 1.0, 1.5, 2.0, 3.0] {
-                if ui.button(format!("Saturation {}%", (s * 100.0) as i32)).clicked() {
+                if ui.button(tr_format(Message::SaturationPercent, &[&((s * 100.0) as i32)])).clicked() {
                     run(app, "picture.adjust", json!({"saturation": s}));
                 }
             }
             ui.separator();
-            ui.label("Recolor");
+            ui.label(tr(Message::Recolor));
             let sc = scheme(app);
             let presets = lantern_deck_engine::cmd::recolor::presets();
             let names: Vec<String> = presets.iter().map(|(_, l)| l.clone()).collect();
@@ -62,14 +63,14 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
             ui.separator();
             // As in PowerPoint, the pointer picks the colour in the picture itself: a colour
             // chosen from a grid almost never matches a photo's pixels.
-            if ui.button("Set Transparent Color").on_hover_text("Click a colour in the picture to make it transparent").clicked() {
+            if ui.button(tr(Message::SetTransparentColor)).on_hover_text(tr(Message::ClickAColourInThePictureToMakeItTransparent)).clicked() {
                 crate::eyedropper::request_transparent_color(ui.ctx());
                 ui.close();
             }
         });
-        let r = big_button(ui, Icon::ArtisticEffects, "Artistic\nEffects", enabled(app, "picture.artisticEffect"));
+        let r = big_button(ui, Icon::ArtisticEffects, tr(Message::ArtisticEffectsMultiline), enabled(app, "picture.artisticEffect"));
         egui::Popup::menu(&r).show(|ui| {
-            if ui.button("None").clicked() {
+            if ui.button(tr(Message::None)).clicked() {
                 run(app, "picture.artisticEffect", json!({"effect": "none"}));
             }
             for (e, l) in lantern_deck_engine::cmd::artistic::EFFECTS {
@@ -78,7 +79,7 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
                 }
             }
         });
-        let r = big_button(ui, Icon::Transparency, "Transparency", true);
+        let r = big_button(ui, Icon::Transparency, tr(Message::Transparency), true);
         egui::Popup::menu(&r).show(|ui| {
             for tr in [0.0, 0.15, 0.3, 0.5, 0.65, 0.8, 0.95] {
                 if ui.button(format!("{}%", (tr * 100.0) as i32)).clicked() {
@@ -87,9 +88,9 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
             }
         });
         rows(ui, |ui| {
-            small(app, ui, Icon::ChangePicture, "Change Picture", "app.changePictureDialog", json!({}));
-            small(app, ui, Icon::ResetPicture, "Reset Picture", "picture.reset", json!({}));
-            let (main, arrow) = small_button_ex(ui, Icon::CompressPictures, "Compress Pictures", enabled(app, "picture.compress"), false, true);
+            small(app, ui, Icon::ChangePicture, tr(Message::ChangePicture), "app.changePictureDialog", json!({}));
+            small(app, ui, Icon::ResetPicture, tr(Message::ResetPicture), "picture.reset", json!({}));
+            let (main, arrow) = small_button_ex(ui, Icon::CompressPictures, tr(Message::CompressPictures), enabled(app, "picture.compress"), false, true);
             if let Some(arrow) = arrow {
                 widgets::split_popup(&main, &arrow)
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -114,7 +115,7 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
         let mut picked = tiles(ui, inline_styles(ui));
         // Every style, in rows, behind the gallery's arrow (PowerPoint's More).
         let more = widgets::drop_button(ui, "", vec2(14.0, 52.0), true);
-        more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "More Picture Styles"));
+        more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::MorePictureStyles)));
         // Six to a row: the 24 styles in four rows.
         egui::Popup::menu(&more).width(6.0 * (STYLE_TILE.x + 2.0) + 16.0).show(|ui| {
             ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
@@ -131,33 +132,33 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
     });
     group(ui, |ui| {
         let sc = scheme(app);
-        let (m, a) = color_split(ui, Icon::QuickStyles, "Picture Border", Color32::BLACK, true);
+        let (m, a) = color_split(ui, Icon::QuickStyles, tr(Message::PictureBorder), Color32::BLACK, true);
         if m.clicked() {
             run(app, "shape.line", json!({"color": "#000000", "width": 1.0}));
         }
         widgets::color_popup(&a).show(|ui| {
-            if let Some(c) = widgets::color_grid(ui, &sc, Some("No Outline")) {
+            if let Some(c) = widgets::color_grid(ui, &sc, Some(tr(Message::NoOutline))) {
                 match c {
                     Some(c) => run(app, "shape.line", json!({"color": cref_param(&c)})),
                     None => run(app, "shape.line", json!({"none": true})),
                 }
             }
             ui.separator();
-            ui.menu_button("Weight", |ui| {
+            ui.menu_button(tr(Message::Weight), |ui| {
                 for w in [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0] {
                     if ui.button(format!("{w} pt")).clicked() {
                         run(app, "shape.line", json!({"width": w}));
                     }
                 }
             });
-            ui.menu_button("Dashes", |ui| {
+            ui.menu_button(tr(Message::Dashes), |ui| {
                 for (l, d) in [
-                    ("Solid", "solid"),
-                    ("Round Dot", "sysDot"),
-                    ("Square Dot", "sysDash"),
-                    ("Dash", "dash"),
-                    ("Dash Dot", "dashDot"),
-                    ("Long Dash", "lgDash"),
+                    (tr(Message::Solid), "solid"),
+                    (tr(Message::RoundDot), "sysDot"),
+                    (tr(Message::SquareDot), "sysDash"),
+                    (tr(Message::Dash), "dash"),
+                    (tr(Message::DashDot), "dashDot"),
+                    (tr(Message::LongDash), "lgDash"),
                 ] {
                     if ui.button(l).clicked() {
                         run(app, "shape.line", json!({"dash": d}));
@@ -165,21 +166,21 @@ pub(super) fn picture_format(app: &mut SlideApp, ui: &mut Ui) {
                 }
             });
         });
-        if ui.small_button("Reset Style").on_hover_text("Remove the picture style").clicked() {
+        if ui.small_button(tr(Message::ResetStyle)).on_hover_text(tr(Message::RemoveThePictureStyle)).clicked() {
             run(app, "picture.style", json!({"style": "none"}));
         }
-        big(app, ui, Icon::AltText, "Alt\nText", "app.dialog", json!({"id": "altText"}));
+        big(app, ui, Icon::AltText, tr(Message::AltTextMultiline), "app.dialog", json!({"id": "altText"}));
     });
     arrange_group(app, ui);
     group(ui, |ui| {
-        let r = big_button(ui, Icon::Crop, "Crop", true);
+        let r = big_button(ui, Icon::Crop, tr(Message::Crop), true);
         egui::Popup::menu(&r).show(|ui| {
-            ui.label("Crop to Shape");
+            ui.label(tr(Message::CropToShape));
             if let Some(p) = shapes_gallery(ui) {
                 run(app, "shape.change", json!({"preset": p}));
             }
             ui.separator();
-            for (l, v) in [("Crop 10% each side", 0.1), ("Crop 20% each side", 0.2), ("Reset Crop", 0.0)] {
+            for (l, v) in [(tr(Message::Crop10EachSide), 0.1), (tr(Message::Crop20EachSide), 0.2), (tr(Message::ResetCrop), 0.0)] {
                 if ui.button(l).clicked() {
                     run(app, "picture.crop", json!({"left": v, "top": v, "right": v, "bottom": v}));
                 }
@@ -291,29 +292,29 @@ fn paint_recolor(p: &egui::Painter, r: Rect, id: &str, sc: &lantern_deck_color::
 fn compress_menu(app: &mut SlideApp, ui: &mut Ui) {
     let id = egui::Id::unique("compress_pictures_opts");
     let (mut ppi, mut only_selected, mut delete_cropped): (u32, bool, bool) = ui.data_mut(|d| d.get_temp(id).unwrap_or((220, true, true)));
-    ui.label(egui::RichText::new("Compression options").strong());
-    ui.checkbox(&mut only_selected, "Apply only to this picture");
-    ui.checkbox(&mut delete_cropped, "Delete cropped areas of pictures");
+    ui.label(egui::RichText::new(tr(Message::CompressionOptions)).strong());
+    ui.checkbox(&mut only_selected, tr(Message::ApplyOnlyToThisPicture));
+    ui.checkbox(&mut delete_cropped, tr(Message::DeleteCroppedAreasOfPictures));
     ui.separator();
-    ui.label(egui::RichText::new("Resolution").strong());
+    ui.label(egui::RichText::new(tr(Message::ExportVideoResolution)).strong());
     for (v, label) in [
-        (330, "HD (330 ppi): good quality for high-definition displays"),
-        (220, "Print (220 ppi): excellent quality on most printers and screens"),
-        (150, "Web (150 ppi): good for web pages and projectors"),
-        (96, "E-mail (96 ppi): minimise document size for sharing"),
+        (330, tr(Message::CompressionHd)),
+        (220, tr(Message::CompressionPrint)),
+        (150, tr(Message::CompressionWeb)),
+        (96, tr(Message::CompressionEmail)),
     ] {
         ui.radio_value(&mut ppi, v, label);
     }
     ui.data_mut(|d| d.insert_temp(id, (ppi, only_selected, delete_cropped)));
     ui.separator();
-    if ui.button("Compress").clicked() {
+    if ui.button(tr(Message::Compress)).clicked() {
         let p = json!({"ppi": ppi, "deleteCropped": delete_cropped, "all": !only_selected});
         match app.session.execute("picture.compress", &p) {
             Ok(r) => {
                 let kb = |v: &Value| v.as_u64().unwrap_or(0) / 1024;
                 let msg = match r["pictures"].as_u64().unwrap_or(0) {
-                    0 => "Pictures are already at or below that resolution".to_string(),
-                    n => format!("Compressed {n} picture(s): {} KB → {} KB", kb(&r["before"]), kb(&r["after"])),
+                    0 => tr(Message::PicturesAreAlreadyAtOrBelowThatResolution).to_string(),
+                    n => tr_format(Message::PictureCompressionResult, &[&n, &kb(&r["before"]), &kb(&r["after"])]),
                 };
                 app.set_status(msg);
             }

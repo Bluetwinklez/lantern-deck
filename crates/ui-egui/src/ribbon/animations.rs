@@ -3,6 +3,7 @@ use super::{
     Align2, AnimClass, CornerRadius, Icon, Rect, Sense, SlideApp, Tokens, Ui, big, big_button, big_button_ex, dropdown, enabled, group, icons, json,
     pos2, rows, run, theme, vec2, widgets,
 };
+use crate::i18n::{Message, tr, tr_format};
 
 // ---------- Animations ----------
 
@@ -16,8 +17,8 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
     });
     group(ui, |ui| {
         let playing = app.anim_preview_active();
-        let (resp, _) = big_button_ex(ui, Icon::Preview, "Preview", true, false, playing);
-        if resp.on_hover_text("Play this slide's animations on the canvas").clicked() {
+        let (resp, _) = big_button_ex(ui, Icon::Preview, tr(Message::Preview), true, false, playing);
+        if resp.on_hover_text(tr(Message::PlayThisSlideSAnimationsOnTheCanvas)).clicked() {
             run(app, "animation.preview", json!({}));
         }
     });
@@ -62,7 +63,7 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
         let more = widgets::drop_button(ui, "", vec2(14.0, 52.0), has_sel);
         egui::Popup::menu(&more).width(420.0).show(|ui| {
             for (cls, label) in
-                [(AnimClass::Entrance, "Entrance"), (AnimClass::Emphasis, "Emphasis"), (AnimClass::Exit, "Exit"), (AnimClass::Path, "Motion Paths")]
+                [(AnimClass::Entrance, tr(Message::Entrance)), (AnimClass::Emphasis, tr(Message::Emphasis)), (AnimClass::Exit, tr(Message::Exit)), (AnimClass::Path, tr(Message::MotionPaths))]
             {
                 ui.label(egui::RichText::new(label).font(theme::bold(12.0)));
                 ui.horizontal_wrapped(|ui| {
@@ -84,7 +85,7 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
         let effect = cur.as_ref().map(|c| c.effect.as_str()).unwrap_or_default();
         let build = cur.as_ref().map(|c| text_build_id(c.text_build));
         let build_rows = marked_options(&["asOne", "byParagraph"], build);
-        let r = big_button(ui, Icon::EffectOptions, "Effect\nOptions", !effect_rows.is_empty());
+        let r = big_button(ui, Icon::EffectOptions, tr(Message::EffectOptionsMultiline), !effect_rows.is_empty());
         egui::Popup::menu(&r).show(|ui| {
             for &(o, on) in &effect_rows {
                 if ui.selectable_label(on, animation_option_label(effect, o)).clicked() {
@@ -94,7 +95,7 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
             }
             ui.separator();
             for &(id, on) in &build_rows {
-                let label = if id == "byParagraph" { "By Paragraph" } else { "As One Object" };
+                let label = if id == "byParagraph" { tr(Message::ByParagraph) } else { tr(Message::AsOneObject) };
                 if ui.selectable_label(on, label).clicked() {
                     run(app, "animation.options", json!({"textBuild": id}));
                     ui.close();
@@ -103,7 +104,7 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
         });
     });
     group(ui, |ui| {
-        let r = big_button(ui, Icon::AddAnimation, "Add\nAnimation", has_sel);
+        let r = big_button(ui, Icon::AddAnimation, tr(Message::AddAnimationMultiline), has_sel);
         // Every effect in one column is taller than a 1440p screen, so cap the height and scroll (#1370).
         // The menu opens under the title bar and the ribbon; keep that chrome out of the cap.
         let max_h = (r.ctx.viewport_rect().height() - 160.0).max(120.0);
@@ -115,10 +116,10 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
                             "{} — {}",
                             a.1,
                             match a.2 {
-                                AnimClass::Entrance => "Entrance",
-                                AnimClass::Emphasis => "Emphasis",
-                                AnimClass::Exit => "Exit",
-                                _ => "Motion",
+                                AnimClass::Entrance => tr(Message::Entrance),
+                                AnimClass::Emphasis => tr(Message::Emphasis),
+                                AnimClass::Exit => tr(Message::Exit),
+                                _ => tr(Message::Motion),
                             }
                         ))
                         .clicked()
@@ -128,24 +129,24 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
                 }
             });
         });
-        big(app, ui, Icon::AnimationPane, "Animation\nPane", "view.pane", json!({"pane": "animation"}));
-        let r = big_button(ui, Icon::Trigger, "Trigger", cur.is_some());
+        big(app, ui, Icon::AnimationPane, tr(Message::AnimationPaneMultiline), "view.pane", json!({"pane": "animation"}));
+        let r = big_button(ui, Icon::Trigger, tr(Message::Trigger), cur.is_some());
         egui::Popup::menu(&r).show(|ui| {
-            if ui.button("On Click of… (none)").clicked() {
+            if ui.button(tr(Message::OnClickOfNone)).clicked() {
                 run(app, "animation.timing", json!({"trigger": null}));
             }
             let shapes: Vec<(u32, String)> =
                 app.session.active().map(|d| d.shapes().iter().map(|s| (s.id.0, s.name.clone())).collect()).unwrap_or_default();
             for (id, name) in shapes {
-                if ui.button(format!("On Click of {name}")).clicked() {
+                if ui.button(tr_format(Message::OnClickOf, &[&name])).clicked() {
                     run(app, "animation.timing", json!({"trigger": id}));
                 }
             }
         });
         let on = app.session.anim_painter.is_some();
         let en = enabled(app, "animation.painter");
-        let (r, _) = big_button_ex(ui, Icon::AnimationPainter, "Animation\nPainter", en, false, on);
-        let r = r.on_hover_text("Animation Painter (double-click to keep it on)");
+        let (r, _) = big_button_ex(ui, Icon::AnimationPainter, tr(Message::AnimationPainterMultiline), en, false, on);
+        let r = r.on_hover_text(tr(Message::AnimationPainterDoubleClickToKeepItOn));
         if r.double_clicked() {
             run(app, "animation.painter", json!({"sticky": true}));
         } else if r.clicked() {
@@ -159,14 +160,14 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
     group(ui, |ui| {
         rows(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Start:");
+                ui.label(tr(Message::StartLabel));
                 let s = cur.as_ref().map(|c| match c.start {
-                    lantern_deck_model::AnimStart::OnClick => "On Click",
-                    lantern_deck_model::AnimStart::WithPrevious => "With Previous",
-                    lantern_deck_model::AnimStart::AfterPrevious => "After Previous",
+                    lantern_deck_model::AnimStart::OnClick => tr(Message::OnClick),
+                    lantern_deck_model::AnimStart::WithPrevious => tr(Message::WithPrevious),
+                    lantern_deck_model::AnimStart::AfterPrevious => tr(Message::AfterPrevious),
                 });
-                dropdown(ui, "Start", s.unwrap_or(""), 112.0, cur.is_some(), |ui| {
-                    for (l, v) in [("On Click", "onClick"), ("With Previous", "withPrevious"), ("After Previous", "afterPrevious")] {
+                dropdown(ui, tr(Message::Start), s.unwrap_or(""), 112.0, cur.is_some(), |ui| {
+                    for (l, v) in [(tr(Message::OnClick), "onClick"), (tr(Message::WithPrevious), "withPrevious"), (tr(Message::AfterPrevious), "afterPrevious")] {
                         if ui.button(l).clicked() {
                             run(app, "animation.timing", json!({"start": v}));
                             ui.close();
@@ -175,17 +176,17 @@ pub(super) fn animations(app: &mut SlideApp, ui: &mut Ui) {
                 });
             });
             ui.horizontal(|ui| {
-                ui.label("Duration:");
+                ui.label(tr(Message::DurationLabel));
                 if let Some(v) =
-                    widgets::spinner(ui, "adur", "Duration", cur.as_ref().map(|c| c.duration_ms as f64 / 1000.0).unwrap_or(0.5), 0.25, "", 46.0)
+                    widgets::spinner(ui, "adur", tr(Message::Duration), cur.as_ref().map(|c| c.duration_ms as f64 / 1000.0).unwrap_or(0.5), 0.25, "", 46.0)
                 {
                     run(app, "animation.timing", json!({"duration": (v.max(0.0) * 1000.0).round() as u64}));
                 }
             });
             ui.horizontal(|ui| {
-                ui.label("Delay:");
+                ui.label(tr(Message::DelayLabel));
                 if let Some(v) =
-                    widgets::spinner(ui, "adelay", "Delay", cur.as_ref().map(|c| c.delay_ms as f64 / 1000.0).unwrap_or(0.0), 0.25, "", 46.0)
+                    widgets::spinner(ui, "adelay", tr(Message::Delay), cur.as_ref().map(|c| c.delay_ms as f64 / 1000.0).unwrap_or(0.0), 0.25, "", 46.0)
                 {
                     run(app, "animation.timing", json!({"delay": (v.max(0.0) * 1000.0).round() as u64}));
                 }
@@ -219,61 +220,61 @@ pub(super) fn animation_effect_rows(effect: &str, class: AnimClass, current: Opt
 
 fn animation_option_label(effect: &str, option: &str) -> String {
     let direction = match option {
-        "b" => Some("From Bottom"),
-        "lb" => Some("From Bottom-Left"),
-        "l" => Some("From Left"),
-        "lt" => Some("From Top-Left"),
-        "t" => Some("From Top"),
-        "rt" => Some("From Top-Right"),
-        "r" => Some("From Right"),
-        "rb" => Some("From Bottom-Right"),
+        "b" => Some(tr(Message::FromBottom)),
+        "lb" => Some(tr(Message::FromBottomLeft)),
+        "l" => Some(tr(Message::FromLeft)),
+        "lt" => Some(tr(Message::FromTopLeft)),
+        "t" => Some(tr(Message::FromTop)),
+        "rt" => Some(tr(Message::FromTopRight)),
+        "r" => Some(tr(Message::FromRight)),
+        "rb" => Some(tr(Message::FromBottomRight)),
         _ => None,
     };
     if matches!(effect, "fly" | "flyOut" | "wipe" | "wipeOut" | "peek" | "peekOut" | "crawl" | "crawlOut")
         && let Some(label) = direction
     {
         if matches!(effect, "flyOut" | "peekOut" | "crawlOut") {
-            return label.replacen("From", "To", 1);
+            return label.replacen(tr(Message::From), tr(Message::To), 1);
         }
         return label.into();
     }
 
     match (effect, option) {
-        ("float" | "floatOut", "u") => "Up".into(),
-        ("float" | "floatOut", "d") => "Down".into(),
-        ("split" | "splitOut", "horzIn") => "Horizontal In".into(),
-        ("split" | "splitOut", "horzOut") => "Horizontal Out".into(),
-        ("split" | "splitOut", "vertIn") => "Vertical In".into(),
-        ("split" | "splitOut", "vertOut") => "Vertical Out".into(),
-        ("shape" | "shapeOut", o) if o.ends_with("In") => format!("{} In", title_first(shape_option_name(o))),
-        ("shape" | "shapeOut", o) if o.ends_with("Out") => format!("{} Out", title_first(shape_option_name(o))),
-        ("wheel" | "wheelOut", "1") => "1 Spoke".into(),
-        ("wheel" | "wheelOut", n) => format!("{n} Spokes"),
-        ("box" | "boxOut" | "circle" | "diamond" | "diamondOut", "in") => format!("{} In", title_first(effect.trim_end_matches("Out"))),
-        ("box" | "boxOut" | "circle" | "diamond" | "diamondOut", "out") => format!("{} Out", title_first(effect.trim_end_matches("Out"))),
-        ("zoom" | "zoomOut", "in") => "Zoom In".into(),
-        ("zoom" | "zoomOut", "out") => "Zoom Out".into(),
-        ("strips" | "stripsOut", "lu") => "Left Up".into(),
-        ("strips" | "stripsOut", "ru") => "Right Up".into(),
-        ("strips" | "stripsOut", "ld") => "Left Down".into(),
-        ("strips" | "stripsOut", "rd") => "Right Down".into(),
-        (_, "horz") => "Horizontal".into(),
-        (_, "vert") => "Vertical".into(),
-        (_, "across") => "Across".into(),
-        (_, "down") => "Down".into(),
-        (_, "up") => "Up".into(),
-        (_, "right") => "Right".into(),
-        (_, "left") => "Left".into(),
-        (_, "clockwise") => "Clockwise".into(),
-        (_, "counterClockwise") => "Counterclockwise".into(),
-        (_, "in") => "In".into(),
-        (_, "out") => "Out".into(),
+        ("float" | "floatOut", "u") => tr(Message::Up).into(),
+        ("float" | "floatOut", "d") => tr(Message::Down).into(),
+        ("split" | "splitOut", "horzIn") => tr(Message::HorizontalInward).into(),
+        ("split" | "splitOut", "horzOut") => tr(Message::HorizontalOut).into(),
+        ("split" | "splitOut", "vertIn") => tr(Message::VerticalInward).into(),
+        ("split" | "splitOut", "vertOut") => tr(Message::VerticalOut).into(),
+        ("shape" | "shapeOut", o) if o.ends_with("In") => tr_format(Message::EffectIn, &[&title_first(shape_option_name(o))]),
+        ("shape" | "shapeOut", o) if o.ends_with("Out") => tr_format(Message::EffectOut, &[&title_first(shape_option_name(o))]),
+        ("wheel" | "wheelOut", "1") => tr(Message::OneSpoke).into(),
+        ("wheel" | "wheelOut", n) => tr_format(Message::SpokeCount, &[&n]),
+        ("box" | "boxOut" | "circle" | "diamond" | "diamondOut", "in") => tr_format(Message::EffectIn, &[&title_first(effect.trim_end_matches("Out"))]),
+        ("box" | "boxOut" | "circle" | "diamond" | "diamondOut", "out") => tr_format(Message::EffectOut, &[&title_first(effect.trim_end_matches("Out"))]),
+        ("zoom" | "zoomOut", "in") => tr(Message::ZoomIn).into(),
+        ("zoom" | "zoomOut", "out") => tr(Message::ZoomOut).into(),
+        ("strips" | "stripsOut", "lu") => tr(Message::LeftUp).into(),
+        ("strips" | "stripsOut", "ru") => tr(Message::RightUp).into(),
+        ("strips" | "stripsOut", "ld") => tr(Message::LeftDown).into(),
+        ("strips" | "stripsOut", "rd") => tr(Message::RightDown).into(),
+        (_, "horz") => tr(Message::Horizontal).into(),
+        (_, "vert") => tr(Message::Vertical).into(),
+        (_, "across") => tr(Message::Across).into(),
+        (_, "down") => tr(Message::Down).into(),
+        (_, "up") => tr(Message::Up).into(),
+        (_, "right") => tr(Message::Right).into(),
+        (_, "left") => tr(Message::Left).into(),
+        (_, "clockwise") => tr(Message::Clockwise).into(),
+        (_, "counterClockwise") => tr(Message::Counterclockwise).into(),
+        (_, "in") => tr(Message::In).into(),
+        (_, "out") => tr(Message::Out).into(),
         (_, other) => super::transitions::option_label(other),
     }
 }
 
 fn shape_option_name(option: &str) -> &str {
-    option.strip_suffix("In").or_else(|| option.strip_suffix("Out")).unwrap_or(option)
+    option.strip_suffix(tr(Message::In)).or_else(|| option.strip_suffix(tr(Message::Out))).unwrap_or(option)
 }
 
 fn title_first(value: &str) -> String {

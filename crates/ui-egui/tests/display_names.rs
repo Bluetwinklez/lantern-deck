@@ -188,7 +188,7 @@ fn catalog_copy(prefix: &str, literal: &str) -> bool {
     }
     let text = outside_fields.trim();
     const TEXT_CALLS: &[&str] = &[
-        ".label(", ".button(", ".small_button(", ".link(", ".hint_text(", ".on_hover_text(",
+        ".label(", ".heading(", ".button(", ".small_button(", ".menu_button(", ".link(", ".hint_text(", ".on_hover_text(",
         ".on_disabled_hover_text(", ".selected_text(", ".set_status(", "Label::new(", "Button::new(", "RichText::new(",
     ];
     text.chars().any(char::is_alphabetic)
@@ -214,15 +214,39 @@ fn catalog_exception(path: &Path, literal: &str) -> bool {
         ("dialogs/slide_size.rs", &["{key}Pt"]),
         ("dialogs/size_position.rs", &["{key}Pt"]),
         ("dialogs.rs", &["{key}Pt"]),
+        // Ribbon tab keys are shared with saved state and the control channel.
+        ("ribbon.rs", &[
+            "Home", "Insert", "Draw", "Design", "Transitions", "Animations", "Slide Show", "Record", "Review", "View",
+            "Shape Format", "Picture Format", "Table Design", "Layout", "Chart Design", "Playback", "Slide Master",
+            "Handout Master", "Notes Master", "SmartArt Design",
+            "Cmd+", "Shift+", "Alt+", "Ctrl+",
+        ]),
+        ("ribbon/picture_format.rs", &["Picture Format"]),
+        ("ribbon/animations.rs", &["In", "Out"]),
+        ("ribbon/qat.rs", &["Value::is_null", "Alt+{}"]),
+        ("ribbon/title_bar.rs", &["Lantern Deck"]),
+        ("ribbon/design.rs", &["Aa"]),
+        ("ribbon/galleries.rs", &["Abc"]),
+        ("ribbon/home.rs", &["I. II. III.", "i. ii. iii.", "A. B. C.", "a) b) c)", "a. b. c."]),
+        // Diagnostic logs and persistent widget IDs.
+        ("panels/designer.rs", &["cannot start Design Ideas worker: {err}", "Design Ideas worker disconnected"]),
+        ("panels/format_shape.rs", &["{key}W", "{key}H"]),
+        // Proofing language names are endonyms.
+        ("canvas/squiggles.rs", &[
+            "English (United States)", "English (United Kingdom)", "English (Australia)", "English (Canada)",
+            "Español (España)", "Español (México)", "Français (France)", "Français (Canada)", "Deutsch (Deutschland)",
+            "Deutsch (Schweiz)", "Italiano", "Nederlands", "Português (Brasil)", "Português (Portugal)", "Polski", "Svenska",
+            "Dansk", "Norsk bokmål", "Suomi", "Čeština", "Українська", "Русский", "Беларуская", "Српски (ћирилица)",
+            "Srpski (latinica)", "Türkçe", "Ελληνικά",
+        ]),
     ];
     EXCEPTIONS.iter().any(|(file, literals)| path.ends_with(file) && literals.contains(&literal))
 }
 
-#[test]
-fn dialogs_and_backstage_use_catalog_for_display_copy() {
+fn check_catalog_roots(roots: &[&str]) {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut failures = Vec::new();
-    for root in ["dialogs.rs", "dialogs", "backstage.rs", "backstage"] {
+    for &root in roots {
         let path = base.join(root);
         assert!(path.exists(), "missing i18n source: {}", path.display());
         check_tree(&path, &mut failures, |path, prefix, literal| {
@@ -234,8 +258,19 @@ fn dialogs_and_backstage_use_catalog_for_display_copy() {
 }
 
 #[test]
+fn dialogs_and_backstage_use_catalog_for_display_copy() {
+    check_catalog_roots(&["dialogs.rs", "dialogs", "backstage.rs", "backstage"]);
+}
+
+#[test]
+fn ribbon_panels_and_canvas_use_catalog_for_display_copy() {
+    check_catalog_roots(&["ribbon.rs", "ribbon", "panels.rs", "panels", "canvas.rs", "canvas"]);
+}
+
+#[test]
 fn catalog_guard_flags_plain_and_formatted_copy() {
     assert!(catalog_copy("ui.label(", "hello"));
+    assert!(catalog_copy("ui.menu_button(", "layout"));
     assert!(catalog_copy("format!(", "{name} could not be opened"));
     assert!(catalog_copy("", "Remove from Recent"));
     assert!(!catalog_copy("", "file.openBytes"));
