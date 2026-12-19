@@ -493,7 +493,7 @@ fn convert(args: &[String]) -> Result<(), String> {
     let [input, out, options @ ..] = args else { return Err("convert needs IN and OUT".into()) };
     let cancel_file = match options {
         [] => None,
-        [flag, path] if flag == "--pdf-cancel-file" => Some(path.as_str()),
+        [flag, path] if flag == "--pdf-cancel-file" => Some(option_value(Some(path), "--pdf-cancel-file needs a path")?),
         [flag, _, extra, ..] if flag == "--pdf-cancel-file" => return Err(format!("unknown option `{extra}`")),
         [flag] if flag == "--pdf-cancel-file" => return Err("--pdf-cancel-file needs a path".into()),
         [flag, ..] => return Err(format!("unknown option `{flag}`")),
@@ -620,6 +620,14 @@ fn run_command_file(s: &mut Session, path: &str, print: bool, cancel_file: Optio
     Ok(())
 }
 
+fn option_value<'a>(value: Option<&'a String>, missing: &'static str) -> Result<&'a str, String> {
+    let value = value.ok_or(missing)?;
+    if value.starts_with("--") {
+        return Err(format!("{missing}; got option `{value}`"));
+    }
+    Ok(value)
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let mut input = None;
     let mut sample = false;
@@ -632,13 +640,13 @@ fn run(args: &[String]) -> Result<(), String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--in" => input = Some(it.next().cloned().ok_or("--in needs a file")?),
+            "--in" => input = Some(option_value(it.next(), "--in needs a file")?.to_owned()),
             "--sample" => sample = true,
-            "--cmd" => cmds.push(CommandSource::Inline(it.next().cloned().ok_or("--cmd needs COMMAND[=PARAMS]")?)),
-            "--cmd-file" => cmds.push(CommandSource::File(it.next().cloned().ok_or("--cmd-file needs a file")?)),
-            "--save" => save = Some(it.next().cloned().ok_or("--save needs a path")?),
-            "--export" => export = Some(it.next().cloned().ok_or("--export needs a path")?),
-            "--pdf-cancel-file" => cancel_file = Some(it.next().map(String::as_str).ok_or("--pdf-cancel-file needs a path")?),
+            "--cmd" => cmds.push(CommandSource::Inline(option_value(it.next(), "--cmd needs COMMAND[=PARAMS]")?.to_owned())),
+            "--cmd-file" => cmds.push(CommandSource::File(option_value(it.next(), "--cmd-file needs a file")?.to_owned())),
+            "--save" => save = Some(option_value(it.next(), "--save needs a path")?.to_owned()),
+            "--export" => export = Some(option_value(it.next(), "--export needs a path")?.to_owned()),
+            "--pdf-cancel-file" => cancel_file = Some(option_value(it.next(), "--pdf-cancel-file needs a path")?),
             "--export-params" => {
                 let j = it.next().ok_or("--export-params needs a JSON object")?;
                 export_params = serde_json::from_str::<Value>(j).map_err(|e| format!("--export-params: bad JSON: {e}"))?;
@@ -654,9 +662,13 @@ fn run(args: &[String]) -> Result<(), String> {
             other => return Err(format!("unknown option `{other}`")),
         }
     }
-    for p in save.iter().chain(export.iter().filter(|p| lantern_deck_engine::cmd::file::movie_format_for_path(p).is_none())) {
+    if let Some(p) = export.as_deref()
+        && export_params.get("format").and_then(Value::as_str).is_none()
+        && lantern_deck_engine::cmd::file::movie_format_for_path(p).is_none()
+    {
         output_format(p)?;
     }
+    let save_format = save.as_deref().map(output_format).transpose()?;
     let mut s = Session::new();
     open(&mut s, input.as_deref(), sample)?;
     for source in cmds {
@@ -665,8 +677,8 @@ fn run(args: &[String]) -> Result<(), String> {
             CommandSource::File(path) => run_command_file(&mut s, &path, print, cancel_file)?,
         }
     }
-    if let Some(p) = save {
-        write_output(&mut s, &p, output_format(&p)?, cancel_file).map_err(|e| e.to_string())?;
+    if let (Some(p), Some(format)) = (save, save_format) {
+        write_output(&mut s, &p, format, cancel_file).map_err(|e| e.to_string())?;
     }
     if let Some(p) = export {
         export_params["path"] = json!(p);
@@ -915,6 +927,15 @@ mod tests {
             let e = render(&args).unwrap_err();
             assert!(e.contains(&format!("unknown option `{flag}`")), "{flag}: {e}");
             assert!(!out.exists(), "{flag}: rendered anyway");
+        }
+    }
+
+    #[test]
+    fn export_does_not_consume_an_option_as_the_cancel_file() {
+        let run_error = run(&args(&["--pdf-cancel-file", "--bogus"])).unwrap_err();
+        let convert_error = convert(&args(&["in.ldeck", "out.pdf", "--pdf-cancel-file", "--bogus"])).unwrap_err();
+        for error in [run_error, convert_error] {
+            assert!(error.contains("--pdf-cancel-file needs a path") && error.contains("--bogus"), "{error}");
         }
     }
 

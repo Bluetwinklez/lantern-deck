@@ -708,4 +708,3 @@ fn parse_hex_color(raw: &str) -> Option<Rgba> {
     let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
     Some(Rgba { r, g, b, a: 255 })
 }
-

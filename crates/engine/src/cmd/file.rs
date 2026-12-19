@@ -922,18 +922,22 @@ fn export_snapshot_inner(
             Ok(json!({"files": written}))
         }
         "pdf" => {
+            let pdf_cancelled = control.as_ref().map(|control| control.is_cancelled);
             let bytes = match control {
                 Some(control) => {
                     let opts = pdf_options(p, doc.slides.len())?;
-                    let bytes = lantern_deck_pdf::export_with_control(doc, &opts, control).map_err(|e| EngineError::Other(e.to_string()))?;
-                    if (control.is_cancelled)() {
-                        return Err(EngineError::Other(lantern_deck_pdf::PdfError::Cancelled.to_string()));
-                    }
-                    bytes
+                    lantern_deck_pdf::export_with_control(doc, &opts, control).map_err(|e| EngineError::Other(e.to_string()))?
                 }
                 None => pdf_bytes(doc, p)?,
             };
-            write_cancellable(&path, &bytes, cancelled)?;
+            let is_cancelled = || cancelled() || pdf_cancelled.is_some_and(|check| check());
+            write_cancellable(&path, &bytes, &is_cancelled).map_err(|error| {
+                if is_cancelled() {
+                    EngineError::Other(lantern_deck_pdf::PdfError::Cancelled.to_string())
+                } else {
+                    error
+                }
+            })?;
             Ok(json!({"path": path, "bytes": bytes.len()}))
         }
         "gif" => {

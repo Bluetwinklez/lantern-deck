@@ -103,5 +103,13 @@ fn run_rejects_unsupported_save_and_export_paths_before_running() {
         assert!(String::from_utf8_lossy(&out.stderr).contains("unsupported output format .svg"), "{flag}");
         assert!(!target.exists(), "{flag}: nothing is written");
     }
+    let target = dir.join("deck.output");
+    let out = Command::new(crate::lantern_deck_cli())
+        .args(["run", "--export-params", r#"{"format":"pdf","dpi":48}"#, "--export"])
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(std::fs::read(&target).unwrap().starts_with(b"%PDF-"));
     let _ = std::fs::remove_dir_all(&dir);
 }

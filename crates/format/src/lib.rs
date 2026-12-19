@@ -55,6 +55,10 @@ pub fn save(p: &Presentation) -> Result<Vec<u8>> {
 fn save_as(p: &Presentation, generator: &str) -> Result<Vec<u8>> {
     let mut presentation = p.clone();
     let parts = chart_parts::separate(&mut presentation)?;
+    let budget = Budget::default();
+    if p.media.len().saturating_add(parts.len()) > budget.items {
+        return Err(FormatError::Write(format!("media and chart parts exceed {} items", budget.items)));
+    }
     // Linked media saved without its bytes has no member.
     let media: Vec<(String, &lantern_deck_model::MediaItem)> =
         p.media.iter().filter(|item| !(item.link.is_some() && item.data.is_empty())).map(|item| (media_entry(item.id.0), item)).collect();
@@ -62,21 +66,54 @@ fn save_as(p: &Presentation, generator: &str) -> Result<Vec<u8>> {
         .iter()
         .map(|(name, item)| (name.as_str(), item.content_type.as_str(), item.data.as_slice()))
         .chain(parts.iter().map(|(name, content_type, bytes)| (name.as_str(), content_type.as_str(), bytes.as_slice())));
-    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let mut add = |name: &str, bytes: &[u8], method| -> Result<()> {
-        let options = SimpleFileOptions::default().compression_method(method).large_file(bytes.len() as u64 >= u64::from(u32::MAX));
-        zip.start_file(name, options).map_err(|e| FormatError::Write(e.to_string()))?;
-        zip.write_all(bytes).map_err(|e| FormatError::Write(e.to_string()))
-    };
-    // The stored MIME member must come first for content sniffing.
-    add(MIMETYPE_ENTRY, MIMETYPE.as_bytes(), Stored)?;
+    let mut remaining = MAX_EMBEDDED_BYTES;
+    let mut has_large_member = false;
+    for (name, _, bytes) in members.clone() {
+        let size = bytes.len() as u64;
+        if size > remaining.min(lantern_lantern_deck_format::MAX_ENTRY) {
+            return Err(FormatError::Write(format!("file too large: {name}")));
+        }
+        remaining -= size;
+        has_large_member |= size > MIN_RATIO_CHECK_BYTES;
+    }
     let manifest = Manifest { format: FORMAT.into(), version: VERSION, generator: generator.into(), presentation };
     let json = serde_json::to_vec(&Finite(&manifest)).map_err(|e| FormatError::Write(e.to_string()))?;
-    add(MANIFEST_ENTRY, &json, Deflated)?;
-    for (name, content_type, bytes) in members {
-        add(name, bytes, if is_compressed(content_type) { Stored } else { Deflated })?;
+    if json.len() as u64 > MAX_MANIFEST {
+        return Err(FormatError::Write(format!("file too large: {MANIFEST_ENTRY}")));
     }
-    zip.finish().map(Cursor::into_inner).map_err(|e| FormatError::Write(e.to_string()))
+    let encode = |store: &std::collections::HashSet<String>| -> Result<Vec<u8>> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let mut add = |name: &str, bytes: &[u8], stored: bool| -> Result<()> {
+            let method = if stored || store.contains(name) { Stored } else { Deflated };
+            let options = SimpleFileOptions::default().compression_method(method).large_file(bytes.len() as u64 >= u64::from(u32::MAX));
+            zip.start_file(name, options).map_err(|e| FormatError::Write(e.to_string()))?;
+            zip.write_all(bytes).map_err(|e| FormatError::Write(e.to_string()))
+        };
+        // The stored MIME member must come first for content sniffing.
+        add(MIMETYPE_ENTRY, MIMETYPE.as_bytes(), true)?;
+        add(MANIFEST_ENTRY, &json, false)?;
+        for (name, content_type, bytes) in members.clone() {
+            add(name, bytes, is_compressed(content_type))?;
+        }
+        zip.finish().map(Cursor::into_inner).map_err(|e| FormatError::Write(e.to_string()))
+    };
+    let mut store = std::collections::HashSet::new();
+    let bytes = encode(&store)?;
+    if has_large_member || json.len() as u64 > MIN_RATIO_CHECK_BYTES {
+        let mut zip = ZipMetadata::new(Cursor::new(bytes.as_slice())).map_err(|e| FormatError::Write(e.to_string()))?;
+        for name in std::iter::once(MANIFEST_ENTRY).chain(members.clone().map(|(name, _, _)| name)) {
+            if entry_limit(&mut zip, name, u64::MAX).is_err() {
+                store.insert(name.to_owned());
+            }
+        }
+    }
+    if store.is_empty() {
+        Ok(bytes)
+    } else {
+        // Repack only when a member compressed past the reader's ratio limit.
+        drop(bytes);
+        encode(&store)
+    }
 }
 
 /// A member of a package a test built or rewrote with `zip`, within `max` bytes.

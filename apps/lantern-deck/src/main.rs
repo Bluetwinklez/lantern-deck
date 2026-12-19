@@ -518,15 +518,18 @@ mod tests {
         };
         let ctx = egui::Context::default();
         let titles = |app: &mut App| -> Vec<String> {
-            ctx.run_logic(&egui::RawInput::default(), |ctx| app.sync_window_title(ctx))
-                .viewport_commands
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| app.sync_window_title(ui.ctx()));
+            let titles = output
+                .viewport_output
                 .values()
-                .flatten()
+                .flat_map(|viewport| &viewport.commands)
                 .filter_map(|command| match command {
                     egui::ViewportCommand::Title(title) => Some(title.clone()),
                     _ => None,
                 })
-                .collect()
+                .collect();
+            output.textures_delta.clear();
+            titles
         };
         assert!(titles(&mut app).is_empty());
 

@@ -237,7 +237,7 @@ impl SlideApp {
     pub(crate) fn begin_control_write(
         &mut self,
         id: &str,
-        params: Value,
+        mut params: Value,
         reply: Sender<ControlResponse>,
     ) -> Result<Option<Value>, String> {
         if self.file_write_pending() {
@@ -252,8 +252,13 @@ impl SlideApp {
                 if self.services.pick_save.is_none() && (self.services.host_save.is_some() || self.services.download.is_some()) {
                     return self.run_immediate(id, params).map(Some);
                 }
-                let Some(path) = self.pick_save_path("ldeck") else { return Ok(Some(json!({"needsPath": true}))) };
-                ("file.saveAs", json!({"path": path}))
+                let format = file::save_format_for("", params.get("format").and_then(Value::as_str)).map_err(|e| e.to_string())?;
+                let Some(path) = self.pick_save_path(format) else { return Ok(Some(json!({"needsPath": true}))) };
+                if !params.is_object() {
+                    params = json!({});
+                }
+                params["path"] = json!(path);
+                ("file.saveAs", params)
             } else {
                 (id, params)
             }
@@ -615,6 +620,40 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(rx.try_recv().unwrap(), ("picked.png".to_owned(), b"picture".to_vec()));
+    }
+
+    #[test]
+    fn control_save_preserves_the_selected_format_and_replies_after_completion() {
+        use crate::control::{ControlRequest, Outcome, handle};
+
+        let session = Session::with_new();
+        let destination = std::env::temp_dir().join(format!("lantern-deck-control-{}.odp", session.active().unwrap().uid));
+        let path = destination.to_str().unwrap().to_owned();
+        let services = Services {
+            pick_save: Some(Box::new(move |suggestion| {
+                assert!(suggestion.ends_with(".odp"));
+                Some(path.clone())
+            })),
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        let mut app = SlideApp::new(session, services);
+        let (request, reply) = ControlRequest::new("app.save", json!({"format": "odp", "allowLossy": true}));
+        assert!(matches!(handle(&mut app, &ctx, &request), Outcome::Deferred));
+        assert!(app.file_write_pending());
+        assert!(matches!(reply.try_recv(), Err(TryRecvError::Empty)));
+        for _ in 0..500 {
+            app.poll_file_work(&ctx);
+            if !app.file_write_pending() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let response = reply.try_recv().unwrap();
+        assert_eq!(response["ok"], true, "{response}");
+        assert_eq!(response["result"]["path"], destination.to_str().unwrap());
+        assert_eq!(app.session.active().unwrap().path.as_deref(), destination.to_str());
+        std::fs::remove_file(destination).unwrap();
     }
 
     #[test]

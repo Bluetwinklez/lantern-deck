@@ -212,6 +212,17 @@ fn bomb_ldeck_reports_file_too_large() {
 }
 
 #[test]
+fn saved_repetitive_entries_are_readable_under_the_ratio_limit() {
+    let mut p = Presentation::default();
+    let size = MIN_RATIO_CHECK_BYTES as usize + 1;
+    p.props.subject = "a".repeat(size);
+    let id = p.add_media("data.bin", "application/octet-stream", vec![0; size]).unwrap();
+    let restored = load(&save(&p).unwrap()).unwrap();
+    assert_eq!(restored.props.subject, p.props.subject);
+    assert_eq!(restored.media(id).unwrap().data, p.media(id).unwrap().data);
+}
+
+#[test]
 fn many_slides_on_missing_layouts_are_repaired() {
     let mut p = Presentation::default();
     let template = p.slides[0].clone();

@@ -126,6 +126,7 @@ pub(super) fn save_picker_extension(format: &str) -> &'static str {
     match format {
         "pptx" => "pptx",
         "potx" => "potx",
+        "ppsx" => "ppsx",
         "odp" => "odp",
         _ => "ldeck",
     }
