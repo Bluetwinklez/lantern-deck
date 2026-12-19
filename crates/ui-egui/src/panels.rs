@@ -55,10 +55,13 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
                 "revisions" => tr(Message::Revisions),
                 _ => tr(Message::Pane),
             };
+            let bounds = ui.max_rect();
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(title).font(theme::bold(16.0)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (r, resp) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::Close)));
+                    app.region_entry(crate::app::Region::TaskPane, ui, &resp, bounds);
                     if resp.hovered() {
                         ui.painter().rect_filled(r, CornerRadius::same(4), t.hover);
                     }

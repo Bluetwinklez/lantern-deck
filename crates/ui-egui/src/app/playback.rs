@@ -44,6 +44,7 @@ impl SlideApp {
             let mut show = show::Show::new(&d.doc, from, reading, presenter);
             show.instance = self.show_instance;
             show.keep_cursor = self.ui.show_keep_cursor;
+            show.reduced_motion = self.reduced_motion();
             if !reading
                 && d.doc.show.show_type != "browsed"
                 && (presenter || self.show_monitor != MonitorChoice::Automatic)

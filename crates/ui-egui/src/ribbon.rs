@@ -169,6 +169,7 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
             let r = Rect::from_min_size(pos2(x, y), vec2(w, 24.0));
             let resp = ui.interact(r, ui.scope_id().with("tab_file"), Sense::click());
             resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr(Message::File)));
+            app.region_entry(crate::app::Region::Ribbon, ui, &resp, rect);
             if resp.hovered() {
                 ui.painter().rect_filled(r.shrink2(vec2(2.0, 2.0)), CornerRadius::same(4), t.hover);
             }

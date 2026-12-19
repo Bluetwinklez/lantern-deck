@@ -2,7 +2,7 @@
 //! The browser shell: web `Services`, drag-and-drop, and the eframe web runner.
 
 use lantern_deck_engine::Session;
-use lantern_deck_ui_egui::{Inbox, InboxEvent, InboxFile, LanguagePreference, Services, SlideApp};
+use lantern_deck_ui_egui::{Inbox, InboxEvent, InboxFile, Services, SlideApp};
 use wasm_bindgen::{JsCast as _, JsValue};
 
 const PRESENTATION_EXTS: &[&str] = &["lantern-deck", "pptx", "potx", "ppsx", "ppt", "pot", "pps", "txt", "md"];
@@ -12,6 +12,7 @@ const VIDEO_EXTS: &[&str] = &["mp4", "m4v", "mov", "webm"];
 const CANVAS_ID: &str = "lantern_deck_canvas";
 const LOADING_ID: &str = "lantern_deck_loading";
 const LANGUAGE_KEY: &str = "lantern-deck.interface-language";
+const ACCESSIBILITY_KEY: &str = "lantern-deck.accessibility";
 
 /// Start the browser shell: install logging, locate the canvas, launch the eframe runner,
 /// build the sample or blank deck, and replace the loading element when launch finishes.
@@ -65,7 +66,16 @@ pub fn start() {
                     }
                     let mut app = SlideApp::new(Session::new(), services);
                     app.set_system_languages(browser_languages());
-                    app.ui.interface_language = load_language().unwrap_or_default();
+                    app.set_system_accessibility(
+                        media_matches("(forced-colors: active)") || media_matches("(prefers-contrast: more)"),
+                        media_matches("(prefers-reduced-motion: reduce)"),
+                    );
+                    app.ui.interface_language = load_setting(LANGUAGE_KEY)
+                        .and_then(|saved| serde_json::from_str(&saved).ok())
+                        .unwrap_or_default();
+                    (app.ui.high_contrast, app.ui.reduced_motion) = load_setting(ACCESSIBILITY_KEY)
+                        .and_then(|saved| serde_json::from_str(&saved).ok())
+                        .unwrap_or_default();
                     // In host mode the parent sends the presentation to edit; no sample meanwhile.
                     if app_bridge.is_some() {
                         if let Err(e) = app.start_for_host() {
@@ -115,6 +125,16 @@ fn property(object: &JsValue, name: &str) -> Option<JsValue> {
     js_sys::Reflect::get(object, &JsValue::from_str(name)).ok()
 }
 
+fn media_matches(query: &str) -> bool {
+    fn query_matches(query: &str) -> Option<bool> {
+        let window = web_sys::window()?;
+        let matcher = property(window.as_ref(), "matchMedia")?.dyn_into::<js_sys::Function>().ok()?;
+        let result = matcher.call1(window.as_ref(), &JsValue::from_str(query)).ok()?;
+        property(&result, "matches")?.as_bool()
+    }
+    query_matches(query).unwrap_or(false)
+}
+
 fn browser_languages() -> Vec<String> {
     let Some(window) = web_sys::window() else { return Vec::new() };
     let Some(navigator) = property(window.as_ref(), "navigator") else { return Vec::new() };
@@ -128,20 +148,18 @@ fn browser_languages() -> Vec<String> {
     tags
 }
 
-fn load_language() -> Option<LanguagePreference> {
+fn load_setting(key: &str) -> Option<String> {
     let window = web_sys::window()?;
     let storage = property(window.as_ref(), "localStorage")?;
     let get = property(&storage, "getItem")?.dyn_into::<js_sys::Function>().ok()?;
-    let saved = get.call1(&storage, &JsValue::from_str(LANGUAGE_KEY)).ok()?.as_string()?;
-    serde_json::from_str(&saved).ok()
+    get.call1(&storage, &JsValue::from_str(key)).ok()?.as_string()
 }
 
-fn save_language(language: LanguagePreference) -> Option<()> {
+fn save_setting(key: &str, value: &str) -> Option<()> {
     let window = web_sys::window()?;
     let storage = property(window.as_ref(), "localStorage")?;
     let set = property(&storage, "setItem")?.dyn_into::<js_sys::Function>().ok()?;
-    let value = serde_json::to_string(&language).ok()?;
-    set.call2(&storage, &JsValue::from_str(LANGUAGE_KEY), &JsValue::from_str(&value)).ok()?;
+    set.call2(&storage, &JsValue::from_str(key), &JsValue::from_str(value)).ok()?;
     Some(())
 }
 
@@ -212,10 +230,19 @@ impl eframe::App for WebShell {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let before = self.app.ui.interface_language;
+        let language = self.app.ui.interface_language;
+        let accessibility = (self.app.ui.high_contrast, self.app.ui.reduced_motion);
         self.app.ui(ui);
-        if self.app.ui.interface_language != before {
-            let _ = save_language(self.app.ui.interface_language);
+        if self.app.ui.interface_language != language
+            && let Ok(value) = serde_json::to_string(&self.app.ui.interface_language)
+        {
+            let _ = save_setting(LANGUAGE_KEY, &value);
+        }
+        let current_accessibility = (self.app.ui.high_contrast, self.app.ui.reduced_motion);
+        if current_accessibility != accessibility
+            && let Ok(value) = serde_json::to_string(&current_accessibility)
+        {
+            let _ = save_setting(ACCESSIBILITY_KEY, &value);
         }
     }
 }

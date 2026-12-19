@@ -570,6 +570,28 @@ fn animations_start_after_the_slides_transition() {
 }
 
 #[test]
+fn reduced_motion_skips_slide_transitions_and_does_not_delay_the_slide_step() {
+    let mut session = lantern_deck_engine::Session::with_new();
+    session.execute("slide.new", &json!({})).unwrap();
+    session.execute("transition.set", &json!({"kind": "fade", "index": 1, "duration": 400})).unwrap();
+    let id = session.active().unwrap().doc.slides[1].shapes[0].id;
+    session.execute("animation.add", &json!({"effect": "fade", "class": "entrance", "ids": [id.0], "start": "withPrevious"})).unwrap();
+    let doc = session.active().unwrap().doc.clone();
+    let mut app = SlideApp::new(session, crate::Services::default());
+    app.set_system_accessibility(false, true);
+    app.start_show(0, true);
+    let show = app.show.as_mut().unwrap();
+    let action = show.state.next(&doc);
+    assert_eq!(action, ShowAction::Slide(1));
+    assert!(show.apply(action, &doc, 10.0));
+    assert!(show.trans.is_none());
+    assert!(show.state.playing);
+    assert_eq!(show.clock_snapshot().step_start, 10.0);
+    show.start_transition_preview(&doc, 11.0);
+    assert!(show.trans.is_none());
+}
+
+#[test]
 fn going_back_plays_the_left_slides_transition_reversed() {
     // #1531: Back from B to A played A's own entrance transition. PowerPoint plays the one B came
     // in with, backwards.

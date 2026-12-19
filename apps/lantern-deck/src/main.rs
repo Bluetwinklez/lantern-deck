@@ -36,6 +36,7 @@ mod pasteboard;
 mod process_identity;
 mod profile_root;
 mod system_language;
+mod system_accessibility;
 
 use lantern_deck_engine::Session;
 use lantern_deck_ui_egui::{FileDialogFilter, Services, SlideApp};
@@ -443,6 +444,8 @@ fn main() -> eframe::Result {
             }
             load_prefs(&mut app);
             app.set_system_languages(system_language::preferred_languages());
+            let (high_contrast, reduced_motion) = system_accessibility::preferences();
+            app.set_system_accessibility(high_contrast, reduced_motion);
             if !nightly {
                 // Nightly is managed by Lantern: no self-update prompt or stable feed.
                 app.enable_update_checks();

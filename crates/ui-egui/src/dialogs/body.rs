@@ -1386,6 +1386,10 @@ fn dlg_preferences(app: &mut SlideApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     if ui.checkbox(&mut dark, tr(Message::DarkAppearance)).changed() {
         let _ = app.run("view.dark", json!({"on": dark}));
     }
+    if ui.checkbox(&mut app.ui.high_contrast, tr(Message::AlwaysHighContrast)).changed() {
+        ui.ctx().request_repaint();
+    }
+    ui.checkbox(&mut app.ui.reduced_motion, tr(Message::AlwaysReduceMotion));
     // While the pointer holds the slider its value only waits in the dialog: applying it
     // would rescale the slider under the pointer and run it to an end (#767). It applies
     // on release, and at once from the keyboard.

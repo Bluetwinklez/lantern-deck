@@ -1,5 +1,5 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
-//! Design tokens (light, PowerPoint-like; and dark) and fonts for the UI.
+//! Design tokens and fonts for the UI.
 
 use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,7 @@ pub enum Brightness {
 #[derive(Clone, Copy, Debug)]
 pub struct Tokens {
     pub dark: bool,
+    pub high_contrast: bool,
     /// Window background (title bar, tab row, side panes).
     pub chrome: Color32,
     /// The ribbon card and popovers.
@@ -57,6 +58,7 @@ impl Tokens {
     pub fn light() -> Self {
         Tokens {
             dark: false,
+            high_contrast: false,
             chrome: Color32::from_rgb(0xF5, 0xF5, 0xF5),
             card: Color32::WHITE,
             card_border: Color32::from_rgb(0xE3, 0xE3, 0xE3),
@@ -89,6 +91,7 @@ impl Tokens {
     pub fn dark() -> Self {
         Tokens {
             dark: true,
+            high_contrast: false,
             chrome: Color32::from_rgb(0x26, 0x26, 0x26),
             card: Color32::from_rgb(0x33, 0x33, 0x33),
             card_border: Color32::from_rgb(0x44, 0x44, 0x44),
@@ -118,6 +121,39 @@ impl Tokens {
             shadow: Color32::from_black_alpha(90),
         }
     }
+    pub fn high_contrast() -> Self {
+        let field = Color32::from_gray(96);
+        let accent = Color32::from_rgb(255, 224, 80);
+        Self {
+            high_contrast: true,
+            chrome: Color32::BLACK,
+            card: Color32::BLACK,
+            card_border: Color32::WHITE,
+            text_field: field,
+            canvas: Color32::BLACK,
+            text: Color32::WHITE,
+            text_dim: Color32::WHITE,
+            text_faint: Color32::WHITE,
+            border: Color32::WHITE,
+            separator: Color32::WHITE,
+            hover: Color32::from_gray(48),
+            pressed: Color32::from_gray(64),
+            selected: Color32::from_gray(56),
+            accent,
+            accent_text: Color32::BLACK,
+            contextual: accent,
+            selection: Color32::WHITE,
+            handle_stroke: Color32::BLACK,
+            guide: accent,
+            field_bg: field,
+            control: field,
+            control_hover: Color32::from_gray(104),
+            control_pressed: Color32::from_gray(112),
+            shadow: Color32::TRANSPARENT,
+            ..Self::dark()
+        }
+    }
+
     pub fn for_brightness(b: Brightness) -> Self {
         match b {
             Brightness::Light => Self::light(),
@@ -125,7 +161,17 @@ impl Tokens {
         }
     }
     pub fn get(ctx: &egui::Context) -> Self {
-        if ctx.global_style().visuals.dark_mode { Self::dark() } else { Self::light() }
+        if Self::high_contrast_applied(ctx) {
+            Self::high_contrast()
+        } else if ctx.global_style().visuals.dark_mode {
+            Self::dark()
+        } else {
+            Self::light()
+        }
+    }
+
+    pub(crate) fn high_contrast_applied(ctx: &egui::Context) -> bool {
+        ctx.data(|d| d.get_temp(egui::Id::unique("deck_high_contrast")).unwrap_or(false))
     }
 }
 
@@ -142,6 +188,10 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.menu_corner_radius = CornerRadius::same(8);
     v.selection.bg_fill = t.accent.gamma_multiply(0.85);
     v.selection.stroke = Stroke::new(1.0, t.accent_text);
+    if t.high_contrast {
+        v.selection.bg_fill = Color32::from_rgb(26, 68, 135);
+        v.selection.stroke = Stroke::new(2.0, t.text);
+    }
     v.hyperlink_color = t.accent;
     v.override_text_color = Some(t.text);
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
@@ -159,6 +209,14 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
     v.widgets.open.weak_bg_fill = t.pressed;
     v.window_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: t.shadow };
     v.popup_shadow = egui::epaint::Shadow { offset: [0, 3], blur: 12, spread: 0, color: t.shadow };
+    if t.high_contrast {
+        for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+            w.bg_stroke = Stroke::new(1.0, t.border);
+            w.fg_stroke.color = t.text;
+        }
+        v.widgets.active.bg_stroke = Stroke::new(2.0, t.accent);
+    }
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("deck_high_contrast"), t.high_contrast));
     ctx.set_visuals(v);
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
@@ -273,6 +331,32 @@ pub fn to_color32(c: lantern_deck_color::Rgba) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn high_contrast_tokens_meet_text_and_control_contrast() {
+        use lantern_deck_color::Rgba;
+        let ctx = egui::Context::default();
+        apply(&ctx, &Tokens::high_contrast());
+        let t = Tokens::get(&ctx);
+        assert!(t.high_contrast);
+        let rgb = |c: Color32| Rgba::rgb(c.r(), c.g(), c.b());
+        let selection = ctx.global_style().visuals.selection.bg_fill;
+        for bg in [
+            t.chrome, t.card, t.canvas, t.text_field, t.field_bg, t.hover, t.pressed, t.selected,
+            selection, t.control, t.control_hover, t.control_pressed,
+        ] {
+            for fg in [t.text, t.text_dim, t.text_faint] {
+                assert!(rgb(fg).contrast(rgb(bg)) >= 4.5, "{fg:?} on {bg:?}");
+            }
+        }
+        assert!(rgb(t.accent_text).contrast(rgb(t.accent)) >= 4.5);
+        assert!(rgb(t.contextual).contrast(rgb(t.hover)) >= 4.5);
+        for fg in [t.card_border, t.border, t.separator, t.control, t.control_hover, t.control_pressed, t.text_field, t.accent] {
+            assert!(rgb(fg).contrast(rgb(t.card)) >= 3.0, "{fg:?} against the card");
+        }
+        apply(&ctx, &Tokens::light());
+        assert!(!Tokens::get(&ctx).high_contrast);
+    }
 
     /// Each character of `text` laid out in the interface fonts at interface sizes, and whether it
     /// has ink (a glyph image).

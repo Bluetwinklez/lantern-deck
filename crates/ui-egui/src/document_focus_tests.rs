@@ -68,6 +68,29 @@ fn tab_selects_the_slides_objects_then_moves_on_and_shift_tab_walks_back() {
 }
 
 #[test]
+fn f6_cycles_visible_regions_in_both_directions() {
+    let mut h = harness();
+    assert_eq!(focused(&h), Some(document_id()));
+
+    // The notes pane is off, so the status bar follows the document.
+    press(&mut h, Modifiers::NONE, Key::F6);
+    assert!(h.get_by_role_and_label(Role::Button, "Fit slide to current window").is_focused());
+    press(&mut h, Modifiers::NONE, Key::F6);
+    assert!(h.get_by_role_and_label(Role::Button, "File").is_focused());
+    press(&mut h, Modifiers::NONE, Key::F6);
+    assert_eq!(focused(&h), Some(Id::unique(("thumbnail-slide", 0usize))));
+    press(&mut h, Modifiers::NONE, Key::F6);
+    assert_eq!(focused(&h), Some(document_id()));
+
+    h.state_mut().ui.notes = true;
+    h.run_steps(2);
+    press(&mut h, Modifiers::NONE, Key::F6);
+    assert_eq!(focused(&h), Some(Id::unique("notes_edit")));
+    press(&mut h, Modifiers::SHIFT, Key::F6);
+    assert_eq!(focused(&h), Some(document_id()));
+}
+
+#[test]
 fn a_press_on_the_slide_takes_the_keyboard_from_a_focused_button() {
     let mut h = harness();
     h.get_by_role_and_label(Role::Button, "File").focus();

@@ -60,7 +60,9 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
         right.spacing_mut().item_spacing.x = 4.0;
-        if small_icon(&mut right, Icon::FitSmall, "Fit slide to current window", false).clicked() {
+        let fit = small_icon(&mut right, Icon::FitSmall, "Fit slide to current window", false);
+        app.region_entry(crate::app::Region::Status, &right, &fit, rect);
+        if fit.clicked() {
             app.ui.zoom = None;
         }
         let pct = (app.canvas_scale * 100.0).round();
@@ -225,6 +227,7 @@ pub fn notes_pane(app: &mut SlideApp, ui: &mut Ui) {
                 })
                 .inner;
             let r = out.response.response.clone();
+            app.region_entry(crate::app::Region::Notes, ui, &r, rect);
             let mut buf = draft.text.clone();
             // Spelling squiggles under misspelt words of the notes.
             let lang = app.session.active().and_then(|d| d.doc.slides.get(idx)).and_then(|s| notes_lang(s)).unwrap_or_else(|| "en-US".into());

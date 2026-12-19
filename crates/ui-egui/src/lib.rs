@@ -235,6 +235,8 @@ pub struct SlideApp {
     pub services: Services,
     pub ui: UiState,
     system_language: i18n::Language,
+    system_high_contrast: bool,
+    system_reduced_motion: bool,
     pub textures: textures::Textures,
     pub(crate) idea_thumbs: panels::IdeaThumbs,
     pub control_rx: Option<Receiver<ControlRequest>>,

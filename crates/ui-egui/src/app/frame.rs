@@ -19,8 +19,10 @@ impl SlideApp {
             ctx.request_discard("install interface fonts before layout");
             return false;
         }
-        if self.restyle {
-            theme::apply(ctx, &theme::Tokens::for_brightness(self.ui.brightness));
+        let high_contrast = self.high_contrast();
+        if self.restyle || high_contrast != theme::Tokens::high_contrast_applied(ctx) {
+            let tokens = if high_contrast { theme::Tokens::high_contrast() } else { theme::Tokens::for_brightness(self.ui.brightness) };
+            theme::apply(ctx, &tokens);
             self.restyle = false;
         }
         self.fonts_ready = true;

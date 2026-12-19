@@ -11,6 +11,23 @@ use crate::framework::{document_id, focus_document, focused_widget, host_canvas}
 /// focused for one pass after it was last drawn.
 const ASKING_PASSES: u8 = 2;
 
+/// The editor's F6 order. Each entry is recorded only when its region has a visible control.
+#[derive(Clone, Copy)]
+pub(crate) enum Region {
+    Ribbon,
+    Slides,
+    Document,
+    Notes,
+    TaskPane,
+    Status,
+}
+
+#[derive(Clone, Copy)]
+struct RegionEntry {
+    id: egui::Id,
+    bounds: egui::Rect,
+}
+
 /// What the document window's focus depends on from pass to pass.
 #[derive(Default)]
 pub(crate) struct DocumentFocus {
@@ -21,15 +38,97 @@ pub(crate) struct DocumentFocus {
     opened: u8,
     /// The passes left in which the document asks for the focus after a dialog, menu or popup closed.
     uncovered: u8,
+    regions: [Option<RegionEntry>; Region::Status as usize + 1],
+    cycling: bool,
 }
 
 impl SlideApp {
+    pub(super) fn begin_regions(&mut self, ctx: &egui::Context) {
+        self.document_focus.regions.fill(None);
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.document_focus.cycling = false;
+        }
+    }
+
+    /// Register the first suitable control in layout order, and where focus belongs for F6.
+    pub(crate) fn region_entry(&mut self, region: Region, ui: &egui::Ui, response: &egui::Response, bounds: egui::Rect) {
+        let entry = &mut self.document_focus.regions[region as usize];
+        if entry.is_none() && response.enabled() && ui.clip_rect().intersects(response.rect) {
+            *entry = Some(RegionEntry { id: response.id, bounds });
+        }
+    }
+
+    pub(super) fn take_region_cycle(&self, ctx: &egui::Context) -> Option<bool> {
+        if self.overlay_open(ctx) || self.backstage.is_some() || self.session.active().is_none() {
+            return None;
+        }
+        ctx.input_mut(|i| {
+            let mut backward = None;
+            i.events.retain(|event| {
+                if let egui::Event::Key { key: egui::Key::F6, pressed: true, repeat: false, modifiers, .. } = event
+                    && (*modifiers == egui::Modifiers::NONE || *modifiers == egui::Modifiers::SHIFT)
+                {
+                    backward = Some(modifiers.shift);
+                    return false;
+                }
+                true
+            });
+            backward
+        })
+    }
+
+    pub(super) fn cycle_regions(&mut self, ui: &egui::Ui, direction: Option<bool>) {
+        if direction.is_none() && !self.document_focus.cycling {
+            return;
+        }
+        let ctx = ui.ctx();
+        if self.overlay_open(ctx) || self.backstage.is_some() {
+            self.document_focus.cycling = false;
+            return;
+        }
+        let regions = self.document_focus.regions;
+        let entries = || regions.iter().flatten();
+        let len = entries().count();
+        if len == 0 {
+            self.document_focus.cycling = false;
+            return;
+        }
+        let focused = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id));
+        let current = focused.as_ref().and_then(|r| {
+            entries().position(|entry| entry.id == r.id)
+                .or_else(|| entries().position(|entry| entry.bounds.contains(r.rect.center())))
+        });
+        if let Some(backward) = direction {
+            let next = match (current, backward) {
+                (Some(i), false) => (i + 1) % len,
+                (Some(i), true) => (i + len - 1) % len,
+                (None, false) => 0,
+                (None, true) => len - 1,
+            };
+            if let Some(entry) = entries().nth(next) {
+                ctx.memory_mut(|m| m.request_focus(entry.id));
+                self.slides_focused = regions[Region::Slides as usize].is_some_and(|slides| entry.id == slides.id);
+                self.document_focus.cycling = true;
+                ctx.request_repaint();
+            }
+        } else if current.is_none() {
+            self.document_focus.cycling = false;
+        }
+        if self.document_focus.cycling
+            && let Some(response) = ctx.memory(|m| m.focused()).and_then(|id| ctx.read_response(id))
+        {
+            let accent = crate::theme::Tokens::get(ctx).accent;
+            ui.painter().rect_stroke(response.interact_rect, egui::CornerRadius::same(3), egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+        }
+    }
+
     /// Draws the document window's widget over `rect` and declares it as the window's canvas. A press in it gives it
     /// the focus, unless a dialog is open. Real presses only: with the document focused, egui makes Enter and Space
     /// clicks of it.
     pub(crate) fn document_widget(&mut self, ui: &egui::Ui, rect: egui::Rect, sense: egui::Sense) -> egui::Response {
         let resp = ui.interact(rect, document_id(), sense);
         self.document_focus.drawn = self.session.active().map(|d| d.uid);
+        self.region_entry(Region::Document, ui, &resp, rect);
         host_canvas(ui.ctx(), self.document_keeps_tab(ui.ctx()));
         if resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.any_pressed()) && !self.dialog_open(ui.ctx()) {
             focus_document(ui.ctx());
@@ -120,7 +219,7 @@ impl SlideApp {
     /// field or an open menu keeps its keys.
     pub(super) fn edited_text_takes_focus(&self, ctx: &egui::Context) {
         let editing = self.editing_slide() && self.session.active().is_some_and(|d| d.selection.text.is_some());
-        if editing && !ctx.memory(|m| m.has_focus(document_id())) && !self.overlay_open(ctx) && Self::focus_is_free(ctx) {
+        if editing && !self.document_focus.cycling && !ctx.memory(|m| m.has_focus(document_id())) && !self.overlay_open(ctx) && Self::focus_is_free(ctx) {
             focus_document(ctx);
         }
     }

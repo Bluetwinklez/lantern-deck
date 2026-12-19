@@ -25,7 +25,7 @@ mod playback;
 
 #[cfg(test)]
 pub(crate) use clipboard::{OBJECTS_MARKER, system_clipboard_text};
-pub(crate) use document_focus::DocumentFocus;
+pub(crate) use document_focus::{DocumentFocus, Region};
 #[cfg(test)]
 pub(crate) use files::web_image_files;
 pub use keys::key_name;
@@ -51,6 +51,8 @@ impl SlideApp {
             services,
             ui: UiState::default(),
             system_language: Default::default(),
+            system_high_contrast: false,
+            system_reduced_motion: false,
             textures: textures::Textures::default(),
             idea_thumbs: Default::default(),
             control_rx: None,
@@ -285,6 +287,20 @@ impl SlideApp {
         self.system_language = crate::i18n::Language::detect(tags);
     }
 
+    /// Set the accessibility preferences reported by the host.
+    pub fn set_system_accessibility(&mut self, high_contrast: bool, reduced_motion: bool) {
+        self.system_high_contrast = high_contrast;
+        self.system_reduced_motion = reduced_motion;
+    }
+
+    pub(crate) fn high_contrast(&self) -> bool {
+        self.system_high_contrast || self.ui.high_contrast
+    }
+
+    pub(crate) fn reduced_motion(&self) -> bool {
+        self.system_reduced_motion || self.ui.reduced_motion
+    }
+
     pub(crate) fn language(&self) -> crate::i18n::Language {
         self.ui.interface_language.resolve(self.system_language)
     }
@@ -343,7 +359,9 @@ impl SlideApp {
             self.ui_end(&ctx);
             return;
         }
+        self.begin_regions(&ctx);
         self.sync_backstage();
+        let region_cycle = self.take_region_cycle(&ctx);
         self.keyboard(&ctx);
         self.sync_backstage();
         ribbon::title_bar(self, ui);
@@ -394,6 +412,7 @@ impl SlideApp {
         updates_ui::show(self, &ctx);
         self.framework_dialogs.run(ui);
         menus::palette(self, &ctx);
+        self.cycle_regions(ui, region_cycle);
         for url in std::mem::take(&mut self.pending_urls) {
             ctx.open_url(egui::OpenUrl::new_tab(url));
         }

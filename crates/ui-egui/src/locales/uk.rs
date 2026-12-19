@@ -1086,6 +1086,8 @@ pub(super) fn get(message: Message) -> Option<&'static str> {
         Message::LeftOfCentre => " ліворуч від центру",
         Message::LeftTab => "Табуляція за лівим краєм",
         Message::LeftUp => "Ліворуч угору",
+        Message::AlwaysHighContrast => "Завжди використовувати високий контраст",
+        Message::AlwaysReduceMotion => "Завжди пропускати переходи між слайдами",
         Message::LightDarkAppearance => "Світле або темне оформлення",
         Message::LightDownwardDiagonal => "Світла спадна діагональ",
         Message::LightHorizontal => "Світлі горизонтальні лінії",

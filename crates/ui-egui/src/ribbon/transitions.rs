@@ -15,7 +15,7 @@ pub(super) fn transitions(app: &mut SlideApp, ui: &mut Ui) {
     let kind = cur.as_ref().map(|t| t.kind.clone()).unwrap_or_else(|| "none".into());
     group(ui, |ui| {
         let playing = app.show.as_ref().is_some_and(|s| s.preview_only);
-        let (resp, _) = widgets::big_button_ex(ui, Icon::Preview, tr(Message::Preview), true, false, playing);
+        let (resp, _) = widgets::big_button_ex(ui, Icon::Preview, tr(Message::Preview), !app.reduced_motion(), false, playing);
         if resp.on_hover_text(tr(Message::PlayThisSlideSTransition)).clicked() {
             let to = app.session.active().map(|d| d.selection.slide).unwrap_or(0);
             app.start_show(to, true);

@@ -212,6 +212,7 @@ fn list(app: &mut SlideApp, ui: &mut Ui) {
         let resp = ui.interact(row, egui::Id::unique(("thumbnail-slide", i)), Sense::click_and_drag());
         let label = tr_format(Message::SlideNumberLabel, &[&(i + 1)]);
         resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+        app.region_entry(crate::app::Region::Slides, ui, &resp, ui.clip_rect());
         let img = crate::textures::device_pixel_rect(Rect::from_min_size(pos2(row.min.x + 30.0, row.min.y + 6.0), vec2(tw, th)), ppp);
         rects.push((i, row));
         let p = ui.painter();
@@ -426,6 +427,8 @@ fn master_list(app: &mut SlideApp, ui: &mut Ui) {
                     Some(l) => m.layouts.get(l).map(|x| x.name.clone()).unwrap_or_default(),
                     None => tr_format(Message::NamedSlideMaster, &[&m.name]),
                 };
+                resp.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+                app.region_entry(crate::app::Region::Slides, ui, &resp, ui.clip_rect());
                 let resp = resp.on_hover_text(name);
                 if resp.clicked() {
                     let p = match li {

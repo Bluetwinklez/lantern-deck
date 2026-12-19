@@ -53,6 +53,7 @@ pub struct Show {
     presenter_laser: Option<Pos2>,
     /// Preview from the Transitions/Animations tab: exits after the current slide.
     pub preview_only: bool,
+    pub(crate) reduced_motion: bool,
     /// Play every step automatically (animation preview).
     pub autoplay: bool,
     pub rehearse: bool,
@@ -244,6 +245,7 @@ impl Show {
             applied_audience: None,
             presenter_laser: None,
             preview_only: false,
+            reduced_motion: false,
             autoplay: false,
             rehearse: false,
             keep_cursor: false,
@@ -303,7 +305,7 @@ impl Show {
             .and_then(|s| s.transition.as_ref())
             .map(|t| (t.kind.clone(), t.option.clone(), t.duration_ms as f64 / 1000.0))
             .unwrap_or(("none".into(), String::new(), 0.0));
-        self.trans = if kind != "none" && dur > 0.0 && !doc.show.without_animation {
+        self.trans = if kind != "none" && dur > 0.0 && !doc.show.without_animation && !self.reduced_motion {
             Some(Transition { old: None, from, morph: None, parts: None, start: now, kind, option, dur, reverse: false })
         } else {
             None
@@ -551,7 +553,7 @@ impl Show {
                 // Morph needs no reversing: a Morph from the old slide to the new one is the
                 // reversed Morph.
                 let reverse = back && kind != "morph";
-                self.trans = if kind != "none" && dur > 0.0 && !doc.show.without_animation {
+                self.trans = if kind != "none" && dur > 0.0 && !doc.show.without_animation && !self.reduced_motion {
                     Some(Transition { old, from, morph: None, parts: None, start: now, kind, option, dur, reverse })
                 } else {
                     None

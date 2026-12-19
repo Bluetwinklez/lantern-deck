@@ -142,6 +142,8 @@ mod tests {
             zoom: Some(1.5),
             recent: vec!["/a.pptx".into()],
             interface_language: crate::LanguagePreference::Ukrainian,
+            high_contrast: true,
+            reduced_motion: true,
             ..Default::default()
         };
         let prefs = Prefs { author: "Ann".into(), units: lantern_deck_geom::Unit::Centimeters, ..Default::default() };
@@ -150,6 +152,7 @@ mod tests {
         let u = u.unwrap();
         assert_eq!(u.zoom, Some(1.5));
         assert_eq!(u.interface_language, crate::LanguagePreference::Ukrainian);
+        assert!(u.high_contrast && u.reduced_motion);
         let p = p.unwrap();
         assert_eq!((p.author.as_str(), p.units), ("Ann", lantern_deck_geom::Unit::Centimeters));
         let names: Vec<String> =

@@ -51,6 +51,8 @@ pub enum ViewMode {
 #[serde(default, rename_all = "camelCase")]
 pub struct UiState {
     pub brightness: theme::Brightness,
+    pub high_contrast: bool,
+    pub reduced_motion: bool,
     pub tab: String,
     pub ribbon_collapsed: bool,
     pub view: ViewMode,
@@ -101,6 +103,8 @@ impl Default for UiState {
     fn default() -> Self {
         UiState {
             brightness: theme::Brightness::Light,
+            high_contrast: false,
+            reduced_motion: false,
             tab: "Home".into(),
             ribbon_collapsed: false,
             view: ViewMode::Normal,

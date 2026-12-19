@@ -81,7 +81,7 @@ impl SlideApp {
     /// so the output carries nothing it acts on. The interface scale is Lantern Deck's own (`UiState::ui_scale`, which
     /// `ui_setup` applies), so the runtime's zoom and Lantern Deck's agree.
     fn frame_input(&mut self, _output: FrameOutput) -> FrameInput {
-        let mode = if self.ui.brightness == crate::theme::Brightness::Dark { lantern_theme::Mode::Dark } else { lantern_theme::Mode::Light };
+        let mode = if self.high_contrast() || self.ui.brightness == crate::theme::Brightness::Dark { lantern_theme::Mode::Dark } else { lantern_theme::Mode::Light };
         // The slide show and the canvas read Ctrl/Cmd+wheel themselves, so a smooth Ctrl+wheel stays a wheel event.
         let root = RootEnv::new().mode(mode).scale(Scale::new(self.ui.ui_scale.clamp(0.5, 3.0))).ctrl_wheel_pinch(false);
         FrameInput::new(root).host(Arc::clone(&self.framework_host))

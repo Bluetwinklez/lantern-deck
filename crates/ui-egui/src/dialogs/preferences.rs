@@ -23,6 +23,8 @@ pub(super) fn preferences_snapshot(app: &SlideApp) -> Value {
     json!({
         "dark": app.ui.brightness == theme::Brightness::Dark,
         "uiScale": app.ui.ui_scale,
+        "highContrast": app.ui.high_contrast,
+        "reducedMotion": app.ui.reduced_motion,
         "interfaceLanguage": app.ui.interface_language,
         "prefs": serde_json::to_value(&app.session.prefs).unwrap_or(Value::Null),
     })
@@ -35,6 +37,12 @@ pub(super) fn restore_preferences(app: &mut SlideApp, d: &Dialog) {
         && dark != (app.ui.brightness == theme::Brightness::Dark)
     {
         let _ = app.run("view.dark", json!({ "on": dark }));
+    }
+    if let Some(value) = before.get("highContrast").and_then(Value::as_bool) {
+        app.ui.high_contrast = value;
+    }
+    if let Some(value) = before.get("reducedMotion").and_then(Value::as_bool) {
+        app.ui.reduced_motion = value;
     }
     if let Some(scale) = before.get("uiScale").and_then(Value::as_f64) {
         app.ui.ui_scale = scale as f32;

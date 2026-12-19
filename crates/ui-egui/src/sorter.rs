@@ -605,6 +605,7 @@ fn outline_slide(app: &mut SlideApp, ui: &mut Ui, t: &Tokens, i: usize, s: &lant
         let resp = ui.add(
             egui::TextEdit::singleline(&mut v).hint_text(tr(Message::SlideTitle)).font(theme::bold(14.0)).frame(egui::Frame::NONE).desired_width(f32::INFINITY),
         );
+        app.region_entry(crate::app::Region::Slides, ui, &resp, ui.clip_rect());
         if resp.gained_focus() {
             let _ = app.run("slide.go", json!({"index": i}));
         }
