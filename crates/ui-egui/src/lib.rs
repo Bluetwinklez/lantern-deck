@@ -234,6 +234,7 @@ pub struct SlideApp {
     pub services: Services,
     pub ui: UiState,
     pub textures: textures::Textures,
+    pub(crate) idea_thumbs: panels::IdeaThumbs,
     pub control_rx: Option<Receiver<ControlRequest>>,
     /// Spelling squiggles, checked on a worker thread.
     pub squiggles: squiggles::Squiggles,

@@ -390,6 +390,17 @@ fn assert_faces_draw(h: &egui_kittest::Harness<'_, SlideApp>, text: &str, painte
     }
 }
 
+fn finish_font_lookup(h: &mut egui_kittest::Harness<'_, SlideApp>) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while h.state().ui_fonts.lookup_pending() {
+        assert!(std::time::Instant::now() < deadline, "interface font lookup timed out");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.run_steps(1);
+    }
+    // Newly installed font definitions are active on the next pass.
+    h.run_steps(1);
+}
+
 /// #101: a Korean file name, title, notes and comments, a Japanese slide and a Chinese section are
 /// drawn with glyphs in the interface (title bar, outline, notes pane, comments), not boxes: faces
 /// that draw them are borrowed from the font database. A Latin presentation borrows nothing.
@@ -420,10 +431,9 @@ fn cjk_text_in_the_interface_is_drawn_with_real_glyphs() {
         s.doc_mut().unwrap().path = Some(format!("{korean}.pptx"));
     }
     let mut h = harness(s);
+    finish_font_lookup(&mut h);
     if initial_cjk {
-        // `harness` already completed its first passes. Both initially painted samples must have
-        // real glyph coverage before any command (and the strict policy would have panicked
-        // otherwise).
+        // Both samples in the initial document have real glyph coverage before any command.
         let initial: Vec<String> = h.state().session.active().unwrap().doc.slides[0]
             .shapes
             .iter()
@@ -451,6 +461,7 @@ fn cjk_text_in_the_interface_is_drawn_with_real_glyphs() {
         }
         if system_has(chinese) || system_has(japanese) || system_has(korean) {
             h.run_steps(3);
+            finish_font_lookup(&mut h);
         }
     }
     // Outline and file-name text is painted only after this command; the Chinese title above has
@@ -477,6 +488,7 @@ fn cjk_text_in_the_interface_is_drawn_with_real_glyphs() {
     if system_has(typed) {
         h.event(Event::Text(typed.into()));
         h.run_steps(2);
+        finish_font_lookup(&mut h);
         assert!(h.ctx.fonts_mut(|f| f.has_glyphs(&FontId::proportional(13.0), typed)));
     } else if require_all {
         panic!("required font input does not draw {typed:?}");

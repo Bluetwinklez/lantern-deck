@@ -51,6 +51,7 @@ impl SlideApp {
             services,
             ui: UiState::default(),
             textures: textures::Textures::default(),
+            idea_thumbs: Default::default(),
             control_rx: None,
             squiggles: Default::default(),
             dialog: None,

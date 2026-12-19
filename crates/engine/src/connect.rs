@@ -6,7 +6,7 @@ use lantern_deck_geom::{Affine, Point, Rect, Xfrm};
 use lantern_deck_model::{Presentation, Shape, ShapeId, ShapeKind};
 
 use crate::Selection;
-use crate::cmd::xfrm_of;
+use crate::cmd::{current_shapes, xfrm_of};
 
 /// Connection sites of a top-level shape `s` in slide coordinates (index = site index stored on
 /// connectors). For a shape inside a group use [`sites_of`] or [`sites_in`].
@@ -101,24 +101,19 @@ pub fn endpoints(x: &Xfrm) -> (Point, Point) {
 /// Move the ends of connectors glued to shapes on the edited slide to the current site positions.
 /// Connections to shapes that no longer exist are dropped.
 pub fn reroute(doc: &mut Presentation, sel: &Selection) {
-    let Some(list) = crate::shapes_mut(doc, sel) else { return };
-    if !list.iter().any(|s| matches!(s.kind, ShapeKind::Connector { start: Some(_), .. } | ShapeKind::Connector { end: Some(_), .. })) {
-        return;
-    }
-    let snapshot: Vec<Shape> = list.clone();
-    let view = doc.clone();
+    let Some(shapes) = current_shapes(doc, sel) else { return };
     let site = |id: ShapeId, idx: u32| -> Option<Point> {
         // Anywhere in the tree: a connector glued to a shape that is then grouped keeps following it.
-        let v = sites_of(&view, sel, &snapshot, id)?;
+        let v = sites_of(doc, sel, shapes, id)?;
         v.get(idx as usize).or(v.first()).copied()
     };
     let mut updates: Vec<(usize, Xfrm, bool, bool)> = vec![];
-    for (i, s) in snapshot.iter().enumerate() {
+    for (i, s) in shapes.iter().enumerate() {
         let ShapeKind::Connector { start, end } = &s.kind else { continue };
         if start.is_none() && end.is_none() {
             continue;
         }
-        let x = xfrm_of(&view, sel, s);
+        let x = xfrm_of(doc, sel, s);
         let (mut p0, mut p1) = endpoints(&x);
         let a = start.and_then(|(id, k)| site(id, k));
         let b = end.and_then(|(id, k)| site(id, k));
@@ -140,6 +135,10 @@ pub fn reroute(doc: &mut Presentation, sel: &Selection) {
         if changed || drop_a || drop_b {
             updates.push((i, nx, drop_a, drop_b));
         }
+    }
+    // Taking mutable access would copy the slide even when every connector is already routed.
+    if updates.is_empty() {
+        return;
     }
     let Some(list) = crate::shapes_mut(doc, sel) else { return };
     for (i, nx, drop_a, drop_b) in updates {

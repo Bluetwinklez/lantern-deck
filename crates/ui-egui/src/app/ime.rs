@@ -5,8 +5,8 @@ use super::{
 };
 
 impl SlideApp {
-    /// Borrow faces for interface text in scripts the interface fonts lack (#101): the open
-    /// presentations' names and text, recent files, and what is typed or composed this frame.
+    /// Queue fallback for document text, recent files, and composition, then install faces
+    /// returned by the font lookup worker.
     pub(super) fn note_ui_text(&mut self, ctx: &egui::Context) {
         let typed: String = ctx.input(|i| {
             i.events
