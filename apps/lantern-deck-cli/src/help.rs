@@ -51,10 +51,10 @@ OUT-t0.250.png and so on. Prints each image's path, size, transition and time.
         name: "convert",
         usage: "convert IN OUT [--pdf-cancel-file FILE]",
         summary: "save a presentation in the format OUT's extension names",
-        details: "Opens IN (.ldeck, .deckcraft, .slidecraft, .pptx or .odp) and writes it to OUT, in the format OUT's extension names:
-.ldeck, .pptx, .odp, .pdf, .txt or .md for the outline, .png or .jpg for the first slide, .gif for an
-animated GIF with one frame per slide. Other extensions are refused. Prints OUT.
-ODP saves list possible losses on stderr.
+        details: "Opens IN (.ldeck, .deckcraft, .slidecraft, .pptx or .odp) and writes it to OUT in the format its
+extension names. Text and Markdown contain the outline. PNG and JPEG contain the first slide.
+Animated GIF contains one frame per slide. Prints OUT. ODP saves list possible losses on stderr.
+To export video, use `run --export`.
 
 PDF export reports slide progress on stderr. To cancel, create the file named by
 --pdf-cancel-file before or during rendering. A cancelled PDF export leaves OUT untouched.
@@ -66,10 +66,9 @@ PDF export reports slide progress on stderr. To cancel, create the file named by
         usage: "run [--in FILE | --sample] [--cmd COMMAND[=PARAMS] | --cmd-file FILE]... [--save OUT] [--export OUT [--export-params JSON]] [--pdf-cancel-file FILE] [--print]",
         summary: "run commands on a presentation, then save or export it",
         details: "Runs commands, in order, on one presentation: FILE with --in, the sample presentation with --sample,
-else a new one with an empty title slide. Then --save writes the presentation: .ldeck keeps
-everything; .pptx, .odp, .pdf and .md (the outline) are written as convert writes them. --export writes the
-current slide as .png or .jpg, or the presentation as .pdf, .pptx or an animated .gif (one frame per
-slide). --export-params passes file.export options as one JSON object, such as
+else a new one with an empty title slide. Then --save writes the presentation as convert writes it.
+--export writes images of the current slide by default and also supports .mp4 and .mov video.
+--export-params passes file.export options as one JSON object, such as
 '{\"width\": \"large\", \"secondsPerSlide\": 3, \"loop\": false, \"slides\": [0, 1, 2]}' for a GIF
 (`lantern-deck-cli describe file.export` lists them).
 
@@ -183,7 +182,15 @@ pub fn page(name: &str) -> Option<String> {
         "--version" | "-V" => "version",
         name => name,
     };
-    SUBCOMMANDS.iter().find(|s| s.name == name).map(|s| format!("usage: lantern-deck-cli {}\n\n{}", s.usage, s.details))
+    let sub = SUBCOMMANDS.iter().find(|s| s.name == name)?;
+    let formats = match sub.name {
+        "convert" | "run" => {
+            use lantern_deck_engine::cmd::file::WRITABLE_EXTENSIONS;
+            format!("\n\nOutput extensions: .{}", WRITABLE_EXTENSIONS.join(", ."))
+        }
+        _ => String::new(),
+    };
+    Some(format!("usage: lantern-deck-cli {}{formats}\n\n{}", sub.usage, sub.details))
 }
 
 pub fn overview() -> String {

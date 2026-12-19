@@ -167,7 +167,7 @@ pub(crate) fn check_cancelled(cancelled: &dyn Fn() -> bool) -> Result<()> {
 fn open_checked_cancellable(name: &str, bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Damage)> {
     check_cancelled(cancelled)?;
     if lantern_deck_format::sniff(bytes) {
-        let (p, media) = lantern_deck_format::load_checked_cancellable(bytes, cancelled).map_err(|e| EngineError::Other(e.to_string()))?;
+        let (p, media) = lantern_deck_format::load_checked_cancellable(bytes, cancelled).map_err(|e| EngineError::Other(format!("{name}: {e}")))?;
         return Ok((p, Damage { media, ..Default::default() }));
     }
     let (p, slides, warnings) = open_other(name, bytes, cancelled)?;
@@ -177,7 +177,7 @@ fn open_checked_cancellable(name: &str, bytes: &[u8], cancelled: &dyn Fn() -> bo
 
 fn open_other(name: &str, bytes: &[u8], cancelled: &dyn Fn() -> bool) -> Result<(Presentation, Vec<String>, Vec<String>)> {
     if lantern_deck_pptx::sniff(bytes) {
-        let (mut p, lost_slides, warnings) = lantern_deck_pptx::import_report_cancellable(bytes, cancelled).map_err(|e| EngineError::Other(e.to_string()))?;
+        let (mut p, lost_slides, warnings) = lantern_deck_pptx::import_report_cancellable(bytes, cancelled).map_err(|e| EngineError::Other(format!("{name}: {e}")))?;
         lantern_deck_format::repair(&mut p);
         probe_clips(&mut p, cancelled)?;
         return Ok((p, lost_slides, warnings));

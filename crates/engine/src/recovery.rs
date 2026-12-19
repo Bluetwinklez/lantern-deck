@@ -5,9 +5,9 @@
 //! `file.recovery.open` reopens what was left there as unsaved presentations that remember where
 //! they were saved.
 //!
-//! An entry is `<uid>.deckcraft` (the presentation) plus `<uid>.json` (`{"path", "title",
+//! An entry is `<uid>.ldeck` (the presentation) plus `<uid>.json` (`{"path", "title",
 //! "saved", "owner"}`: the original file, the title, when it was written (Unix seconds) and the
-//! instance that owns it).
+//! instance that owns it). Older `<uid>.deckcraft` snapshots are also accepted.
 //!
 //! Several instances share the folder. Document uids are unique across processes, each instance
 //! holds a lock on `owner-<instance>.lock` while it runs, and `file.recovery.open` leaves alone
@@ -108,6 +108,8 @@ pub const MAX_REOPEN: usize = 32;
 /// Largest entry read back.
 const MAX_ENTRY_BYTES: u64 = 2 << 30;
 const MAX_META_BYTES: u64 = 64 << 10;
+const SNAPSHOT_EXTENSION: &str = "ldeck";
+const LEGACY_SNAPSHOT_EXTENSION: &str = "deckcraft";
 
 /// `p` as bytes when it's a regular file no bigger than `max`: reading a FIFO left where an
 /// entry belongs would block start-up forever.
@@ -117,7 +119,7 @@ fn read_regular(p: &Path, max: u64) -> Option<Vec<u8>> {
 }
 
 fn files(dir: &Path, uid: u64) -> (PathBuf, PathBuf) {
-    (dir.join(format!("{uid}.deckcraft")), dir.join(format!("{uid}.json")))
+    (dir.join(format!("{uid}.{SNAPSHOT_EXTENSION}")), dir.join(format!("{uid}.json")))
 }
 
 fn now_secs() -> u64 {
@@ -134,6 +136,7 @@ fn now_secs() -> u64 {
 /// Remove a presentation's recovery entry (it was saved or closed).
 pub fn discard(dir: &Path, uid: u64) {
     let (d, m) = files(dir, uid);
+    let _ = std::fs::remove_file(d.with_extension(LEGACY_SNAPSHOT_EXTENSION));
     let _ = std::fs::remove_file(d);
     let _ = std::fs::remove_file(m);
 }
@@ -227,7 +230,9 @@ fn write_snapshot(dir: &Path, snapshot: &Snapshot) -> Result<()> {
     let bytes = lantern_deck_format::save(&snapshot.doc).map_err(|e| EngineError::Other(e.to_string()))?;
     write_atomic(&doc, &bytes)?;
     let m = json!({"path": snapshot.path, "title": snapshot.title, "saved": now_secs(), "owner": instance_id()});
-    write_atomic(&meta, m.to_string().as_bytes())
+    write_atomic(&meta, m.to_string().as_bytes())?;
+    let _ = std::fs::remove_file(doc.with_extension(LEGACY_SNAPSHOT_EXTENSION));
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -243,7 +248,7 @@ pub fn list(dir: &Path) -> Vec<(u64, Value)> {
     let Ok(rd) = std::fs::read_dir(dir) else { return out };
     for e in rd.flatten() {
         let p = e.path();
-        if p.extension().and_then(std::ffi::OsStr::to_str) != Some("deckcraft") {
+        if !matches!(p.extension().and_then(std::ffi::OsStr::to_str), Some(SNAPSHOT_EXTENSION | LEGACY_SNAPSHOT_EXTENSION)) {
             continue;
         }
         if !std::fs::metadata(&p).is_ok_and(|m| m.is_file()) {
@@ -258,6 +263,7 @@ pub fn list(dir: &Path) -> Vec<(u64, Value)> {
         out.push((uid, meta));
     }
     out.sort_by_key(|e| e.0);
+    out.dedup_by_key(|e| e.0);
     out
 }
 
@@ -307,8 +313,8 @@ fn load(dir: &Path, existing: &std::collections::HashSet<u64>) -> Vec<DocState> 
             continue;
         }
         let (doc, meta_path) = files(dir, uid);
-        let Some(bytes) = read_regular(&doc, MAX_ENTRY_BYTES) else { continue };
-        let Ok(mut d) = lantern_deck_format::load(&bytes) else { continue };
+        let read_snapshot = |path: &Path| read_regular(path, MAX_ENTRY_BYTES).and_then(|bytes| lantern_deck_format::load(&bytes).ok());
+        let Some(mut d) = read_snapshot(&doc).or_else(|| read_snapshot(&doc.with_extension(LEGACY_SNAPSHOT_EXTENSION))) else { continue };
         lantern_deck_format::repair(&mut d);
         let path = meta.get("path").and_then(Value::as_str).map(str::to_string);
         let title = meta.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("Presentation").to_string();
@@ -398,6 +404,49 @@ mod tests {
         let path = dir.join("saved.deckcraft");
         s3.execute("file.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
         assert!(list(&dir).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_name_entry_still_recovers() {
+        let dir = temp("recovery-legacy");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut original = Session::new();
+        original.execute("file.new", &json!({})).unwrap();
+        original.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        let uid = original.doc().unwrap().uid;
+        let bytes = lantern_deck_format::save(&original.doc().unwrap().doc).unwrap();
+        let legacy = dir.join(format!("{uid}.deckcraft"));
+        let current = dir.join(format!("{uid}.ldeck"));
+        let meta = dir.join(format!("{uid}.json"));
+        std::fs::write(&legacy, &bytes).unwrap();
+        std::fs::write(&meta, json!({"path": "talk.deckcraft", "title": "Talk"}).to_string()).unwrap();
+
+        let mut recovered = Session::new();
+        assert_eq!(open(&mut recovered, &dir).unwrap().len(), 1);
+        let doc = recovered.doc().unwrap();
+        assert_eq!(doc.uid, uid);
+        assert_eq!(doc.path.as_deref(), Some("talk.deckcraft"));
+        assert_eq!(doc.doc.slides.len(), 2);
+        assert!(doc.is_dirty());
+        assert!(legacy.is_file());
+
+        recovered.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        assert_eq!(save(&recovered, &dir).unwrap(), 1);
+        assert!(current.is_file());
+        assert!(!legacy.exists());
+
+        // Both names can coexist if the process stops before removing the old snapshot.
+        std::fs::write(&legacy, &bytes).unwrap();
+        assert_eq!(list(&dir).len(), 1);
+        let mut reopened = Session::new();
+        assert_eq!(open(&mut reopened, &dir).unwrap().len(), 1);
+        assert_eq!(reopened.doc().unwrap().doc.slides.len(), 3);
+        reopened.recovery_dir = Some(dir.clone());
+        reopened.close_document(0);
+        assert!(!current.exists());
+        assert!(!legacy.exists());
+        assert!(!meta.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

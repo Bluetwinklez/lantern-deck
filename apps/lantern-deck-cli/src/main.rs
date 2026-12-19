@@ -58,6 +58,11 @@ fn main() -> ExitCode {
         outln!("{page}");
         return ExitCode::SUCCESS;
     }
+    if matches!(args.first().map(String::as_str), Some("commands" | "describe" | "links" | "version" | "--version" | "-V"))
+        && let Some(flag) = rest.iter().find(|arg| arg.starts_with('-'))
+    {
+        return report(Err(format!("unknown option `{flag}`")));
+    }
     match args.first().map(String::as_str) {
         Some("help" | "--help" | "-h") => match rest.first() {
             None => {
@@ -207,7 +212,7 @@ fn bench(args: &[String]) -> Result<(), String> {
             "--runs" => {
                 runs = it.next().and_then(|v| v.parse().ok()).filter(|n| (1..=1000).contains(n)).ok_or("--runs needs a number from 1 to 1000")?
             }
-            f if !f.starts_with("--") && input.is_none() => input = Some(f.to_string()),
+            f if !f.starts_with('-') && input.is_none() => input = Some(f.to_string()),
             o => return Err(format!("bench: unknown argument `{o}`")),
         }
     }
@@ -282,7 +287,14 @@ fn info(args: &[String]) -> Result<(), String> {
         outln!("{}", help_page("info"));
         return Ok(());
     }
-    let path = args.first().ok_or("info needs a FILE")?;
+    if let Some(flag) = args.iter().find(|arg| arg.starts_with('-')) {
+        return Err(format!("unknown option `{flag}`"));
+    }
+    let path = match args {
+        [path] => path,
+        [] => return Err("info needs a FILE".into()),
+        [_, extra, ..] => return Err(format!("info: unexpected argument `{extra}`")),
+    };
     let mut s = Session::new();
     open(&mut s, Some(path), false)?;
     let v = s.execute("document.inspect", &json!({})).map_err(|e| e.to_string())?;
@@ -403,6 +415,7 @@ fn render_transition(args: &[String]) -> Result<(), String> {
             "--width" => {
                 width = Some(it.next().and_then(|v| v.parse().ok()).filter(|w: &f64| w.is_finite() && *w >= 1.0).ok_or("--width needs pixels")?)
             }
+            other if other.starts_with('-') => return Err(format!("unknown option `{other}`")),
             other if input.is_none() => input = Some(other.to_string()),
             other => out = Some(other.to_string()),
         }
@@ -474,10 +487,14 @@ fn convert(args: &[String]) -> Result<(), String> {
         outln!("{}", help_page("convert"));
         return Ok(());
     }
-    let (Some(input), Some(out)) = (args.first(), args.get(1)) else { return Err("convert needs IN and OUT".into()) };
-    let cancel_file = match &args[2..] {
+    if let Some(flag) = args.iter().take(2).find(|arg| arg.starts_with('-')) {
+        return Err(format!("unknown option `{flag}`"));
+    }
+    let [input, out, options @ ..] = args else { return Err("convert needs IN and OUT".into()) };
+    let cancel_file = match options {
         [] => None,
         [flag, path] if flag == "--pdf-cancel-file" => Some(path.as_str()),
+        [flag, _, extra, ..] if flag == "--pdf-cancel-file" => return Err(format!("unknown option `{extra}`")),
         [flag] if flag == "--pdf-cancel-file" => return Err("--pdf-cancel-file needs a path".into()),
         [flag, ..] => return Err(format!("unknown option `{flag}`")),
     };
@@ -501,8 +518,11 @@ fn convert(args: &[String]) -> Result<(), String> {
 fn output_format(path: &str) -> Result<&'static str, String> {
     use lantern_deck_engine::cmd::file::{WRITABLE_EXTENSIONS, writable_format_for_path};
     writable_format_for_path(path).ok_or_else(|| {
-        let ext = std::path::Path::new(path).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_else(|| "(none)".into());
-        format!("{path}: unsupported output format {ext} (supported: .{})", WRITABLE_EXTENSIONS.join(", ."))
+        let supported = WRITABLE_EXTENSIONS.join(", .");
+        match std::path::Path::new(path).extension().filter(|ext| !ext.is_empty()) {
+            Some(ext) => format!("{path}: unsupported output format .{} (supported: .{supported})", ext.to_string_lossy()),
+            None => format!("{path}: unsupported output format. Add an extension such as .ldeck (supported: .{supported})"),
+        }
     })
 }
 
@@ -733,6 +753,7 @@ fn app(args: &[String]) -> Result<(), String> {
                 outln!("{}", help_page("app"));
                 return Ok(());
             }
+            other if other.starts_with('-') && serde_json::from_str::<Value>(other).is_err() => return Err(format!("unknown option `{other}`")),
             other => rest.push(other.to_string()),
         }
     }

@@ -160,7 +160,7 @@ mod tests {
         let mut known = HashMap::new();
         let docs = [bad, good];
         let error = checkpoint(&dir, &mut known, &docs, &[], true).unwrap_err().to_string();
-        assert!(error.contains(&format!("{}.deckcraft", docs[0].uid)));
+        assert!(error.contains(&format!("{}.ldeck", docs[0].uid)));
         assert!(good_meta.is_file());
         assert_eq!(known.get(&docs[1].uid), Some(&docs[1].revision));
         assert!(!known.contains_key(&docs[0].uid));

@@ -154,6 +154,7 @@ fn services(native_wayland: bool) -> Services {
                     .add_filter(FileDialogFilter::LanternDeck.label(), &["ldeck", "deckcraft", "slidecraft"])
                     .add_filter(FileDialogFilter::OpenXml.label(), &["pptx", "potx", "ppsx"])
                     .add_filter(FileDialogFilter::Binary.label(), &["ppt", "pot", "pps"])
+                    .add_filter(FileDialogFilter::OpenDocument.label(), &["odp"])
                     .add_filter(FileDialogFilter::Outline.label(), &["txt", "md"]),
             };
             d.pick_file().map(|p| p.to_string_lossy().to_string())
@@ -161,17 +162,19 @@ fn services(native_wayland: bool) -> Services {
         pick_save: Some(Box::new(|name: &str| {
             let dialog = rfd::FileDialog::new().set_file_name(name);
             let ext = std::path::Path::new(name).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
-            // Save As writes presentation files only; the other formats are under Export.
-            let presentation = matches!(ext.as_str(), "ldeck" | "pptx" | "potx" | "ppsx" | "odp");
-            let dialog = match ext.as_str() {
-                "ldeck" => dialog.add_filter(FileDialogFilter::LanternDeck.label(), &["ldeck"]),
-                "potx" => dialog.add_filter(FileDialogFilter::OpenXml.label(), &["potx"]),
-                "pptx" | "ppsx" => dialog.add_filter(FileDialogFilter::OpenXml.label(), &["pptx", "potx", "ppsx"]),
-                "odp" => dialog.add_filter(FileDialogFilter::OpenDocument.label(), &["odp"]),
-                _ => dialog,
+            // The app selects the format before opening the native dialog. Give the dialog
+            // one presentation extension so its filter and the fallback use that same format.
+            let filter = match ext.as_str() {
+                "ldeck" => Some(FileDialogFilter::LanternDeck),
+                "pptx" | "potx" | "ppsx" => Some(FileDialogFilter::OpenXml),
+                "odp" => Some(FileDialogFilter::OpenDocument),
+                _ => None,
             };
-            dialog.save_file().map(|mut path| {
-                if presentation && path.extension().is_none() {
+            let Some(filter) = filter else {
+                return dialog.save_file().map(|path| path.to_string_lossy().into_owned());
+            };
+            dialog.add_filter(filter.label(), &[ext.as_str()]).save_file().map(|mut path| {
+                if path.extension().is_none_or(|ext| ext.is_empty()) {
                     path.set_extension(&ext);
                 }
                 path.to_string_lossy().into_owned()
