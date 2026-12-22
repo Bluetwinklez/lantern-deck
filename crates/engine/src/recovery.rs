@@ -64,9 +64,11 @@ fn lock_path(dir: &Path, owner: u64) -> PathBuf {
     dir.join(format!("owner-{owner}.lock"))
 }
 
+/// The lock files this process holds, one per recovery folder.
+static HELD: Mutex<Vec<(PathBuf, File)>> = Mutex::new(Vec::new());
+
 /// Hold this instance's lock in `dir` for the rest of the process (once per folder).
 fn claim_dir(dir: &Path) {
-    static HELD: Mutex<Vec<(PathBuf, File)>> = Mutex::new(Vec::new());
     let Ok(mut held) = HELD.lock() else { return };
     if held.iter().any(|(d, _)| d == dir) {
         return;
@@ -75,6 +77,27 @@ fn claim_dir(dir: &Path) {
     match File::create(&path).and_then(|f| f.try_lock().map(|()| f).map_err(std::io::Error::other)) {
         Ok(f) => held.push((dir.to_path_buf(), f)),
         Err(e) => log::warn!("recovery: could not lock {}: {e}", path.display()),
+    }
+}
+
+/// Give up this instance's lock in `dir` and delete its lock file. For a normal exit only. The file
+/// name holds this instance's own random id, so no other instance ever uses it. A running instance
+/// that finds it missing treats this one as gone, which is exactly what it concludes from a
+/// released lock, so no recovery entry is touched.
+pub fn release_dir(dir: &Path) {
+    let Ok(mut held) = HELD.lock() else { return };
+    let Some(at) = held.iter().position(|(d, _)| d == dir) else { return };
+    let (_, file) = held.remove(at);
+    let _ = file.unlock();
+    drop(file);
+    let _ = std::fs::remove_file(lock_path(dir, instance_id()));
+}
+
+/// [`release_dir`] for every folder this process claimed (call when the application exits normally).
+pub fn release_all() {
+    let dirs: Vec<PathBuf> = HELD.lock().map(|h| h.iter().map(|(d, _)| d.clone()).collect()).unwrap_or_default();
+    for d in dirs {
+        release_dir(&d);
     }
 }
 
@@ -457,6 +480,27 @@ mod tests {
         assert_ne!(a.uid, b.uid);
         // Not the small per-process numbers every instance used to start from.
         assert!(a.uid >= 1 << 24 && a.uid <= UID_MASK);
+    }
+
+    #[test]
+    fn a_normal_exit_removes_only_its_own_lock_file() {
+        let dir = temp("recovery-release");
+        std::fs::create_dir_all(&dir).unwrap();
+        claim_dir(&dir);
+        assert!(lock_path(&dir, instance_id()).exists());
+        // Another running instance's lock and its entry stay.
+        let other = instance_id() ^ (1 << 40);
+        let lock = File::create(lock_path(&dir, other)).unwrap();
+        lock.try_lock().unwrap();
+        release_dir(&dir);
+        assert!(!lock_path(&dir, instance_id()).exists(), "the lock file of this instance is gone after a normal exit");
+        assert!(lock_path(&dir, other).exists(), "a live owner's lock stays");
+        // Claiming again (a later save) works.
+        claim_dir(&dir);
+        assert!(lock_path(&dir, instance_id()).exists());
+        release_dir(&dir);
+        lock.unlock().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

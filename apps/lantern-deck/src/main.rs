@@ -88,6 +88,8 @@ impl eframe::App for App {
             hook();
         }
         save_prefs(&self.slides);
+        // A normal quit: drop this instance's recovery lock file (it only names this process).
+        lantern_deck_engine::recovery::release_all();
         // The window is closing for good: a ready update's helper starts now and installs it once
         // the process has exited.
         self.slides.start_pending_update();
