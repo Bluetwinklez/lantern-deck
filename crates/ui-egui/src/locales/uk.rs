@@ -3,6 +3,7 @@ use super::Message;
 pub(super) fn get(message: Message) -> Option<&'static str> {
     Some(match message {
         Message::SlideOf => "Слайд {0} з {1}",
+        Message::LanguageNotChecked => " (не перевіряється)",
         Message::TheEyedropperTakesColoursFromASlide => "Піпетка бере кольори зі слайда",
         Message::SearchCommands => "Пошук команд…",
         Message::Opening => "Відкриття {0}…",

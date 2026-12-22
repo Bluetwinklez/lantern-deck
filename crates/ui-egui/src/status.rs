@@ -2,7 +2,7 @@
 //! Status bar (slide counter, language, notes/comments toggles, view buttons, zoom slider) and the
 //! notes pane under the slide.
 
-use crate::i18n::{Message, tr};
+use crate::i18n::{Message, tr, tr_format};
 use egui::{Align2, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
@@ -19,8 +19,8 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
         let Some(st) = app.session.active() else { return };
         let n = st.doc.slides.len();
         let left = match st.selection.target {
-            lantern_deck_engine::Target::Slides => format!("Slide {} of {}", (st.selection.slide + 1).min(n.max(1)), n),
-            _ => "Slide Master".to_string(),
+            lantern_deck_engine::Target::Slides => tr_format(Message::SlideOf, &[&(st.selection.slide + 1).min(n.max(1)), &n]),
+            _ => tr(Message::SlideMaster).to_string(),
         };
         let p = ui.painter();
         // Left to right: slide counter, language, status message. Each starts at its usual column, or
@@ -31,7 +31,13 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
         let right_x = rect.max.x - 560.0;
         // The selection's proofing language; a click opens Review › Language.
         let (lang, no_proof) = crate::dialogs::selected_language(app);
-        let name = crate::squiggles::display_lang_name(ui.ctx(), &lang) + if no_proof { " (not checked)" } else { "" };
+        // English (United States) is the one name the catalog translates; the rest are shown in their own language.
+        let base = if lang.eq_ignore_ascii_case("en-US") {
+            tr(Message::EnglishUnitedStates).to_string()
+        } else {
+            crate::squiggles::display_lang_name(ui.ctx(), &lang)
+        };
+        let name = base + if no_proof { tr(Message::LanguageNotChecked) } else { "" };
         let lx = (rect.min.x + 120.0).max(sr.max.x + 16.0);
         let lclip = Rect::from_min_max(pos2(lx - 3.0, rect.min.y), pos2(right_x.max(lx - 3.0), rect.max.y));
         let lr = p.with_clip_rect(lclip).text(pos2(lx, rect.center().y), Align2::LEFT_CENTER, &name, theme::font(12.0), t.text_dim);
@@ -111,11 +117,11 @@ pub fn status_bar(app: &mut SlideApp, ui: &mut Ui) {
         }
         right.add_space(8.0);
         let c_on = app.ui.pane.as_deref() == Some("comments");
-        if labeled(&mut right, Icon::CommentsSmall, "Comments", c_on).clicked() {
+        if labeled(&mut right, Icon::CommentsSmall, tr(Message::Comments), c_on).clicked() {
             let _ = app.run("view.pane", json!({"pane": "comments", "toggle": true}));
         }
         let n_on = app.ui.notes;
-        if labeled(&mut right, Icon::NotesSmall, "Notes", n_on).clicked() {
+        if labeled(&mut right, Icon::NotesSmall, tr(Message::Notes), n_on).clicked() {
             app.ui.notes = !n_on;
         }
         let _ = Stroke::NONE;
