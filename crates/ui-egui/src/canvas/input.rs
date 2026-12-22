@@ -87,6 +87,49 @@ pub(super) fn trackpad_scroll(events: &[egui::Event]) -> egui::Vec2 {
     })
 }
 
+/// Gives the slide the release of a click or drag that keys pressed after it share the pass with. On a slow machine a
+/// click and the first characters typed after it arrive in one frame, and the keys are routed before the canvas is drawn:
+/// the click's caret would land after them and move them apart ("Bir" typed as "irB").
+///
+/// The framework ends a pass at a press, so a release and the keys after it come in a later pass than the press, which
+/// the canvas has already given to the slide.
+pub(crate) fn release_before_keys(app: &mut SlideApp, ctx: &egui::Context, event: &egui::Event) {
+    let egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } = event else { return };
+    let Some(slide) = app.slide_rect.filter(|_| app.session.tool.dragging() && app.canvas_scale > 0.0) else { return };
+    let (keys_follow, kind, mods, pressure) = ctx.input(|i| {
+        let key = |e: &egui::Event| {
+            matches!(
+                e,
+                egui::Event::Key { pressed: true, .. }
+                    | egui::Event::Text(_)
+                    | egui::Event::Ime(_)
+                    | egui::Event::Paste(_)
+                    | egui::Event::PasteImage(_)
+                    | egui::Event::Copy
+                    | egui::Event::Cut
+            )
+        };
+        let kind = if i.pointer.button_triple_clicked(egui::PointerButton::Primary) {
+            PointerKind::TripleClick
+        } else if i.pointer.button_double_clicked(egui::PointerButton::Primary) {
+            PointerKind::DoubleClick
+        } else {
+            PointerKind::Up
+        };
+        let mods = lantern_deck_engine::Mods { shift: i.modifiers.shift, alt: i.modifiers.alt, cmd: i.modifiers.command || i.modifiers.ctrl };
+        (i.events.iter().skip_while(|e| *e != event).any(key), kind, mods, pressure_of(i))
+    });
+    if !keys_follow {
+        return;
+    }
+    let xf = Xf { origin: slide.min, scale: app.canvas_scale };
+    let p = xf.to_slide(*pos);
+    app.release_routed = true;
+    if let Err(e) = app.session.pointer(PointerEvent { kind, x: p.x, y: p.y, mods, tol: (4.0 / xf.scale) as f64, pressure }) {
+        app.set_status(e.to_string());
+    }
+}
+
 pub(super) fn pointer(app: &mut SlideApp, ui: &Ui, resp: &egui::Response, xf: Xf) {
     if crate::eyedropper::canvas(app, ui, resp, xf) {
         return;
@@ -115,7 +158,10 @@ pub(super) fn pointer(app: &mut SlideApp, ui: &Ui, resp: &egui::Response, xf: Xf
         let _ = app.session.pointer(ev(PointerKind::Move));
     }
     let secondary = resp.hovered() && ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary));
-    let r = if secondary && !app.session.tool.dragging() {
+    let r = if std::mem::take(&mut app.release_routed) {
+        // The slide has this pass's release already.
+        Ok(serde_json::Value::Null)
+    } else if secondary && !app.session.tool.dragging() {
         // Select what's under the pointer before the context menu opens (on release).
         app.session.pointer(ev(PointerKind::ContextClick))
     } else if resp.triple_clicked() {
@@ -174,15 +220,15 @@ pub(super) fn pointer(app: &mut SlideApp, ui: &Ui, resp: &egui::Response, xf: Xf
 
 /// Pressure from a touch or pen this frame (`0..=1`). A mouse reports none.
 fn reported_pressure(ui: &Ui) -> Option<f32> {
-    ui.input(|i| {
-        i.events.iter().rev().find_map(|e| match e {
-            egui::Event::Touch { force: Some(f), phase, .. }
-                if matches!(phase, egui::TouchPhase::Start | egui::TouchPhase::Move) && f.is_finite() =>
-            {
-                Some(f.clamp(0.0, 1.0))
-            }
-            _ => None,
-        })
+    ui.input(pressure_of)
+}
+
+fn pressure_of(i: &egui::InputState) -> Option<f32> {
+    i.events.iter().rev().find_map(|e| match e {
+        egui::Event::Touch { force: Some(f), phase, .. } if matches!(phase, egui::TouchPhase::Start | egui::TouchPhase::Move) && f.is_finite() => {
+            Some(f.clamp(0.0, 1.0))
+        }
+        _ => None,
     })
 }
 

@@ -254,3 +254,61 @@ fn every_view_draws_the_document_and_the_file_tab_takes_its_focus() {
     assert!(!h.state().backstage_open(), "Escape leaves the File tab");
     assert_eq!(focused(&h), Some(document_id()), "and the slide has the keyboard again");
 }
+
+/// Clicks at the slide point `at` and types "Bir": all in one frame, or with the release and each character in the frames
+/// after the press.
+fn click_and_type(h: &mut Harness<'_, SlideApp>, at: (f64, f64), one_frame: bool) {
+    let app = h.state();
+    let xf = crate::canvas::Xf { origin: app.slide_rect.unwrap().min, scale: app.canvas_scale };
+    let pos = xf.to_screen(lantern_deck_geom::Point::new(at.0, at.1));
+    let button = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    let typed = |c: &str| Event::Text(c.into());
+    let frames = [
+        vec![Event::PointerMoved(pos), button(true)],
+        vec![button(false), typed("B")],
+        vec![typed("i")],
+        vec![typed("r")],
+    ];
+    if one_frame {
+        h.input_mut().events.extend(frames.into_iter().flatten());
+        h.run_steps(1);
+    } else {
+        for events in frames {
+            h.input_mut().events.extend(events);
+            h.run_steps(1);
+        }
+    }
+    h.run_steps(4);
+}
+
+/// On a slow machine the characters typed right after a click share a frame with its release. They follow the click's
+/// caret: "Bir" typed into "Click to add title" is not "irB".
+#[test]
+fn text_typed_in_the_frame_of_a_click_stays_in_order() {
+    for one_frame in [true, false] {
+        // The title and the subtitle of the title slide, then the title and the body of a content slide.
+        for (new_slide, index) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
+            let mut h = harness();
+            if new_slide {
+                h.state_mut().session.execute("slide.new", &json!({})).unwrap();
+                h.run_steps(4);
+            }
+            let st = h.state().session.active().unwrap();
+            let x = lantern_deck_engine::cmd::xfrm_of(&st.doc, &st.selection, &st.shapes()[index]);
+            click_and_type(&mut h, (x.x + x.w * 0.25, x.y + x.h * 0.5), one_frame);
+            let text = h.state().session.active().unwrap().shapes()[index].text.as_ref().unwrap().text();
+            assert_eq!(text, "Bir", "placeholder {index}, new slide {new_slide}, one frame {one_frame}");
+        }
+        // A text box with text: the click puts the caret at the end of its line, the characters go there.
+        let mut h = harness();
+        h.state_mut().session.execute("slide.new", &json!({"layout": "blank"})).unwrap();
+        h.state_mut().session.execute("insert.textBox", &json!({"rect": [100.0, 100.0, 400.0, 40.0], "text": "Kutu "})).unwrap();
+        h.run_steps(4);
+        press(&mut h, Modifiers::NONE, Key::Escape);
+        let st = h.state().session.active().unwrap();
+        let x = lantern_deck_engine::cmd::xfrm_of(&st.doc, &st.selection, &st.shapes()[0]);
+        click_and_type(&mut h, (x.x + x.w * 0.75, x.y + x.h * 0.5), one_frame);
+        let text = h.state().session.active().unwrap().shapes()[0].text.as_ref().unwrap().text();
+        assert_eq!(text, "Kutu Bir", "text box, one frame {one_frame}");
+    }
+}

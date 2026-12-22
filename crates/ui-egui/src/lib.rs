@@ -356,6 +356,9 @@ pub struct SlideApp {
     /// Which recent paths exist on disk, probed once per path per session (a dead network share
     /// must not stall every frame). Not persisted.
     recent_checked: HashMap<String, bool>,
+    /// The key routing gave this pass's button release to the slide, before the keys pressed after it
+    /// (`canvas::release_before_keys`); the canvas does not give it again.
+    release_routed: bool,
     /// A trackpad twist is in progress (one undo step when it ends).
     twisting: bool,
     /// Next cancellation identity for a browser pick or a dropped file.

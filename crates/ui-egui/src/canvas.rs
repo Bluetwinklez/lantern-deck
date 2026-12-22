@@ -33,7 +33,7 @@ pub use ime::ime_area;
 use ime::ime_output;
 #[cfg(test)]
 use input::resize_cursor;
-pub(crate) use input::{page_flick, trackpad_twist};
+pub(crate) use input::{page_flick, release_before_keys, trackpad_twist};
 use input::{pointer, trackpad_scroll, wheel_slide_target};
 use media::{gif_buttons, media_bar, media_frames};
 use overlays::overlays;

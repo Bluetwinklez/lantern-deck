@@ -1,6 +1,6 @@
 // Modified from upstream by Bluetwinklez (renamed for Lantern); see NOTICE.
 use super::clipboard::OBJECTS_MARKER;
-use super::{Mods, SlideApp, Value, backstage, json, menus};
+use super::{Mods, SlideApp, Value, backstage, canvas, json, menus};
 use crate::framework::widget_has_keyboard;
 
 impl SlideApp {
@@ -51,6 +51,7 @@ impl SlideApp {
 
     /// Keyboard and clipboard for the slide (with nothing or the document window focused).
     pub(super) fn keyboard(&mut self, ctx: &egui::Context) {
+        self.release_routed = false;
         let mut events = ctx.input(|i| i.events.clone());
         if crate::framework::window_escape(ctx) {
             events.push(crate::framework::ESCAPE_PRESS);
@@ -189,7 +190,7 @@ impl SlideApp {
                         self.note_application_edit(ctx);
                     }
                 }
-                _ => {}
+                other => canvas::release_before_keys(self, ctx, &other),
             }
         }
         self.drain_requests();

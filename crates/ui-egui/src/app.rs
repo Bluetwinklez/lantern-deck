@@ -118,6 +118,7 @@ impl SlideApp {
             slides_focused: false,
             v_seen: false,
             recent_checked: HashMap::new(),
+            release_routed: false,
             twisting: false,
             next_file_id: 1,
             pending_files: Vec::new(),
