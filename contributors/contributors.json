@@ -138,24 +138,5 @@
       "last_commit": "2026-10-09T14:48:26Z"
     }
   ],
-  "models": [
-    {
-      "id": "anthropic/claude-opus/5.5",
-      "company": "Anthropic",
-      "model": "Claude Opus",
-      "version": "5.5",
-      "commits": 33,
-      "lines_added": 126890,
-      "lines_deleted": 4162
-    },
-    {
-      "id": "anthropic/claude-fable/5.1",
-      "company": "Anthropic",
-      "model": "Claude Fable",
-      "version": "5.1",
-      "commits": 1,
-      "lines_added": 65,
-      "lines_deleted": 1
-    }
-  ]
+  "models": []
 }
